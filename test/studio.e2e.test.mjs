@@ -1,0 +1,169 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { spawn } from 'node:child_process';
+import { setupTestEnv, wait } from './helpers.mjs';
+
+const env = setupTestEnv('gb-e2e-');
+test.after(() => env.cleanup());
+
+const { createStudioServer } = await import('../src/studio/server.mjs');
+const { bundleStudioJs, readStudioCss } = await import('../src/studio/assets.mjs');
+
+test('Google Sans only typography & clean GravityBot brand identity across codebase', () => {
+  const css = readStudioCss();
+  assert.match(css, /'Google Sans'/);
+  // Ensure no competing font families remain in Studio styles
+  assert.doesNotMatch(css, /\b(Inter|SF Pro|SF Mono|Segoe UI|Roboto|Menlo|Consolas|JetBrains Mono|ui-monospace|-apple-system|BlinkMacSystemFont)\b/i);
+
+  const html = readFileSync(join(process.cwd(), 'sidecars', 'studio', 'public', 'index.html'), 'utf-8');
+  assert.match(html, /fonts\.googleapis\.com\/css2\?family=Google\+Sans/);
+
+  // Ensure bundled JS compiles cleanly
+  const js = bundleStudioJs();
+  assert.doesNotThrow(() => new Function(js));
+
+  // Verify zero third-party inspiration brand leakage in tracked source/docs
+  const walk = (dir) => {
+    const files = [];
+    for (const entry of readdirSync(dir)) {
+      if (['.git', 'node_modules', 'data', 'agents', 'skills'].includes(entry)) continue;
+      const full = join(dir, entry);
+      const st = statSync(full);
+      if (st.isDirectory()) files.push(...walk(full));
+      else if (/\.(mjs|js|css|html|json|md)$/.test(entry)) files.push(full);
+    }
+    return files;
+  };
+  for (const f of walk(process.cwd())) {
+    if (f.endsWith('studio.e2e.test.mjs')) continue;
+    const text = readFileSync(f, 'utf-8');
+    assert.doesNotMatch(text, /\b(grok\s?bot|rakazo|openmausbot)\b/i, `Unexpected third-party brand reference in ${f}`);
+  }
+});
+
+test('Studio HTTP API E2E: sections, pinned highlights, editing, chat onboarding, routines, approvals, and webhooks', async () => {
+  const token = 'test-studio-token';
+  const studio = createStudioServer({ port: 0, token });
+  const { port } = await studio.start(0);
+  const base = `http://127.0.0.1:${port}`;
+
+  const post = async (path, body) => {
+    const r = await fetch(`${base}${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Sidecar-Token': token },
+      body: JSON.stringify(body)
+    });
+    return { status: r.status, data: await r.json() };
+  };
+
+  try {
+    // 1. Create a section and a Bot assigned to it + pinned
+    const { data: secRes } = await post('/api/sections/upsert', { name: 'Engineering' });
+    assert.equal(secRes.section.name, 'Engineering');
+
+    const { data: created } = await post('/api/bots/upsert', {
+      name: 'Maya',
+      mascot: 'twin',
+      color: '#8B5CF6',
+      sectionId: secRes.section.id,
+      pinned: true
+    });
+    assert.equal(created.bot.pinned, true);
+    assert.equal(created.bot.sectionId, secRes.section.id);
+    assert.equal(created.snapshot.sections.length, 1);
+    assert.equal(created.snapshot.studioProject.name, 'gravitybot/studio');
+
+    // 2. Edit Bot name, icon shape, unpin, and toggle section collapse
+    const { data: edited } = await post('/api/bots/upsert', {
+      id: created.bot.id,
+      name: 'Maya Dev',
+      mascot: 'bloom',
+      pinned: false
+    });
+    assert.equal(edited.bot.name, 'Maya Dev');
+    assert.equal(edited.bot.mascot, 'bloom');
+    assert.equal(edited.bot.pinned, false);
+
+    // 3. First chat message self-configures Maya's role & instructions
+    await post('/api/chat/send', { threadId: created.bot.id, text: 'Coding & reviews' });
+    await wait(240);
+    const snap1 = await (await fetch(`${base}/api/bootstrap`)).json();
+    const maya1 = snap1.bots.find((b) => b.id === created.bot.id);
+    assert.equal(maya1.label, 'Coding & reviews');
+    assert.ok(maya1.instructions.includes('Coding & reviews'));
+
+    // 4. Plain-English routine creation
+    await post('/api/chat/send', { threadId: created.bot.id, text: 'Every weekday at 9am check open PRs' });
+    await wait(240);
+    const snap2 = await (await fetch(`${base}/api/bootstrap`)).json();
+    const mayaRoutines = snap2.routines.filter((r) => r.botId === created.bot.id);
+    assert.equal(mayaRoutines.length, 1);
+
+    // 5. Risky command triggers inline approval card -> Allow once
+    await post('/api/chat/send', { threadId: created.bot.id, text: 'Deploy to production now' });
+    let apr = null;
+    for (let i = 0; i < 30; i++) {
+      const s = await (await fetch(`${base}/api/bootstrap`)).json();
+      apr = s.approvals.find((a) => a.botId === created.bot.id && a.status === 'pending');
+      if (apr) break;
+      await wait(50);
+    }
+    assert.ok(apr, 'Approval card posted');
+    await post('/api/approvals/decide', { approvalId: apr.id, decision: 'once' });
+    await wait(220);
+
+    // 6. Webhook rejects bad key & accepts valid Bearer key
+    const rt = mayaRoutines[0];
+    const badWh = await fetch(`${base}/api/webhook/${rt.id}`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer wrong', 'Content-Type': 'application/json' },
+      body: '{}'
+    });
+    assert.equal(badWh.status, 401);
+
+    const okWh = await fetch(`${base}/api/webhook/${rt.id}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${rt.webhookKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ event: 'push' })
+    });
+    assert.equal(okWh.status, 200);
+
+    // 7. Rendered Studio HTML includes inline bundle and Google Sans
+    const pageHtml = await (await fetch(`${base}/?token=${token}`)).text();
+    assert.match(pageHtml, /Google Sans/);
+    assert.match(pageHtml, /gravitybot-inline-app/);
+  } finally {
+    await studio.stop();
+  }
+});
+
+test('MCP server exposes section and model self-configuration tools', async () => {
+  const proc = spawn(process.execPath, [join(process.cwd(), 'mcp', 'server.mjs')], { env: { ...process.env } });
+  const lines = [];
+  proc.stdout.on('data', (chunk) => {
+    for (const l of chunk.toString().split('\n').filter(Boolean)) lines.push(JSON.parse(l));
+  });
+  const send = (obj) => proc.stdin.write(JSON.stringify(obj) + '\n');
+  send({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
+  send({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} });
+  send({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'bot_section_upsert', arguments: { name: 'Research' } } });
+  send({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'bot_rule_upsert', arguments: { description: 'send emails', action: 'ask' } } });
+
+  for (let i = 0; i < 30 && lines.length < 4; i++) await wait(40);
+  proc.kill();
+
+  const toolNames = lines.find((m) => m.id === 2).result.tools.map((t) => t.name);
+  assert.ok(toolNames.includes('bot_section_upsert'));
+  assert.ok(toolNames.includes('bot_section_delete'));
+  assert.ok(toolNames.includes('bot_rule_upsert'));
+  assert.ok(toolNames.includes('bot_routine_toggle'));
+
+  const secCall = JSON.parse(lines.find((m) => m.id === 3).result.content[0].text);
+  assert.equal(secCall.status, 'saved');
+  assert.equal(secCall.section.name, 'Research');
+
+  const ruleCall = JSON.parse(lines.find((m) => m.id === 4).result.content[0].text);
+  assert.equal(ruleCall.status, 'saved');
+});

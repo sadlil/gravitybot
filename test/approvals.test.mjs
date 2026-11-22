@@ -1,0 +1,88 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
+import { join } from 'node:path';
+import { setupTestEnv, wait } from './helpers.mjs';
+
+const env = setupTestEnv('gb-approvals-');
+test.after(() => env.cleanup());
+
+const { bindConversationToBot, findBot, loadState, upsertBot, upsertCustomRule } = await import('../src/store/index.mjs');
+const { createApprovalCard, decideApproval, evaluateToolCall, expireOpenApprovals } = await import('../src/approvals/index.mjs');
+
+test('Auto-Review policy evaluates safe tools, anti-jobs, custom rules, and approval card decisions', () => {
+  const { result: bot } = upsertBot({
+    name: 'Guard',
+    antiJobs: ['Never touch production billing (billing-prod)'],
+    approvalBoundaries: ['push changes']
+  });
+
+  const s = loadState();
+  assert.equal(evaluateToolCall({ state: s, bot, toolCall: { name: 'read_file', args: { Path: 'README.md' } } }).verdict, 'allow');
+  assert.equal(evaluateToolCall({ state: s, bot, toolCall: { name: 'run_command', args: { CommandLine: 'curl billing-prod' } } }).verdict, 'deny');
+
+  const vPush = evaluateToolCall({ state: s, bot, toolCall: { name: 'run_command', args: { CommandLine: 'git push origin main' } } });
+  assert.equal(vPush.verdict, 'ask');
+  assert.equal(vPush.canAlwaysAllow, true);
+
+  const { result: card } = createApprovalCard({
+    botId: bot.id,
+    threadId: bot.id,
+    toolName: vPush.toolName,
+    title: vPush.title,
+    target: vPush.target,
+    warnings: vPush.warnings,
+    reason: vPush.reason,
+    canAlwaysAllow: true,
+    suggestedPattern: 'git push'
+  });
+  assert.equal(findBot(loadState(), bot.id).status, 'waiting');
+
+  const { result: dec } = decideApproval(card.id, 'always');
+  assert.equal(dec.approval.status, 'allowed');
+  assert.ok(dec.savedRule);
+
+  // Saved allow rule now permits git push automatically
+  assert.equal(evaluateToolCall({ state: loadState(), bot, toolCall: { name: 'run_command', args: { CommandLine: 'git push origin main' } } }).verdict, 'allow');
+
+  // Explicit ask rule overrides allow rule
+  upsertCustomRule({ description: 'git push', pattern: 'git push', action: 'ask' });
+  assert.equal(evaluateToolCall({ state: loadState(), bot, toolCall: { name: 'run_command', args: { CommandLine: 'git push origin main' } } }).verdict, 'ask');
+
+  const { result: c2 } = createApprovalCard({ botId: bot.id, threadId: bot.id, toolName: 'run_command', title: 'Deploy', target: 'deploy' });
+  expireOpenApprovals({ botId: bot.id, reason: 'Superseded' });
+  assert.equal(loadState().approvals.find((a) => a.id === c2.id).status, 'expired');
+});
+
+test('fail-safe hook runner allows unbound conversations and pauses bound background conversations for approval', async () => {
+  const hookRunner = join(process.cwd(), 'hooks', 'hook_runner.mjs');
+
+  const unboundOut = execFileSync(process.execPath, [hookRunner, 'PreToolUse'], {
+    input: JSON.stringify({ conversationId: 'conv-unbound', toolCall: { name: 'run_command', args: { CommandLine: 'rm -rf /tmp/x' } } }),
+    encoding: 'utf-8',
+    env: { ...process.env }
+  });
+  assert.equal(JSON.parse(unboundOut.trim()).decision, 'allow');
+
+  const { result: bot } = upsertBot({ name: 'HookBot' });
+  bindConversationToBot('conv-bg-hook', bot.id, { title: '[Bot] HookBot', trigger: 'chat', background: true });
+
+  const child = spawn(process.execPath, [hookRunner, 'PreToolUse'], {
+    env: { ...process.env, GRAVITYBOT_APPROVAL_WAIT_MS: '5000' }
+  });
+  let out = '';
+  child.stdout.on('data', (d) => (out += d.toString()));
+  child.stdin.end(JSON.stringify({ conversationId: 'conv-bg-hook', toolCall: { name: 'run_command', args: { CommandLine: 'npm run deploy' } } }));
+
+  let pending = null;
+  for (let i = 0; i < 30; i++) {
+    await wait(60);
+    pending = loadState().approvals.find((a) => a.conversationId === 'conv-bg-hook' && a.status === 'pending');
+    if (pending) break;
+  }
+  assert.ok(pending, 'Hook created a pending Studio approval card');
+  decideApproval(pending.id, 'once');
+
+  await new Promise((resolve) => child.on('close', resolve));
+  assert.equal(JSON.parse(out.trim()).decision, 'allow');
+});

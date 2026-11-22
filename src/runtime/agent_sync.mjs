@@ -5,12 +5,14 @@ import { join } from 'node:path';
 import { getAgentsDir } from '../core/paths.mjs';
 import { loadState } from '../store/persistence.mjs';
 
-export function renderAgentMarkdown(bot, sharedMemory = [], allBots = []) {
+export function renderAgentMarkdown(bot, sharedMemory = [], allBots = [], extra = {}) {
   const label = bot.label || bot.role || 'AI teammate';
   const safeDesc = `${bot.name} (${label}): GravityBot persistent AI teammate.`
     .replace(/"/g, '\\"')
     .replace(/\r?\n/g, ' ');
 
+  const section = extra.section || null;
+  const everyBotRules = String(extra.everyBotRules || '').trim();
   const peers = (allBots || []).filter((b) => b.id !== bot.id && !b.hidden);
   const peerLines = peers.length
     ? peers.map((p) => `- **${p.name}** (\`${p.id}\`)${p.label ? `: ${p.label}` : ''}`).join('\n')
@@ -24,8 +26,9 @@ export function renderAgentMarkdown(bot, sharedMemory = [], allBots = []) {
     ? bot.approvalBoundaries.map((ab) => `- **ASK FIRST**: \`${ab}\``).join('\n')
     : '- Ask before destructive, external, or irreversible actions.';
 
-  const memoryLines = (bot.memories || []).length
+  const memoryLines = (bot.memories || []).filter((m) => m.enabled !== false && m.reviewState !== 'unreviewed').length
     ? [...bot.memories]
+        .filter((m) => m.enabled !== false && m.reviewState !== 'unreviewed')
         .sort((a, b) => Number(b.pinned) - Number(a.pinned))
         .slice(0, 25)
         .map((m) => `- [${m.category}${m.pinned ? ', pinned' : ''}] ${m.content}`)
@@ -36,7 +39,7 @@ export function renderAgentMarkdown(bot, sharedMemory = [], allBots = []) {
     ? sharedMemory.slice(0, 20).map((sm) => `- ${sm.content}`).join('\n')
     : '- None yet.';
 
-  return [
+  const blocks = [
     '---',
     `name: ${bot.id}`,
     `description: "${safeDesc}"`,
@@ -49,7 +52,20 @@ export function renderAgentMarkdown(bot, sharedMemory = [], allBots = []) {
     '',
     bot.instructions ||
       `You are ${bot.name}, a persistent AI teammate in GravityBot. Learn your role from the user in conversation and keep your profile updated via \`bot_profile_upsert\` (\`id: "${bot.id}"\`).`,
-    '',
+    ''
+  ];
+
+  if (section) {
+    blocks.push(`## Section: ${section.name}`);
+    if (section.instructions) blocks.push(section.instructions);
+    blocks.push('');
+  }
+
+  if (everyBotRules) {
+    blocks.push('## Global rules for every Bot', everyBotRules, '');
+  }
+
+  blocks.push(
     '## Teammates',
     peerLines,
     '',
@@ -68,10 +84,13 @@ export function renderAgentMarkdown(bot, sharedMemory = [], allBots = []) {
     sharedLines,
     '',
     '## Working style',
-    `- Speak directly and concisely as **${bot.name}**.`,
+    `- Speak directly and concisely in plain words as **${bot.name}** without exposing internal MCP tool names.`,
+    '- Take tool steps directly rather than asking twice in prose before GravityBot Auto-Review approval cards.',
     `- Keep your own setup current via GravityBot MCP tools: \`bot_profile_upsert\` (\`id: "${bot.id}"\`), \`bot_section_upsert\`, \`bot_memory_add\`, \`bot_rule_upsert\`, \`bot_routine_upsert\`, \`bot_skill_save\`, and \`bot_send_message\`.`,
     ''
-  ].join('\n');
+  );
+
+  return blocks.join('\n');
 }
 
 export function syncAllBotAgents(state = loadState()) {
@@ -81,7 +100,15 @@ export function syncAllBotAgents(state = loadState()) {
   for (const bot of state.bots || []) {
     const filename = `${bot.id}.md`;
     activeFiles.add(filename);
-    writeFileSync(join(agentsDir, filename), renderAgentMarkdown(bot, state.sharedMemory, state.bots), 'utf-8');
+    const section = bot.sectionId ? (state.sections || []).find((s) => s.id === bot.sectionId) || null : null;
+    writeFileSync(
+      join(agentsDir, filename),
+      renderAgentMarkdown(bot, state.sharedMemory, state.bots, {
+        section,
+        everyBotRules: state.settings?.everyBotRules || ''
+      }),
+      'utf-8'
+    );
   }
 
   try {

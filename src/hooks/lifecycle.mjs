@@ -58,7 +58,9 @@ function handleSessionStartOrPreInvocation(eventType, payload) {
 
   if (!bot) return {};
 
-  const currentDigest = computePersonaDigest(bot, state.sharedMemory);
+  const section = bot.sectionId ? (state.sections || []).find((s) => s.id === bot.sectionId) || null : null;
+  const everyBotRules = state.settings?.everyBotRules || '';
+  const currentDigest = computePersonaDigest(bot, state.sharedMemory, { section, everyBotRules });
   let shouldInject = newlyBound || eventType === 'SessionStart';
   let shouldInjectDelta = false;
   mutateState((s) => {
@@ -84,10 +86,12 @@ function handleSessionStartOrPreInvocation(eventType, payload) {
     ? buildBotRunPrompt(bot, '', {
         sharedMemory: state.sharedMemory,
         allBots: state.bots,
+        section,
+        everyBotRules,
         timezone: resolveTimezone(state.settings),
         mode: 'foreground'
       })
-    : buildPersonaDeltaPrompt(bot, state.sharedMemory);
+    : buildPersonaDeltaPrompt(bot, state.sharedMemory, { section, everyBotRules });
 
   return {
     injectSteps: [

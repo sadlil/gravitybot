@@ -360,6 +360,9 @@ export async function launchBotTurn({
   routineName,
   routineId = null,
   runId = null,
+  webhookPayload = null,
+  quietWhenIdle = false,
+  previousRunSummary = '',
   senderBotId = null,
   groupId = null,
   hopCount = 0,
@@ -404,7 +407,9 @@ export async function launchBotTurn({
     }
   });
 
-  const currentDigest = computePersonaDigest(bot, state.sharedMemory);
+  const section = bot.sectionId ? (state.sections || []).find((s) => s.id === bot.sectionId) || null : null;
+  const everyBotRules = state.settings?.everyBotRules || '';
+  const currentDigest = computePersonaDigest(bot, state.sharedMemory, { section, everyBotRules });
 
   if (isDryRun()) {
     const existingId = !routineId && !group && bot.activeConversationId ? bot.activeConversationId : null;
@@ -492,7 +497,7 @@ export async function launchBotTurn({
     const runningInConv = (existingBinding?.turns || []).filter((t) => t.status === 'running').length;
     const contextBlocks = [];
     if (existingBinding?.personaDigest && existingBinding.personaDigest !== currentDigest) {
-      contextBlocks.push(buildPersonaDeltaPrompt(bot, state.sharedMemory));
+      contextBlocks.push(buildPersonaDeltaPrompt(bot, state.sharedMemory, { section, everyBotRules }));
     }
     if (group) {
       const lastSeen = group.lastSeenAtByBot?.[bot.id] || null;
@@ -530,9 +535,15 @@ export async function launchBotTurn({
       skillSlug,
       sharedMemory: state.sharedMemory,
       allBots: state.bots,
+      section,
+      everyBotRules,
       senderBot,
       group,
       groupTranscript: group ? formatRecentGroupTranscript(state, group) : '',
+      webhookPayload,
+      quietWhenIdle,
+      previousRunSummary,
+      mode: trigger === 'routine:webhook' || webhookPayload !== null ? 'webhook' : undefined,
       timezone: tz
     });
     const args = ['new-conversation', `--model=${model}`, `--profile=${bot.id}`, `--title=${convTitle}`, '--', fullPrompt];
@@ -776,15 +787,15 @@ export async function runRoutineNow(routineId, { trigger = 'manual', payload = n
     text: `Routine "${routine.name}" started`
   });
 
-  const extra = payload ? `\n\n### Webhook payload\n\`\`\`json\n${JSON.stringify(payload, null, 2)}\n\`\`\`` : '';
   const launch = await launchBotTurn({
     botId: bot.id,
-    prompt: `${routine.prompt}${extra}`,
+    prompt: routine.prompt,
     title: `[Routine] ${bot.name}: ${routine.name}`,
     skillSlug: routine.skillSlug || undefined,
     routineName: routine.name,
     routineId: routine.id,
     runId: run?.id || null,
+    webhookPayload: payload,
     reuseThread: false,
     trigger: `routine:${trigger}`
   });

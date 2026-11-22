@@ -22,8 +22,10 @@ function sleepSync(ms) {
 export function defaultSettings() {
   return {
     appearance: 'system',
+    interfaceMode: 'simple',
     timezone: 'auto',
     autoReview: true,
+    everyBotRules: '',
     customRules: []
   };
 }
@@ -171,6 +173,9 @@ export function normalizeState(state) {
     .map((s, idx) => ({
       id: String(s.id || shortId('sec')),
       name: String(s.name).trim().slice(0, 40),
+      instructions: String(s.instructions || '').trim().slice(0, 2000),
+      leadBotId: s.leadBotId ? String(s.leadBotId) : null,
+      memories: Array.isArray(s.memories) ? s.memories : [],
       collapsed: Boolean(s.collapsed),
       order: typeof s.order === 'number' ? s.order : idx,
       createdAt: s.createdAt || ts,

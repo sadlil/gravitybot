@@ -263,8 +263,10 @@ export function updateSettings(patch = {}) {
   return mutateState((state) => {
     const s = state.settings;
     if (['system', 'light', 'dark'].includes(patch.appearance)) s.appearance = patch.appearance;
+    if (['simple', 'advanced'].includes(patch.interfaceMode)) s.interfaceMode = patch.interfaceMode;
     if (patch.autoReview !== undefined) s.autoReview = Boolean(patch.autoReview);
     if (patch.timezone !== undefined) s.timezone = String(patch.timezone || 'auto');
+    if (patch.everyBotRules !== undefined) s.everyBotRules = String(patch.everyBotRules || '').trim().slice(0, 2000);
     return s;
   });
 }

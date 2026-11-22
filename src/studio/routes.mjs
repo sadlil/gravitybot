@@ -11,9 +11,11 @@ import {
   deleteMessage,
   deleteSection,
   deleteSharedMemory,
+  findBot,
   loadState,
   markThreadRead,
   pinLibraryItem,
+  previewBotPrompt,
   readStateVersion,
   reorderSections,
   resetBotConversation,
@@ -99,6 +101,15 @@ export function createStudioRoutes({ bootId, buildSnapshot }) {
     ],
 
     // Bots
+    [
+      'GET:/api/bots/prompt-preview',
+      async ({ query }) => {
+        const state = loadState();
+        const bot = findBot(state, query.botId || query.id);
+        if (!bot) throw new Error(`Bot not found: ${query.botId || query.id || ''}`);
+        return { ok: true, preview: previewBotPrompt(bot, state) };
+      }
+    ],
     [
       'POST:/api/bots/upsert',
       async ({ body }) => {

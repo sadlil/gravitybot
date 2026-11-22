@@ -112,12 +112,14 @@ export function buildMcpTools() {
     },
     {
       name: 'bot_section_upsert',
-      description: 'Creates or updates a sidebar section for grouping Bots.',
+      description: 'Creates or updates a sidebar section for grouping Bots, including shared section instructions and an optional lead Bot.',
       inputSchema: {
         type: 'object',
         properties: {
           id: { type: 'string', description: 'Section ID to update (omit to create).' },
           name: { type: 'string', description: 'Section title.' },
+          instructions: { type: 'string', description: 'Optional shared context and instructions for every Bot in this section.' },
+          leadBotId: { type: ['string', 'null'], description: 'Optional Bot ID acting as Section Lead / coordinator.' },
           collapsed: { type: 'boolean', description: 'Whether the section is collapsed.' }
         }
       },
@@ -262,12 +264,15 @@ export function buildMcpTools() {
         if (!bot) throw new Error(`Bot not found: ${args.botId}`);
         const convId = args.conversationId || meta.conversationId || '';
         if (convId) bindConversationToBot(convId, bot.id, { title: args.taskSummary || `[Bot] ${bot.name}`, trigger: 'mcp_activate', background: false });
+        const section = bot.sectionId ? (state.sections || []).find((s) => s.id === bot.sectionId) || null : null;
         return {
           activeBot: { id: bot.id, name: bot.name, handle: bot.handle, label: bot.label, model: resolveModel(bot) },
           boundConversationId: convId || null,
           compiledPersonaPrompt: buildBotRunPrompt(bot, args.taskSummary || '', {
             sharedMemory: state.sharedMemory,
             allBots: state.bots,
+            section,
+            everyBotRules: state.settings?.everyBotRules || '',
             timezone: resolveTimezone(state.settings),
             mode: 'foreground'
           }),

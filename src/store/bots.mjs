@@ -89,6 +89,9 @@ export function upsertSection(input = {}) {
       section = {
         id: shortId('sec'),
         name,
+        instructions: String(input.instructions || '').trim().slice(0, 2000),
+        leadBotId: input.leadBotId ? findBot(state, input.leadBotId)?.id || null : null,
+        memories: [],
         collapsed: Boolean(input.collapsed),
         order: state.sections.length,
         createdAt: ts,
@@ -102,6 +105,12 @@ export function upsertSection(input = {}) {
       const name = String(input.name || '').trim().slice(0, 40);
       if (!name) throw new Error('Section name cannot be empty.');
       section.name = name;
+    }
+    if (input.instructions !== undefined) {
+      section.instructions = String(input.instructions || '').trim().slice(0, 2000);
+    }
+    if (input.leadBotId !== undefined) {
+      section.leadBotId = input.leadBotId ? findBot(state, input.leadBotId)?.id || null : null;
     }
     if (input.collapsed !== undefined) section.collapsed = Boolean(input.collapsed);
     if (typeof input.order === 'number') section.order = input.order;
@@ -321,6 +330,9 @@ export function deleteBot(botId) {
     state.approvals = state.approvals.filter((a) => a.botId !== target.id);
     for (const [convId, binding] of Object.entries(state.conversationBindings)) {
       if (binding?.botId === target.id) delete state.conversationBindings[convId];
+    }
+    for (const s of state.sections || []) {
+      if (s.leadBotId === target.id) s.leadBotId = null;
     }
     for (const g of state.groups) {
       g.memberIds = g.memberIds.filter((id) => id !== target.id);

@@ -162,6 +162,24 @@ test('Studio HTTP API E2E: sections, pinned highlights, editing, chat onboarding
     const { data: clonedRes } = await post('/api/bots/clone', { botId: created.bot.id, newName: 'Maya Clone' });
     assert.equal(clonedRes.bot.name, 'Maya Clone');
 
+    // 7b. Starter Gallery template install, portable package export/import, and Undo receipt API
+    const { data: tplList } = await get('/api/templates');
+    assert.ok(tplList.templates.length >= 8);
+    const { data: fromTpl } = await post('/api/bots/from-template', { templateId: 'risk-auditor', sectionId: secRes.section.id });
+    assert.equal(fromTpl.bot.mascot, 'shield');
+
+    const { data: pkgExp } = await post('/api/packages/export', { botIds: [fromTpl.bot.id] });
+    assert.match(pkgExp.markdown, /gravitybot-package/);
+    const { data: pkgPreview } = await post('/api/packages/import', { markdown: pkgExp.markdown, dryRun: true });
+    assert.equal(pkgPreview.botCount, 1);
+
+    // Verify conversational setup emitted an inline undoable receipt
+    const { data: snapRcpt } = await get('/api/bootstrap');
+    const mayaProfileReceipt = snapRcpt.receipts.find((r) => r.botId === created.bot.id && r.kind === 'profile');
+    assert.ok(mayaProfileReceipt, 'Expected conversational setup to emit an undoable profile receipt');
+    const { data: promptPrev } = await get(`/api/bots/prompt-preview?botId=${created.bot.id}`);
+    assert.ok(promptPrev.preview.sections.length >= 6);
+
     // 8. Rendered Studio HTML & public brand/app-icon assets resolve cleanly
     const pageHtml = await (await fetch(`${base}/?token=${token}`)).text();
     assert.match(pageHtml, /Google Sans/);

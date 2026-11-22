@@ -44,19 +44,93 @@ function renderBotDlgPickers() {
   ).join('');
 }
 
-function openCreateBotDlg({ sectionId = '' } = {}) {
+const COZY_NAMES = [
+  'Atlas', 'Scout', 'Nova', 'Maya', 'Pixel', 'Vera', 'Orion', 'Miso',
+  'Lumen', 'Koda', 'Iris', 'Taro', 'Zephyr', 'Sage', 'Echo', 'Clio',
+  'Juno', 'Nori', 'Soren', 'Vesper', 'Arlo', 'Brio', 'Cleo', 'Delta'
+];
+
+function setBotDlgMode(mode = 'custom') {
+  ui.botDlg.mode = mode;
+  const isGallery = mode === 'gallery';
+  const card = $('dlgBotCard');
+  if (card) card.classList.toggle('gb-dlg-sm', !isGallery);
+  if ($('formBot')) $('formBot').hidden = isGallery;
+  if ($('botGalleryPane')) $('botGalleryPane').hidden = !isGallery;
+  if ($('btnShuffleBot')) $('btnShuffleBot').hidden = isGallery;
+  document.querySelectorAll('[data-bot-dlg-mode]').forEach((btn) => {
+    const on = btn.dataset.botDlgMode === mode;
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-selected', String(on));
+  });
+  if (isGallery) renderBotGalleryPane();
+}
+
+function renderBotGalleryPane() {
+  const pane = $('botGalleryPane');
+  if (!pane) return;
+  const templates = snapshot?.templates || [];
+  if (!templates.length) {
+    pane.innerHTML = `<p class="gb-muted-copy">No starter templates available.</p>`;
+    return;
+  }
+  pane.innerHTML = `
+    <div class="gb-gallery-grid">
+      ${templates
+        .map((tpl) => {
+          const rtCount = (tpl.starterRoutines || []).length;
+          return `
+            <div class="gb-tpl-card">
+              <div>
+                <div class="gb-tpl-top">
+                  ${mascotSvg(tpl.mascot || 'gemini', tpl.color || '#3B82F6', 32)}
+                  <div>
+                    <div class="gb-tpl-title">${esc(tpl.name)}</div>
+                    <div class="gb-tpl-role">${esc(tpl.label)}</div>
+                  </div>
+                </div>
+                <div class="gb-tpl-desc">${esc(tpl.summary)}</div>
+              </div>
+              <div class="gb-tpl-foot">
+                <span class="gb-tpl-tag">${rtCount ? `${rtCount} routine (paused)` : esc(tpl.category || 'ready')}</span>
+                <button type="button" class="gb-btn gb-btn-primary gb-btn-sm" data-install-tpl="${esc(tpl.id)}">Add</button>
+              </div>
+            </div>
+          `;
+        })
+        .join('')}
+    </div>
+  `;
+}
+
+function shuffleBotDlg() {
+  const used = new Set(getBots().map((b) => (b.name || '').toLowerCase()));
+  const curName = ($('botDlgName')?.value || '').trim().toLowerCase();
+  const pool = COZY_NAMES.filter((n) => !used.has(n.toLowerCase()) && n.toLowerCase() !== curName);
+  const pickName = pool.length ? pool[Math.floor(Math.random() * pool.length)] : COZY_NAMES[Math.floor(Math.random() * COZY_NAMES.length)];
+  const mascotChoices = MASCOTS.filter((m) => m !== 'crown' && m !== ui.botDlg.mascot);
+  ui.botDlg.mascot = mascotChoices[Math.floor(Math.random() * mascotChoices.length)] || 'gemini';
+  ui.botDlg.color = COLORS[Math.floor(Math.random() * COLORS.length)];
+  if ($('botDlgName')) $('botDlgName').value = pickName;
+  renderBotDlgPickers();
+}
+
+function openCreateBotDlg({ sectionId = '', mode = 'custom' } = {}) {
+  const next = snapshot?.nextIdentity || {};
   const n = getBots().length;
   ui.botDlg = {
     id: null,
-    mascot: 'gemini',
-    color: COLORS[n % COLORS.length],
+    mode,
+    mascot: MASCOTS.includes(next.mascot) ? next.mascot : 'gemini',
+    color: next.color || COLORS[n % COLORS.length],
     sectionId: sectionId || ''
   };
   $('dlgBotTitle').textContent = 'New Bot';
   $('botDlgSubmit').textContent = 'Create';
-  $('botDlgName').value = '';
+  $('botDlgName').value = next.name || '';
   $('botDlgLabel').value = '';
   $('botDlgPinned').checked = false;
+  if ($('botDlgModeBar')) $('botDlgModeBar').hidden = false;
   if ($('botDlgInstructions')) $('botDlgInstructions').value = '';
   if ($('botDlgModel')) $('botDlgModel').value = 'auto';
   if ($('botDlgAntiJobs')) $('botDlgAntiJobs').value = '';
@@ -65,8 +139,12 @@ function openCreateBotDlg({ sectionId = '' } = {}) {
   if ($('botDlgAdvanced')) $('botDlgAdvanced').open = false;
   populateBotSectionSelect(ui.botDlg.sectionId);
   renderBotDlgPickers();
+  setBotDlgMode(mode);
   openDlg('dlgBot');
-  $('botDlgName').focus();
+  if (mode === 'custom') {
+    $('botDlgName').focus();
+    $('botDlgName').select();
+  }
 }
 
 function openEditBotDlg(botId, { expandAdvanced = false } = {}) {
@@ -74,6 +152,7 @@ function openEditBotDlg(botId, { expandAdvanced = false } = {}) {
   if (!bot) return;
   ui.botDlg = {
     id: bot.id,
+    mode: 'custom',
     mascot: MASCOTS.includes(bot.mascot) ? bot.mascot : 'gemini',
     color: bot.color || COLORS[0],
     sectionId: bot.sectionId || ''
@@ -83,6 +162,10 @@ function openEditBotDlg(botId, { expandAdvanced = false } = {}) {
   $('botDlgName').value = bot.name || '';
   $('botDlgLabel').value = bot.label || '';
   $('botDlgPinned').checked = Boolean(bot.pinned);
+  if ($('botDlgModeBar')) $('botDlgModeBar').hidden = true;
+  if ($('botGalleryPane')) $('botGalleryPane').hidden = true;
+  if ($('formBot')) $('formBot').hidden = false;
+  if ($('dlgBotCard')) $('dlgBotCard').classList.add('gb-dlg-sm');
   if ($('botDlgInstructions')) $('botDlgInstructions').value = bot.instructions || '';
   if ($('botDlgModel')) $('botDlgModel').value = ['auto', 'pro', 'flash', 'flash_lite'].includes(bot.model) ? bot.model : 'auto';
   if ($('botDlgAntiJobs')) $('botDlgAntiJobs').value = (bot.antiJobs || []).join('\n');
@@ -106,12 +189,126 @@ function openEditBotDlg(botId, { expandAdvanced = false } = {}) {
 function openSectionDlg({ id = null, onSaved = null } = {}) {
   const existing = id ? getSection(id) : null;
   ui.sectionDlg = { id: existing?.id || null, onSaved };
-  $('dlgSectionTitle').textContent = existing ? 'Rename section' : 'New section';
+  $('dlgSectionTitle').textContent = existing ? 'Edit section' : 'New section';
   $('sectionSubmitBtn').textContent = existing ? 'Save' : 'Create';
   $('sectionNameInput').value = existing?.name || '';
+  if ($('sectionInstructionsInput')) $('sectionInstructionsInput').value = existing?.instructions || '';
+  const leadSel = $('sectionLeadSelect');
+  if (leadSel) {
+    const candidates = existing ? getBots().filter((b) => b.sectionId === existing.id || !b.sectionId) : getBots();
+    leadSel.innerHTML =
+      `<option value="">No lead Bot</option>` +
+      candidates.map((b) => `<option value="${esc(b.id)}">${esc(b.name)}${b.label ? ` (${esc(b.label)})` : ''}</option>`).join('');
+    leadSel.value = existing?.leadBotId || '';
+    if ($('sectionLeadRow')) $('sectionLeadRow').hidden = candidates.length === 0;
+  }
   openDlg('dlgSection');
   $('sectionNameInput').focus();
   if (existing) $('sectionNameInput').select();
+}
+
+// ---------------------------------------------------------------------------
+// Portable Team / Bot Markdown Package Dialog (.md Import / Export)
+// ---------------------------------------------------------------------------
+
+async function openPackageDlg({ mode = 'export', sectionId = '', botId = '' } = {}) {
+  ui.pkgDlg = {
+    mode: getBots().length === 0 ? 'import' : mode,
+    scope: sectionId ? `sec:${sectionId}` : botId ? `bot:${botId}` : 'all',
+    markdown: '',
+    title: 'gravitybot-team',
+    preview: null,
+    importText: ''
+  };
+  openDlg('dlgPackage');
+  renderPackageDlg();
+  if (ui.pkgDlg.mode === 'export' && getBots().length > 0) {
+    await refreshPackageExport();
+  }
+}
+
+async function refreshPackageExport() {
+  if (!ui.pkgDlg) return;
+  const scope = ui.pkgDlg.scope || 'all';
+  const payload =
+    scope.startsWith('sec:')
+      ? { sectionId: scope.slice(4) }
+      : scope.startsWith('bot:')
+        ? { botIds: [scope.slice(4)] }
+        : {};
+  try {
+    const res = await api('/api/packages/export', payload);
+    ui.pkgDlg.markdown = res.markdown || '';
+    ui.pkgDlg.title = (res.title || 'gravitybot-package').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    renderPackageDlg();
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+function renderPackageDlg() {
+  const body = $('dlgPackageBody');
+  if (!body || !ui.pkgDlg) return;
+  const { mode, scope, markdown, preview, importText } = ui.pkgDlg;
+  const bots = getBots();
+  const sections = getSections();
+
+  const tabsHtml = `
+    <div class="gb-bot-mode-bar">
+      <div class="gb-seg" role="tablist" aria-label="Package action">
+        <button type="button" class="${mode === 'export' ? 'active' : ''}" data-pkg-mode="export" ${bots.length === 0 ? 'disabled' : ''}>Export (.md)</button>
+        <button type="button" class="${mode === 'import' ? 'active' : ''}" data-pkg-mode="import">Import (.md)</button>
+      </div>
+    </div>
+  `;
+
+  if (mode === 'export') {
+    body.innerHTML = `
+      ${tabsHtml}
+      <div class="gb-stack">
+        <div class="gb-field-row">
+          <label for="pkgScopeSelect" class="gb-field-label">What to include</label>
+          <select id="pkgScopeSelect" class="gb-select">
+            <option value="all" ${scope === 'all' ? 'selected' : ''}>All Bots (${bots.length})</option>
+            ${sections.map((s) => `<option value="sec:${esc(s.id)}" ${scope === `sec:${s.id}` ? 'selected' : ''}>Section: ${esc(s.name)}</option>`).join('')}
+            ${bots.map((b) => `<option value="bot:${esc(b.id)}" ${scope === `bot:${b.id}` ? 'selected' : ''}>Bot: ${esc(b.name)}</option>`).join('')}
+          </select>
+        </div>
+        <p class="gb-muted-copy">Chats, private memories, and webhook keys are never included. Starter routines export paused.</p>
+        <label for="pkgExportOutput" class="visually-hidden">Exported package markdown</label>
+        <textarea id="pkgExportOutput" class="gb-textarea gb-mono" rows="8" readonly>${esc(markdown)}</textarea>
+        <footer class="gb-dlg-foot">
+          <button type="button" class="gb-btn" data-pkg-copy="1">${iconSvg('copy', 13)}<span>Copy .md</span></button>
+          <button type="button" class="gb-btn gb-btn-primary" data-pkg-download="1">${iconSvg('download', 13)}<span>Download .md</span></button>
+        </footer>
+      </div>
+    `;
+    return;
+  }
+
+  body.innerHTML = `
+    ${tabsHtml}
+    <div class="gb-stack">
+      <div class="gb-select-row">
+        <span class="gb-muted-copy">Paste a GravityBot <code>.md</code> playbook or pick a file from disk.</span>
+        <button type="button" class="gb-btn gb-btn-sm" id="btnPickPkgFile">${iconSvg('upload', 13)}<span>Choose file</span></button>
+        <input type="file" id="pkgFileInput" accept=".md,.markdown,.txt,.json" hidden />
+      </div>
+      <label for="pkgImportInput" class="visually-hidden">Package markdown to import</label>
+      <textarea id="pkgImportInput" class="gb-textarea gb-mono" rows="7" placeholder="# Team Package…">${esc(importText || '')}</textarea>
+      ${
+        preview
+          ? `<div class="gb-pkg-preview">
+              <strong>${esc(preview.title)}</strong> — ${preview.botCount} Bot${preview.botCount === 1 ? '' : 's'}${preview.groupCount ? `, ${preview.groupCount} group` : ''}${preview.routineCount ? `, ${preview.routineCount} routine (paused)` : ''}${preview.skillCount ? `, ${preview.skillCount} skill` : ''}
+            </div>`
+          : ''
+      }
+      <footer class="gb-dlg-foot">
+        <button type="button" class="gb-btn" id="btnPreviewPkg">Preview</button>
+        <button type="button" class="gb-btn gb-btn-primary" id="btnConfirmPkgImport">Import Team</button>
+      </footer>
+    </div>
+  `;
 }
 
 // ---------------------------------------------------------------------------
@@ -386,6 +583,8 @@ function buildPalette(raw) {
   }
   if (!q) {
     items.push({ title: 'New Bot', sub: '⌘N', fn: () => openCreateBotDlg() });
+    items.push({ title: 'Starter gallery', sub: 'Ready-Bot templates', fn: () => openCreateBotDlg({ mode: 'gallery' }) });
+    items.push({ title: 'Team packages (.md)', sub: 'Import or export playbooks', fn: () => openPackageDlg() });
     items.push({ title: 'New section', sub: 'Organize Bots', fn: () => openSectionDlg() });
     if (getBots().length >= 2) items.push({ title: 'New group', sub: '⇧⌘N', fn: () => openNewGroupDlg() });
     items.push({ title: 'Settings', sub: '⌘,', fn: () => openSettingsDlg() });
@@ -436,6 +635,11 @@ function openCtxMenu(x, y, id, type) {
       label: 'Duplicate',
       icon: 'copy',
       fn: () => api('/api/bots/clone', { botId: b.id }).then((res) => { selectThread(res.bot.id); showToast(`Duplicated ${res.bot.name}`); })
+    });
+    items.push({
+      label: 'Export package (.md)',
+      icon: 'download',
+      fn: () => openPackageDlg({ mode: 'export', botId: b.id })
     });
     items.push({ label: 'Rename', icon: 'edit', fn: () => { ui.renamingId = b.id; renderSidebar(true); } });
     items.push({

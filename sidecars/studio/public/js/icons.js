@@ -1,14 +1,32 @@
 // Crisp SVG iconography and Gemini-inspired Bot avatar shapes.
 
-const MASCOTS = ['gemini', 'twin', 'nova', 'bloom', 'hex'];
+const MASCOTS = ['gemini', 'twin', 'nova', 'bloom', 'hex', 'orb', 'shield', 'spark', 'prism', 'crown'];
 const MASCOT_LABELS = {
   gemini: 'Gemini Bot',
   twin: 'Twin Spark',
   nova: 'Nova Bot',
   bloom: 'Bloom Bot',
-  hex: 'Hex Bot'
+  hex: 'Hex Bot',
+  orb: 'Orb Bot',
+  shield: 'Shield Bot',
+  spark: 'Spark Bot',
+  prism: 'Prism Bot',
+  crown: 'Lead Crown'
 };
-const COLORS = ['#3B82F6', '#8B5CF6', '#10B981', '#14B8A6', '#EC4899', '#F97316', '#EAB308', '#EF4444'];
+const COLORS = [
+  '#3B82F6',
+  '#8B5CF6',
+  '#10B981',
+  '#14B8A6',
+  '#EC4899',
+  '#F97316',
+  '#EAB308',
+  '#EF4444',
+  '#6366F1',
+  '#06B6D4',
+  '#84CC16',
+  '#F43F5E'
+];
 const COLOR_NAMES = {
   '#3B82F6': 'Blue',
   '#8B5CF6': 'Violet',
@@ -17,7 +35,11 @@ const COLOR_NAMES = {
   '#EC4899': 'Pink',
   '#F97316': 'Orange',
   '#EAB308': 'Amber',
-  '#EF4444': 'Red'
+  '#EF4444': 'Red',
+  '#6366F1': 'Indigo',
+  '#06B6D4': 'Cyan',
+  '#84CC16': 'Lime',
+  '#F43F5E': 'Rose'
 };
 const COLOR_GRADIENTS = {
   '#3b82f6': { a: '#7DD3FC', b: '#3B82F6', c: '#2563EB', dot: '#BAE6FD' },
@@ -29,7 +51,11 @@ const COLOR_GRADIENTS = {
   '#f97316': { a: '#FDBA74', b: '#F97316', c: '#EA580C', dot: '#FED7AA' },
   '#ea580c': { a: '#FDBA74', b: '#F97316', c: '#C2410C', dot: '#FED7AA' },
   '#eab308': { a: '#FDE047', b: '#EAB308', c: '#CA8A04', dot: '#FEF08A' },
-  '#ef4444': { a: '#FCA5A5', b: '#EF4444', c: '#DC2626', dot: '#FECACA' }
+  '#ef4444': { a: '#FCA5A5', b: '#EF4444', c: '#DC2626', dot: '#FECACA' },
+  '#6366f1': { a: '#A5B4FC', b: '#6366F1', c: '#4338CA', dot: '#E0E7FF' },
+  '#06b6d4': { a: '#67E8F9', b: '#06B6D4', c: '#0E7490', dot: '#CFFAFE' },
+  '#84cc16': { a: '#BEF264', b: '#84CC16', c: '#4D7C0F', dot: '#ECFCCB' },
+  '#f43f5e': { a: '#FDA4AF', b: '#F43F5E', c: '#BE123C', dot: '#FFE4E6' }
 };
 
 let svgSeq = 0;
@@ -60,6 +86,20 @@ function iconSvg(name, size = 14) {
       return `<svg ${base}><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`;
     case 'reply':
       return `<svg ${base}><polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></svg>`;
+    case 'undo':
+      return `<svg ${base}><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>`;
+    case 'download':
+      return `<svg ${base}><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`;
+    case 'upload':
+      return `<svg ${base}><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>`;
+    case 'clock':
+      return `<svg ${base}><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>`;
+    case 'sparkles':
+      return `<svg ${base}><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg>`;
+    case 'crown':
+      return `<svg ${base}><path d="m2 4 3 12h14l3-12-6 7-4-7-4 7-6-7zm3 16h14"/></svg>`;
+    case 'layers':
+      return `<svg ${base}><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>`;
     case 'close':
       return `<svg ${base}><path d="M18 6 6 18M6 6l12 12"/></svg>`;
     case 'check':
@@ -79,7 +119,7 @@ function iconSvg(name, size = 14) {
     case 'smile':
       return `<svg ${base}><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5s1.3 1.8 3.5 1.8 3.5-1.8 3.5-1.8"/><circle cx="9" cy="9.5" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="9.5" r="1" fill="currentColor" stroke="none"/></svg>`;
     case 'refresh':
-      return `<svg ${base}><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>`;
+      return `<svg ${base}><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0-6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>`;
     case 'dot':
       return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/></svg>`;
     default:
@@ -217,6 +257,48 @@ function mascotSvg(shape = 'gemini', color = '#3B82F6', size = 34) {
     return `<svg width="${s}" height="${s}" viewBox="0 0 36 36" fill="none" aria-hidden="true">${defs}
       <path d="${hex}" fill="url(#${uid}-st)"/>
       ${geminiVisorFace(18, 18, 1.02)}
+    </svg>`;
+  }
+
+  if (shape === 'orb') {
+    return `<svg width="${s}" height="${s}" viewBox="0 0 36 36" fill="none" aria-hidden="true">${defs}
+      <circle cx="18" cy="18" r="14.2" fill="url(#${uid}-st)"/>
+      <ellipse cx="14.2" cy="11.2" rx="5.2" ry="2.8" transform="rotate(-22 14.2 11.2)" fill="${dot}" fill-opacity="0.45"/>
+      ${geminiVisorFace(18, 18.4, 1.02)}
+    </svg>`;
+  }
+
+  if (shape === 'shield') {
+    return `<svg width="${s}" height="${s}" viewBox="0 0 36 36" fill="none" aria-hidden="true">${defs}
+      <path d="M18 3.6 29.8 7.8v9.4c0 7.9-5.1 13.3-11.8 15.6C11.3 30.5 6.2 25.1 6.2 17.2V7.8L18 3.6Z" fill="url(#${uid}-st)"/>
+      ${geminiVisorFace(18, 17.4, 0.98)}
+    </svg>`;
+  }
+
+  if (shape === 'spark') {
+    const outer = geminiStarPath(18, 18, 15.4);
+    const inner = geminiStarPath(18, 18, 12.2, true);
+    return `<svg width="${s}" height="${s}" viewBox="0 0 36 36" fill="none" aria-hidden="true">${defs}
+      <g transform="rotate(45 18 18)">
+        <path d="${inner}" fill="url(#${uid}-sp)" fill-opacity="0.72"/>
+      </g>
+      <path d="${outer}" fill="url(#${uid}-st)"/>
+      ${geminiVisorFace(18, 18, 0.94)}
+    </svg>`;
+  }
+
+  if (shape === 'prism') {
+    return `<svg width="${s}" height="${s}" viewBox="0 0 36 36" fill="none" aria-hidden="true">${defs}
+      <rect x="6.5" y="6.5" width="23" height="23" rx="6.2" transform="rotate(45 18 18)" fill="url(#${uid}-st)"/>
+      ${geminiVisorFace(18, 18, 0.98)}
+    </svg>`;
+  }
+
+  if (shape === 'crown') {
+    return `<svg width="${s}" height="${s}" viewBox="0 0 36 36" fill="none" aria-hidden="true">${defs}
+      <path d="M5.4 11.2 11.8 17 18 7.2 24.2 17l6.4-5.8-2.6 17.2a3.2 3.2 0 0 1-3.1 2.7H11.1a3.2 3.2 0 0 1-3.1-2.7L5.4 11.2Z" fill="url(#${uid}-st)"/>
+      <circle cx="18" cy="6.2" r="2" fill="url(#${uid}-sp)"/>
+      ${geminiVisorFace(18, 22, 0.92)}
     </svg>`;
   }
 

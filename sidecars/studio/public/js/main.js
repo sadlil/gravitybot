@@ -20,8 +20,9 @@ const ui = {
   sending: false,
   firstMascot: 'gemini',
   firstColor: COLORS[0],
-  botDlg: { id: null, mascot: 'gemini', color: COLORS[0], sectionId: '' },
+  botDlg: { id: null, mode: 'custom', mascot: 'gemini', color: COLORS[0], sectionId: '' },
   sectionDlg: { id: null, onSaved: null },
+  pkgDlg: null,
   ngSelected: new Set(),
   mentionItems: [],
   mentionIdx: 0,
@@ -107,6 +108,10 @@ function syncShell() {
 }
 
 function renderFirstBotPickers() {
+  const next = snapshot?.nextIdentity || {};
+  if ($('firstBotName') && !$('firstBotName').value && document.activeElement !== $('firstBotName')) {
+    $('firstBotName').value = next.name || 'Atlas';
+  }
   $('emptyMascotPreview').innerHTML = mascotSvg(ui.firstMascot, ui.firstColor, 62);
   $('firstMascotRow').innerHTML = MASCOTS.map(
     (m) =>
@@ -346,11 +351,86 @@ function bindEvents() {
     const row = t.closest('.gb-row[data-thread-id]');
     if (row && !t.closest('input') && !t.closest('[data-stop]')) { selectThread(row.dataset.threadId); return; }
 
-    // Onboarding job card
+    // Onboarding job card, starter gallery, packages & undo receipts
     const jobOpt = t.closest('[data-job-prompt]');
     if (jobOpt) { sendText(jobOpt.dataset.jobPrompt); return; }
     const dismissJob = t.closest('[data-dismiss-job]');
     if (dismissJob) { api('/api/bots/upsert', { id: dismissJob.dataset.dismissJob, onboardingDismissed: true }); return; }
+    if (t.closest('#btnFirstOpenGallery') || t.closest('[data-open-gallery]')) {
+      openCreateBotDlg({ mode: 'gallery' });
+      return;
+    }
+    const dlgMode = t.closest('[data-bot-dlg-mode]');
+    if (dlgMode) { setBotDlgMode(dlgMode.dataset.botDlgMode); return; }
+    if (t.closest('#btnShuffleBot')) { shuffleBotDlg(); return; }
+    const instTpl = t.closest('[data-install-tpl]');
+    if (instTpl) {
+      instTpl.disabled = true;
+      api('/api/bots/from-template', {
+        templateId: instTpl.dataset.installTpl,
+        sectionId: ui.botDlg?.sectionId || null
+      })
+        .then((res) => {
+          closeDlg('dlgBot');
+          selectThread(res.bot.id);
+          showToast(`Added ${res.bot.name}${res.routines?.length ? ' (starter routine paused)' : ''}`);
+        })
+        .catch((err) => showToast(err.message))
+        .finally(() => { instTpl.disabled = false; });
+      return;
+    }
+    const undoBtn = t.closest('[data-undo-receipt]');
+    if (undoBtn) {
+      undoBtn.disabled = true;
+      api('/api/receipts/undo', { receiptId: undoBtn.dataset.undoReceipt })
+        .then((res) => showToast(`Undid: ${res.receipt?.summary || 'change'}`))
+        .catch((err) => { undoBtn.disabled = false; showToast(err.message); });
+      return;
+    }
+    const pkgMode = t.closest('[data-pkg-mode]');
+    if (pkgMode && ui.pkgDlg) {
+      ui.pkgDlg.mode = pkgMode.dataset.pkgMode;
+      renderPackageDlg();
+      if (ui.pkgDlg.mode === 'export' && !ui.pkgDlg.markdown && getBots().length > 0) refreshPackageExport();
+      return;
+    }
+    if (t.closest('[data-pkg-copy]') && ui.pkgDlg?.markdown) {
+      copyText(ui.pkgDlg.markdown, 'Package markdown copied');
+      return;
+    }
+    if (t.closest('[data-pkg-download]') && ui.pkgDlg?.markdown) {
+      const blob = new Blob([ui.pkgDlg.markdown], { type: 'text/markdown;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${ui.pkgDlg.title || 'gravitybot-team'}.md`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast('Package downloaded');
+      return;
+    }
+    if (t.closest('#btnPickPkgFile')) { $('pkgFileInput')?.click(); return; }
+    if (t.closest('#btnPreviewPkg') && ui.pkgDlg) {
+      const md = $('pkgImportInput')?.value || '';
+      ui.pkgDlg.importText = md;
+      api('/api/packages/import', { markdown: md, dryRun: true })
+        .then((res) => { ui.pkgDlg.preview = res; renderPackageDlg(); })
+        .catch((err) => showToast(err.message));
+      return;
+    }
+    if (t.closest('#btnConfirmPkgImport') && ui.pkgDlg) {
+      const md = $('pkgImportInput')?.value || ui.pkgDlg.importText || '';
+      api('/api/packages/import', { markdown: md, dryRun: false })
+        .then((res) => {
+          closeDlg('dlgPackage');
+          if (res.bots?.[0]) selectThread(res.bots[0].id);
+          showToast(`Imported ${res.bots?.length || 0} Bot(s)`);
+        })
+        .catch((err) => showToast(err.message));
+      return;
+    }
 
     // Activity toggle
     const togAct = t.closest('[data-toggle-act]');
@@ -576,6 +656,8 @@ function bindEvents() {
     if (!act) return;
     hidePopoverEl($('newMenu'));
     if (act === 'bot') openCreateBotDlg();
+    else if (act === 'gallery') openCreateBotDlg({ mode: 'gallery' });
+    else if (act === 'package') openPackageDlg();
     else if (act === 'section') openSectionDlg();
     else if (act === 'group') openNewGroupDlg();
   });
@@ -712,12 +794,17 @@ function bindEvents() {
       e.preventDefault();
       const name = $('sectionNameInput').value.trim();
       if (!name) return;
-      const payload = ui.sectionDlg.id ? { id: ui.sectionDlg.id, name } : { name };
+      const payload = {
+        ...(ui.sectionDlg.id ? { id: ui.sectionDlg.id } : {}),
+        name,
+        instructions: $('sectionInstructionsInput')?.value.trim() ?? '',
+        leadBotId: $('sectionLeadSelect')?.value || null
+      };
       try {
         const res = await api('/api/sections/upsert', payload);
         const cb = ui.sectionDlg.onSaved;
         closeDlg('dlgSection');
-        showToast(ui.sectionDlg.id ? `Renamed section to ${res.section.name}` : `Created section ${res.section.name}`);
+        showToast(ui.sectionDlg.id ? `Updated section ${res.section.name}` : `Created section ${res.section.name}`);
         if (cb) await cb(res.section);
       } catch (err) { showToast(err.message); }
     } else if (f.id === 'formNewGroup') {
@@ -764,6 +851,19 @@ function bindEvents() {
     } else if (t.id === 'drawerGroupName') {
       const cur = getSelected();
       if (cur?.type === 'group' && t.value.trim()) api('/api/groups/upsert', { id: cur.item.id, name: t.value.trim() });
+    } else if (t.id === 'pkgScopeSelect' && ui.pkgDlg) {
+      ui.pkgDlg.scope = t.value;
+      refreshPackageExport();
+    } else if (t.id === 'pkgFileInput' && t.files?.[0] && ui.pkgDlg) {
+      const file = t.files[0];
+      file.text().then((txt) => {
+        ui.pkgDlg.importText = txt;
+        if ($('pkgImportInput')) $('pkgImportInput').value = txt;
+        return api('/api/packages/import', { markdown: txt, dryRun: true });
+      }).then((res) => {
+        ui.pkgDlg.preview = res;
+        renderPackageDlg();
+      }).catch((err) => showToast(err.message));
     }
   });
 

@@ -145,27 +145,70 @@ function renderApprovalCard(m) {
   `;
 }
 
+function renderReceiptCard(m) {
+  const r = (snapshot?.receipts || []).find((x) => x.id === m.receiptId);
+  const summary = r?.summary || m.text || 'Configuration updated';
+  const undone = Boolean(r?.undone);
+  const rt = r?.routineId ? (snapshot?.routines || []).find((x) => x.id === r.routineId) : null;
+  const iconName = r?.kind === 'routine' ? 'clock' : 'check';
+
+  return `
+    <div class="gb-receipt-card ${undone ? 'undone' : ''}">
+      <div class="gb-receipt-left">
+        <span class="gb-receipt-icon">${iconSvg(iconName, 12)}</span>
+        <div class="gb-receipt-text">
+          <span class="gb-receipt-summary">${esc(summary)}</span>
+          ${r?.detail ? `<span class="gb-receipt-detail">${esc(r.detail)}</span>` : ''}
+        </div>
+      </div>
+      <div class="gb-receipt-actions">
+        ${
+          !undone && rt
+            ? `<button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-open-rt="${esc(rt.id)}">View</button>
+               <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-rt-toggle="${esc(rt.id)}" data-on="${rt.enabled ? '1' : '0'}">${rt.enabled ? 'Pause' : 'Resume'}</button>`
+            : ''
+        }
+        ${
+          undone
+            ? `<span class="gb-tpl-tag">Undone</span>`
+            : r
+              ? `<button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-undo-receipt="${esc(r.id)}">${iconSvg('undo', 12)}<span>Undo</span></button>`
+              : ''
+        }
+      </div>
+    </div>
+  `;
+}
+
 function renderJobOnboardingCard(bot) {
+  const options = snapshot?.onboardingOptions?.length ? snapshot.onboardingOptions : JOB_OPTIONS;
   return `
     <div class="gb-job-card">
       <div class="gb-job-head">
         <div>
           <h3>What should ${esc(bot.name)} help with?</h3>
-          <p>Pick a starting focus or just describe the job below.</p>
+          <p>Pick a complementary starting focus or describe the job in your own words.</p>
         </div>
         <button type="button" class="gb-icon-btn" data-dismiss-job="${esc(bot.id)}" title="Dismiss" aria-label="Dismiss">${iconSvg('close', 14)}</button>
       </div>
       <div class="gb-job-options">
-        ${JOB_OPTIONS.map(
-          (o) => `<button type="button" class="gb-job-opt" data-job-prompt="${esc(o.prompt)}"><span class="gb-job-key">${o.key}</span><span>${esc(o.label)}</span></button>`
-        ).join('')}
+        ${options
+          .map(
+            (o) => `<button type="button" class="gb-job-opt" data-job-prompt="${esc(o.prompt)}"><span class="gb-job-key">${o.key}</span><span>${esc(o.label)}</span></button>`
+          )
+          .join('')}
       </div>
-      <form class="gb-composer" id="inlineJobForm" style="border-radius:12px">
-        <input type="text" id="inlineJobInput" class="gb-composer-input" placeholder="Or describe ${esc(bot.name)}'s job in your own words…" autocomplete="off" />
+      <form class="gb-composer" id="inlineJobForm">
+        <label for="inlineJobInput" class="visually-hidden">Describe ${esc(bot.name)}'s job</label>
+        <input type="text" id="inlineJobInput" class="gb-composer-input" placeholder="Or describe ${esc(bot.name)}'s job in your own words…" />
         <button type="submit" class="gb-send-btn" title="Send" aria-label="Send">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5" /><path d="m5 12 7-7 7 7" /></svg>
         </button>
       </form>
+      <div class="gb-job-foot">
+        <span class="gb-muted-copy">Configures itself automatically with Undo</span>
+        <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-open-gallery="1">${iconSvg('sparkles', 12)}<span>Starter gallery</span></button>
+      </div>
     </div>
   `;
 }
@@ -190,10 +233,12 @@ function renderTranscript(forceScroll = false) {
   const msgs = item.messages || [];
 
   const aprSnap = (snapshot?.approvals || []).filter((a) => a.botId === item.id || a.threadId === item.id);
+  const rcptSnap = (snapshot?.receipts || []).filter((r) => r.botId === item.id || r.threadId === item.id);
   const sig = JSON.stringify([
     item.id,
     msgs,
     aprSnap.map((a) => [a.id, a.status, a.decision, a.savedRuleId]),
+    rcptSnap.map((r) => [r.id, r.undone]),
     [...ui.expandedAct],
     Boolean(item.onboardingDismissed),
     Boolean(item.instructions)
@@ -215,6 +260,7 @@ function renderTranscript(forceScroll = false) {
 
     if (m.role === 'activity') { html += renderActivityRow(m); continue; }
     if (m.role === 'approval') { html += renderApprovalCard(m); continue; }
+    if (m.role === 'receipt') { html += renderReceiptCard(m); continue; }
     if (m.role === 'handoff') {
       const from = getBot(m.fromBotId);
       const to = getBot(m.toBotId);

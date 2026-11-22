@@ -7,13 +7,16 @@ import { timingSafeEqual } from 'node:crypto';
 import {
   BOT_COLORS,
   BOT_MASCOTS,
+  BOT_TEMPLATES,
   getPluginRoot,
   isDryRun,
   listSkillsOnDisk,
   loadState,
+  pickNextBotIdentity,
   resolveStudioProjectId,
   resolveTimezone,
-  STUDIO_PROJECT_NAME
+  STUDIO_PROJECT_NAME,
+  suggestOnboardingOptions
 } from '../store/index.mjs';
 import { syncAllBotAgents } from '../runtime/agent_sync.mjs';
 import { decorateRoutine } from '../routines/service.mjs';
@@ -82,8 +85,12 @@ export function buildBootstrapSnapshot() {
     sharedMemory: state.sharedMemory || [],
     routines: (state.routines || []).map((r) => decorateRoutine(r, state.settings)),
     approvals: state.approvals || [],
+    receipts: (state.receipts || []).slice(0, 60),
     auditLog: (state.auditLog || []).slice(0, 40),
     skills: listSkillsOnDisk(state),
+    templates: BOT_TEMPLATES,
+    nextIdentity: pickNextBotIdentity(state.bots),
+    onboardingOptions: suggestOnboardingOptions(state),
     mascots: BOT_MASCOTS,
     colors: BOT_COLORS,
     dryRun: isDryRun()

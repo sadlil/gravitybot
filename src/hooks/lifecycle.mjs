@@ -1,0 +1,193 @@
+// Antigravity lifecycle hook implementation (SessionStart, PreInvocation, PreToolUse, Stop).
+
+import {
+  bindConversationToBot,
+  buildBotRunPrompt,
+  findBot,
+  loadState,
+  mutateState,
+  nowIso,
+  recordAuditEvent,
+  resolveTimezone
+} from '../store/index.mjs';
+import { createApprovalCard, evaluateToolCall, waitForApprovalSync } from '../approvals/index.mjs';
+import { syncConversationTranscript } from '../runtime/executor.mjs';
+
+function detectMentionedBot(state, text) {
+  if (!text || typeof text !== 'string') return null;
+  const tag = /\[GravityBot Active Identity:\s*([^\(\]]+)/i.exec(text);
+  if (tag) {
+    const tagged = findBot(state, tag[1].trim());
+    if (tagged) return tagged;
+  }
+  const lower = text.toLowerCase();
+  for (const bot of state.bots || []) {
+    const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (new RegExp(`@${esc(bot.id)}\\b`, 'i').test(lower) || new RegExp(`@${esc(bot.name)}\\b`, 'i').test(lower)) {
+      return bot;
+    }
+  }
+  return null;
+}
+
+function handleSessionStartOrPreInvocation(eventType, payload) {
+  const state = loadState();
+  const convId = payload.conversationId || '';
+  const lastInput = payload.lastUserInput || '';
+
+  let bot = detectMentionedBot(state, lastInput);
+  let newlyBound = false;
+
+  if (bot && convId) {
+    const existing = state.conversationBindings?.[convId];
+    if (!existing || existing.botId !== bot.id) {
+      bindConversationToBot(convId, bot.id, {
+        title: lastInput.slice(0, 64) || `${bot.name} chat`,
+        trigger: 'mention',
+        background: false
+      });
+      newlyBound = true;
+    }
+  } else if (convId && state.conversationBindings?.[convId]) {
+    bot = findBot(state, state.conversationBindings[convId].botId);
+  }
+
+  if (!bot) return {};
+
+  let shouldInject = newlyBound || eventType === 'SessionStart';
+  mutateState((s) => {
+    const b = findBot(s, bot.id);
+    if (b && b.status !== 'waiting') b.status = 'working';
+    if (convId && s.conversationBindings[convId]) {
+      if (!s.conversationBindings[convId].contextInjectedAt) shouldInject = true;
+      s.conversationBindings[convId].contextInjectedAt = nowIso();
+    }
+  });
+
+  if (lastInput.includes('[GravityBot Active Identity:')) return {};
+  if (!shouldInject) return {};
+
+  const systemContext = buildBotRunPrompt(bot, '', {
+    sharedMemory: state.sharedMemory,
+    allBots: state.bots,
+    timezone: resolveTimezone(state.settings),
+    mode: 'foreground'
+  });
+
+  return {
+    injectSteps: [
+      {
+        systemMessage: {
+          systemMessage: systemContext,
+          metadata: {
+            user_markdown: `> **${bot.name}**${bot.label ? ` — ${bot.label}` : ''}`
+          }
+        }
+      }
+    ]
+  };
+}
+
+function handlePreToolUse(payload) {
+  const state = loadState();
+  const convId = payload.conversationId || '';
+  const binding = convId ? state.conversationBindings?.[convId] : null;
+  const bot = binding ? findBot(state, binding.botId) : null;
+
+  if (!bot) return { decision: 'allow' };
+
+  const toolCall = payload.toolCall || {};
+  const verdict = evaluateToolCall({ state, bot, toolCall });
+
+  if (verdict.verdict === 'allow') return { decision: 'allow' };
+
+  if (verdict.verdict === 'deny') {
+    recordAuditEvent({
+      botId: bot.id,
+      conversationId: convId,
+      toolName: verdict.toolName,
+      target: verdict.target,
+      decision: 'deny',
+      reason: verdict.reason
+    });
+    return { decision: 'deny', reason: verdict.reason };
+  }
+
+  if (binding.background) {
+    const isRoutineOrBg = Boolean(
+      binding.kind === 'routine' || String(binding.trigger || '').startsWith('routine:') || binding.trigger === 'webhook'
+    );
+    const { result: card } = createApprovalCard({
+      botId: bot.id,
+      threadId: binding.groupId || bot.id,
+      conversationId: convId,
+      toolName: verdict.toolName,
+      title: verdict.title,
+      target: verdict.target,
+      warnings: verdict.warnings,
+      reason: verdict.reason,
+      ruleId: verdict.ruleId,
+      canAlwaysAllow: verdict.canAlwaysAllow,
+      suggestedPattern: verdict.suggestedPattern,
+      background: isRoutineOrBg
+    });
+
+    const resolved = waitForApprovalSync(card.id);
+    if (resolved.status === 'allowed') {
+      return { decision: 'allow', reason: `Approved in GravityBot Studio (${resolved.decision})` };
+    }
+    return {
+      decision: 'deny',
+      reason:
+        resolved.status === 'expired'
+          ? 'The approval request expired or was closed before it was answered. Do not retry until the user asks.'
+          : 'The user denied this action in GravityBot Studio. Do not retry it until the user sends another message.'
+    };
+  }
+
+  recordAuditEvent({
+    botId: bot.id,
+    conversationId: convId,
+    toolName: verdict.toolName,
+    target: verdict.target,
+    decision: 'force_ask',
+    reason: verdict.reason
+  });
+  return { decision: 'force_ask', reason: verdict.reason };
+}
+
+function handleStop(payload) {
+  const convId = payload.conversationId || '';
+  const termReason = String(payload.terminationReason || '');
+  const stopError = payload.error || (termReason === 'ERROR' ? 'The Bot stopped due to an error.' : '');
+  if (convId) {
+    try {
+      syncConversationTranscript(convId, { stopped: true, stopError });
+    } catch {
+      // ignore sync errors during stop
+    }
+  }
+  const state = loadState();
+  const binding = convId ? state.conversationBindings?.[convId] : null;
+  if (binding) {
+    mutateState((s) => {
+      const b = findBot(s, binding.botId);
+      const waiting = s.approvals.some((a) => a.botId === binding.botId && a.status === 'pending');
+      if (b && !waiting) {
+        b.status = 'idle';
+        b.statusText = '';
+      }
+      if (s.conversationBindings[convId]) s.conversationBindings[convId].lastActiveAt = nowIso();
+    });
+  }
+  return { decision: 'stop' };
+}
+
+export function runHook(eventType, payload = {}) {
+  if (eventType === 'SessionStart' || eventType === 'PreInvocation') {
+    return handleSessionStartOrPreInvocation(eventType, payload);
+  }
+  if (eventType === 'PreToolUse') return handlePreToolUse(payload);
+  if (eventType === 'Stop') return handleStop(payload);
+  return {};
+}

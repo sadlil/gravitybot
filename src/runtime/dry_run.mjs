@@ -6,6 +6,7 @@ import {
   findThread,
   loadState,
   mutateState,
+  recordConfigReceipt,
   shortId,
   STUDIO_PROJECT_NAME,
   upsertBot,
@@ -37,8 +38,19 @@ function handleDryRunSelfConfig(bot, prompt) {
       .trim();
     const rawLabel = stripped.length <= 40 ? stripped : stripped.split(/[,.;\n]/)[0].slice(0, 40).trim();
     const shortLabel = rawLabel ? rawLabel[0].toUpperCase() + rawLabel.slice(1) : 'Personal teammate';
+    const prevFields = {
+      label: bot.label || '',
+      instructions: bot.instructions || '',
+      onboardingDismissed: Boolean(bot.onboardingDismissed)
+    };
     upsertBot({ id: bot.id, label: shortLabel, instructions: `Help the user with: ${p}`, onboardingDismissed: true });
     addBotMemory(bot.id, { category: 'rule', content: `Primary role: ${p}`, pinned: true, source: 'onboarding' });
+    recordConfigReceipt({
+      botId: bot.id,
+      kind: 'profile',
+      summary: `Configured role: ${shortLabel}`,
+      undoAction: { type: 'restore_bot_fields', fields: prevFields }
+    });
     return {
       step: { id: shortId('st'), kind: 'memory', label: `Saved role: ${shortLabel}`, detail: 'Configured from chat' },
       reply: `Got it — I'll focus on **${shortLabel}**.\n\nSend me your first task whenever you're ready, or let me know which actions should always ask for your OK first.`
@@ -59,6 +71,14 @@ function handleDryRunSelfConfig(bot, prompt) {
   if (/\b(every\s+(weekday|morning|day|monday|friday|hour)|set up a routine|schedule\s+)/i.test(p)) {
     const cron = /monday/i.test(p) ? '0 9 * * 1' : /friday/i.test(p) ? '0 16 * * 5' : /hour/i.test(p) ? '0 * * * *' : '0 9 * * 1-5';
     const { result: rt } = upsertRoutine({ name: p.slice(0, 42), botId: bot.id, prompt: p, triggerType: 'cron', cronExpression: cron, enabled: true });
+    recordConfigReceipt({
+      botId: bot.id,
+      kind: 'routine',
+      routineId: rt.id,
+      summary: `Scheduled routine "${rt.name}"`,
+      detail: cron,
+      undoAction: { type: 'delete_routine', routineId: rt.id }
+    });
     return {
       step: { id: shortId('st'), kind: 'tool', label: `Scheduled "${rt.name}"`, detail: cron },
       reply: `Done — I scheduled that routine for you. Open my workspace panel anytime to pause, test, or review its history.`
@@ -68,8 +88,14 @@ function handleDryRunSelfConfig(bot, prompt) {
   const askRule = /\balways ask(?:\s+me)?\s+before\s+(.+)/i.exec(p);
   if (askRule) {
     const what = askRule[1].replace(/[.!?]+$/, '').trim();
-    upsertCustomRule({ description: what, pattern: what, action: 'ask', botId: bot.id, source: 'chat' });
+    const { result: rule } = upsertCustomRule({ description: what, pattern: what, action: 'ask', botId: bot.id, source: 'chat' });
     addBotMemory(bot.id, { category: 'rule', content: `Always ask before: ${what}`, pinned: true, source: 'chat' });
+    recordConfigReceipt({
+      botId: bot.id,
+      kind: 'rule',
+      summary: `Added rule: Ask first before "${what}"`,
+      undoAction: { type: 'delete_rule', ruleId: rule.id }
+    });
     return {
       step: { id: shortId('st'), kind: 'memory', label: `Added rule: ask before "${what}"`, detail: 'Auto-review' },
       reply: `Saved — I'll always pause and ask for your OK before **${what}**.`

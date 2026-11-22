@@ -1,0 +1,156 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { setupTestEnv } from './helpers.mjs';
+
+const env = setupTestEnv('gb-packages-');
+test.after(() => env.cleanup());
+
+const {
+  addBotMemory,
+  BOT_COLORS,
+  BOT_MASCOTS,
+  colorFromSeed,
+  createBotFromTemplate,
+  exportTeamPackage,
+  findBot,
+  importTeamPackage,
+  loadState,
+  pickNextBotIdentity,
+  previewBotReset,
+  recordConfigReceipt,
+  restoreBotRevision,
+  saveSkillToDisk,
+  suggestOnboardingOptions,
+  undoConfigReceipt,
+  upsertBot,
+  upsertGroup,
+  upsertSection
+} = await import('../src/store/index.mjs');
+const { upsertRoutine } = await import('../src/routines/service.mjs');
+
+test('expanded mascots, deterministic avatarSeed colors, cozy identity picker, and dynamic onboarding options', () => {
+  assert.equal(BOT_MASCOTS.length, 10);
+  assert.equal(BOT_COLORS.length, 12);
+
+  const c1 = colorFromSeed('bot-atlas');
+  const c2 = colorFromSeed('bot-atlas');
+  assert.equal(c1, c2);
+  assert.ok(BOT_COLORS.includes(c1));
+
+  // Creating a Bot without explicit color derives deterministic color from avatarSeed and preserves it across renames
+  const { result: b1 } = upsertBot({ name: 'Atlas', label: 'Coding & PR reviews', instructions: 'Review PRs and code' });
+  const initialColor = b1.color;
+  const { result: renamed } = upsertBot({ id: b1.id, name: 'Atlas Prime' });
+  assert.equal(renamed.color, initialColor);
+  assert.equal(renamed.avatarSeed, 'bot-atlas');
+
+  const nextId = pickNextBotIdentity(loadState().bots);
+  assert.notEqual(nextId.name.toLowerCase(), 'atlas prime');
+
+  // Dynamic onboarding options de-prioritize "Coding & PR reviews" since Atlas already covers it
+  const opts = suggestOnboardingOptions(loadState());
+  assert.equal(opts.length, 4);
+  assert.notEqual(opts[0].id, 'coding');
+});
+
+test('Ready-Bot template creation, profile revision rollback, and dry-run reset preview', () => {
+  const created = createBotFromTemplate('chief-of-staff', { pinned: true });
+  assert.equal(created.bot.mascot, 'crown');
+  assert.equal(created.bot.pinned, true);
+  // Starter routines are always created paused
+  assert.equal(created.routines.length, 1);
+  assert.equal(created.routines[0].enabled, false);
+
+  // Editing instructions captures a profile revision snapshot that can be restored
+  upsertBot({ id: created.bot.id, instructions: 'Temporary experiment instructions', antiJobs: ['touch billing'] });
+  const modified = findBot(loadState(), created.bot.id);
+  assert.equal(modified.revisions.length, 1);
+  assert.match(modified.revisions[0].instructions, /project coordination/);
+
+  const { result: restored } = restoreBotRevision(created.bot.id, modified.revisions[0].id);
+  assert.match(restored.instructions, /project coordination/);
+
+  addBotMemory(created.bot.id, { category: 'fact', content: 'Sprint ends Friday' });
+  const resetPlan = previewBotReset(created.bot.id);
+  assert.equal(resetPlan.preservedMemories, 1);
+  assert.equal(resetPlan.preservedRoutines, 1);
+  assert.ok(resetPlan.messageCount >= 1);
+});
+
+test('portable Team Markdown package export strips secrets/memories and imports transactionally', () => {
+  const { result: sec } = upsertSection({
+    name: 'Core Platform',
+    instructions: 'Follow zero-dependency Node ESM conventions.'
+  });
+  saveSkillToDisk({
+    name: 'Release Audit',
+    description: 'Verify changelog and tests',
+    steps: ['Run npm test', 'Check git diff']
+  });
+  const { result: lead } = upsertBot({
+    name: 'Koda',
+    label: 'Lead Architect',
+    mascot: 'shield',
+    sectionId: sec.id,
+    instructions: 'Coordinate platform releases.',
+    skills: ['release-audit']
+  });
+  const { result: qa } = upsertBot({
+    name: 'Nori',
+    label: 'QA Verifier',
+    mascot: 'hex',
+    sectionId: sec.id,
+    instructions: 'Verify test coverage.'
+  });
+  upsertSection({ id: sec.id, leadBotId: lead.id });
+  upsertGroup({ name: 'Platform Room', memberIds: [lead.id, qa.id] });
+  addBotMemory(lead.id, { category: 'fact', content: 'PRIVATE_NOTE_NEVER_EXPORTED' });
+  const { result: whRoutine } = upsertRoutine({
+    name: 'CI Failure Hook',
+    botId: lead.id,
+    prompt: 'Triage CI failure',
+    triggerType: 'webhook',
+    enabled: true
+  });
+
+  const exported = exportTeamPackage({ sectionId: sec.id });
+  assert.match(exported.markdown, /gravitybot-package/);
+  assert.doesNotMatch(exported.markdown, /PRIVATE_NOTE_NEVER_EXPORTED/);
+  assert.doesNotMatch(exported.markdown, new RegExp(whRoutine.webhookKey));
+  assert.equal(exported.manifest.routines[0].enabled, false);
+
+  // Dry-run import preview
+  const preview = importTeamPackage(exported.markdown, { dryRun: true });
+  assert.equal(preview.dryRun, true);
+  assert.equal(preview.botCount, 2);
+  assert.equal(preview.groupCount, 1);
+  assert.equal(preview.routineCount, 1);
+
+  // Import into a clean section target
+  const { result: importedSec } = upsertSection({ name: 'Imported Squad' });
+  const imported = importTeamPackage(exported.markdown, { targetSectionId: importedSec.id });
+  assert.equal(imported.bots.length, 2);
+  const importedRoutine = loadState().routines.find((r) => r.id === imported.routineIds[0]);
+  assert.equal(importedRoutine.enabled, false);
+  assert.notEqual(importedRoutine.webhookKey, whRoutine.webhookKey);
+});
+
+test('inline config receipts append to thread and undo cleanly', () => {
+  const { result: bot } = upsertBot({ name: 'Juno', label: 'Initial', instructions: 'Initial instructions' });
+  const prev = { label: bot.label, instructions: bot.instructions };
+  upsertBot({ id: bot.id, label: 'Updated Role', instructions: 'Updated instructions' });
+
+  const rcpt = recordConfigReceipt({
+    botId: bot.id,
+    kind: 'profile',
+    summary: 'Updated Juno role',
+    undoAction: { type: 'restore_bot_fields', fields: prev }
+  });
+  assert.ok(rcpt.id);
+  assert.ok(findBot(loadState(), bot.id).messages.some((m) => m.role === 'receipt' && m.receiptId === rcpt.id));
+
+  const undone = undoConfigReceipt(rcpt.id);
+  assert.equal(undone.undone, true);
+  assert.equal(findBot(loadState(), bot.id).label, 'Initial');
+  assert.equal(findBot(loadState(), bot.id).instructions, 'Initial instructions');
+});

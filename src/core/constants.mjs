@@ -17,8 +17,10 @@ export const MAX_AUDIT_ENTRIES = 200;
 export const MAX_CONVERSATIONS_PER_BOT = 50;
 export const MAX_CONVERSATION_BINDINGS = 150;
 export const MAX_TURNS_PER_BINDING = 40;
+export const MAX_BOT_REVISIONS = 15;
+export const MAX_RECEIPTS = 100;
 
-export const BOT_MASCOTS = ['gemini', 'twin', 'nova', 'bloom', 'hex'];
+export const BOT_MASCOTS = ['gemini', 'twin', 'nova', 'bloom', 'hex', 'orb', 'shield', 'spark', 'prism', 'crown'];
 export const BOT_COLORS = [
   '#3B82F6',
   '#8B5CF6',
@@ -27,7 +29,20 @@ export const BOT_COLORS = [
   '#EC4899',
   '#F97316',
   '#EAB308',
-  '#EF4444'
+  '#EF4444',
+  '#6366F1',
+  '#06B6D4',
+  '#84CC16',
+  '#F43F5E'
+];
+
+export const STARTER_BOT_NAMES = [
+  'Atlas', 'Scout', 'Nova', 'Maya', 'Pixel', 'Vera', 'Orion', 'Miso',
+  'Lumen', 'Koda', 'Iris', 'Taro', 'Zephyr', 'Sage', 'Echo', 'Clio',
+  'Juno', 'Nori', 'Soren', 'Vesper', 'Arlo', 'Brio', 'Cleo', 'Delta',
+  'Ember', 'Fable', 'Gale', 'Halo', 'Indigo', 'Kestrel', 'Lyra', 'Maven',
+  'Nimbus', 'Onyx', 'Pulse', 'Quill', 'Riven', 'Sol', 'Talon', 'Uma',
+  'Vale', 'Wren', 'Xeno', 'Yara', 'Zuri', 'Cinder', 'Drift', 'Flint'
 ];
 
 export const VALID_MODEL_TIERS = new Set(['auto', 'pro', 'flash', 'flash_lite']);

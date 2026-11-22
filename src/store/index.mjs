@@ -5,3 +5,5 @@ export * from './messages.mjs';
 export * from './memory.mjs';
 export * from './skills.mjs';
 export * from './prompts.mjs';
+export * from './templates.mjs';
+export * from './packages.mjs';

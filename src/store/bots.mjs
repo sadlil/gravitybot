@@ -4,13 +4,14 @@ import {
   BOT_COLORS,
   BOT_MASCOTS,
   DEFAULT_TOOLS,
+  MAX_BOT_REVISIONS,
   MAX_GROUP_MEMBERS,
   MAX_SECTIONS,
   MIN_GROUP_MEMBERS,
   VALID_MODEL_TIERS
 } from '../core/constants.mjs';
-import { nowIso, shortId, slugify, toStringList } from '../core/utils.mjs';
-import { makeMessage, mutateState } from './persistence.mjs';
+import { colorFromSeed, nowIso, shortId, slugify, toStringList } from '../core/utils.mjs';
+import { loadState, makeMessage, mutateState } from './persistence.mjs';
 
 // ---------------------------------------------------------------------------
 // Lookups
@@ -178,14 +179,16 @@ function makeBot(state, input, ts = nowIso()) {
   const name = String(input.name || 'New Bot').trim() || 'New Bot';
   const label = String(input.label ?? input.role ?? '').trim();
   const id = input.id;
+  const avatarSeed = String(input.avatarSeed || id || slugify(name));
   const mascot = BOT_MASCOTS.includes(input.mascot) ? input.mascot : BOT_MASCOTS[0];
-  const color = String(input.color || BOT_COLORS[0]).trim();
+  const color = String(input.color || colorFromSeed(avatarSeed) || BOT_COLORS[0]).trim();
   const sectionId = input.sectionId ? resolveSectionId(state, input.sectionId) : null;
 
   return {
     id,
     name,
     handle: `@${id}`,
+    avatarSeed,
     mascot,
     avatar: String(input.avatar || '').trim(),
     color,
@@ -214,6 +217,7 @@ function makeBot(state, input, ts = nowIso()) {
     },
     memories: [],
     worklog: [],
+    revisions: [],
     library: [],
     messages: [
       makeMessage({
@@ -244,6 +248,13 @@ export function upsertBot(input = {}) {
       return bot;
     }
 
+    const prevSnapshot = {
+      label: bot.label || '',
+      instructions: bot.instructions || '',
+      antiJobs: [...(bot.antiJobs || [])],
+      approvalBoundaries: [...(bot.approvalBoundaries || [])]
+    };
+
     if (input.name !== undefined && String(input.name).trim()) bot.name = String(input.name).trim();
     if (input.mascot !== undefined && BOT_MASCOTS.includes(input.mascot)) bot.mascot = input.mascot;
     if (input.avatar !== undefined) bot.avatar = String(input.avatar).trim();
@@ -271,9 +282,67 @@ export function upsertBot(input = {}) {
     if (input.notifications !== undefined) bot.notifications = Boolean(input.notifications);
     if (input.onboardingDismissed !== undefined) bot.onboardingDismissed = Boolean(input.onboardingDismissed);
     if (input.status !== undefined && ['idle', 'working', 'waiting'].includes(input.status)) bot.status = input.status;
+
+    const changedFields = [];
+    if (prevSnapshot.label !== bot.label) changedFields.push('role');
+    if (prevSnapshot.instructions !== bot.instructions) changedFields.push('instructions');
+    if (JSON.stringify(prevSnapshot.antiJobs) !== JSON.stringify(bot.antiJobs)) changedFields.push('never-do');
+    if (JSON.stringify(prevSnapshot.approvalBoundaries) !== JSON.stringify(bot.approvalBoundaries)) changedFields.push('ask-first');
+
+    if (changedFields.length > 0 && !input.skipRevision && (prevSnapshot.instructions || prevSnapshot.label || prevSnapshot.antiJobs.length || prevSnapshot.approvalBoundaries.length)) {
+      bot.revisions = Array.isArray(bot.revisions) ? bot.revisions : [];
+      bot.revisions.unshift({
+        id: shortId('rev'),
+        timestamp: ts,
+        summary: `Updated ${changedFields.join(', ')}`,
+        ...prevSnapshot
+      });
+      if (bot.revisions.length > MAX_BOT_REVISIONS) bot.revisions.length = MAX_BOT_REVISIONS;
+    }
+
     bot.updatedAt = ts;
     return bot;
   });
+}
+
+export function restoreBotRevision(botId, revisionId) {
+  return mutateState((state) => {
+    const bot = requireBot(state, botId);
+    const rev = (bot.revisions || []).find((r) => r.id === revisionId);
+    if (!rev) throw new Error(`Revision not found: ${revisionId}`);
+    const ts = nowIso();
+    bot.revisions.unshift({
+      id: shortId('rev'),
+      timestamp: ts,
+      summary: `Before restoring ${rev.id}`,
+      label: bot.label || '',
+      instructions: bot.instructions || '',
+      antiJobs: [...(bot.antiJobs || [])],
+      approvalBoundaries: [...(bot.approvalBoundaries || [])]
+    });
+    if (bot.revisions.length > MAX_BOT_REVISIONS) bot.revisions.length = MAX_BOT_REVISIONS;
+    bot.label = rev.label || '';
+    bot.role = bot.label;
+    bot.instructions = rev.instructions || '';
+    bot.antiJobs = [...(rev.antiJobs || [])];
+    bot.approvalBoundaries = [...(rev.approvalBoundaries || [])];
+    bot.updatedAt = ts;
+    return bot;
+  });
+}
+
+export function previewBotReset(botId, state = loadState()) {
+  const bot = requireBot(state, botId);
+  const routines = (state.routines || []).filter((r) => r.botId === bot.id);
+  return {
+    botId: bot.id,
+    botName: bot.name,
+    messageCount: (bot.messages || []).length,
+    conversationCount: (bot.conversations || []).length,
+    preservedMemories: (bot.memories || []).length,
+    preservedRoutines: routines.length,
+    preservedSkills: (bot.skills || []).length
+  };
 }
 
 export function cloneBot(sourceBotId, { newName, newRole } = {}) {

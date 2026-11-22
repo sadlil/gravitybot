@@ -82,6 +82,7 @@ export function buildDefaultState() {
     sharedMemory: [],
     routines: [],
     approvals: [],
+    receipts: [],
     conversationBindings: {},
     auditLog: []
   };
@@ -163,6 +164,7 @@ export function normalizeState(state) {
   state.sharedMemory = Array.isArray(state.sharedMemory) ? state.sharedMemory : [];
   state.routines = Array.isArray(state.routines) ? state.routines : [];
   state.approvals = Array.isArray(state.approvals) ? state.approvals : [];
+  state.receipts = Array.isArray(state.receipts) ? state.receipts : [];
   state.auditLog = Array.isArray(state.auditLog) ? state.auditLog : [];
   state.conversationBindings =
     state.conversationBindings && typeof state.conversationBindings === 'object' ? state.conversationBindings : {};
@@ -189,6 +191,7 @@ export function normalizeState(state) {
     if (b.label === undefined) b.label = b.role || '';
     b.role = b.label;
     if (!b.handle) b.handle = `@${b.id}`;
+    if (!b.avatarSeed) b.avatarSeed = b.id;
     if (!BOT_MASCOTS.includes(b.mascot)) b.mascot = BOT_MASCOTS[0];
     if (!b.color) b.color = BOT_COLORS[0];
     if (!b.sectionId || !validSectionIds.has(b.sectionId)) b.sectionId = null;
@@ -203,6 +206,7 @@ export function normalizeState(state) {
     if (!Array.isArray(b.library)) b.library = [];
     if (!Array.isArray(b.memories)) b.memories = [];
     if (!Array.isArray(b.worklog)) b.worklog = [];
+    if (!Array.isArray(b.revisions)) b.revisions = [];
     if (!Array.isArray(b.conversations)) b.conversations = [];
     if (!Array.isArray(b.antiJobs)) b.antiJobs = [];
     if (!Array.isArray(b.approvalBoundaries)) b.approvalBoundaries = [];

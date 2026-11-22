@@ -2,8 +2,10 @@
 
 import {
   addBotMemory,
+  BOT_TEMPLATES,
   clearThread,
   cloneBot,
+  createBotFromTemplate,
   deleteBot,
   deleteBotMemory,
   deleteCustomRule,
@@ -11,15 +13,22 @@ import {
   deleteMessage,
   deleteSection,
   deleteSharedMemory,
+  exportTeamPackage,
   findBot,
+  importTeamPackage,
   loadState,
   markThreadRead,
+  pickNextBotIdentity,
   pinLibraryItem,
   previewBotPrompt,
+  previewBotReset,
   readStateVersion,
   reorderSections,
   resetBotConversation,
+  restoreBotRevision,
+  suggestOnboardingOptions,
   toggleReaction,
+  undoConfigReceipt,
   updateBotMemory,
   updateSettings,
   upsertBot,
@@ -100,7 +109,20 @@ export function createStudioRoutes({ bootId, buildSnapshot }) {
       async ({ body }) => ({ ok: true, sections: reorderSections(body.orderedIds || body.ids).result, snapshot: buildSnapshot() })
     ],
 
-    // Bots
+    // Bots, Templates, Packages & Revisions
+    [
+      'GET:/api/templates',
+      async ({ query }) => {
+        const state = loadState();
+        const bot = query.botId ? findBot(state, query.botId) : null;
+        return {
+          ok: true,
+          templates: BOT_TEMPLATES,
+          nextIdentity: pickNextBotIdentity(state.bots),
+          onboardingOptions: suggestOnboardingOptions(state, bot)
+        };
+      }
+    ],
     [
       'GET:/api/bots/prompt-preview',
       async ({ query }) => {
@@ -108,6 +130,55 @@ export function createStudioRoutes({ bootId, buildSnapshot }) {
         const bot = findBot(state, query.botId || query.id);
         if (!bot) throw new Error(`Bot not found: ${query.botId || query.id || ''}`);
         return { ok: true, preview: previewBotPrompt(bot, state) };
+      }
+    ],
+    [
+      'GET:/api/bots/reset-preview',
+      async ({ query }) => {
+        const state = loadState();
+        return { ok: true, preview: previewBotReset(query.botId || query.id, state) };
+      }
+    ],
+    [
+      'POST:/api/bots/from-template',
+      async ({ body }) => {
+        const res = createBotFromTemplate(body.templateId, body);
+        syncAllBotAgents(res.state);
+        return { ok: true, bot: res.bot, routines: res.routines, snapshot: buildSnapshot() };
+      }
+    ],
+    [
+      'POST:/api/bots/restore-revision',
+      async ({ body }) => {
+        const { state, result: bot } = restoreBotRevision(body.botId, body.revisionId);
+        syncAllBotAgents(state);
+        return { ok: true, bot, snapshot: buildSnapshot() };
+      }
+    ],
+    [
+      'POST:/api/packages/export',
+      async ({ body }) => {
+        const pkg = exportTeamPackage(body || {}, loadState());
+        return { ok: true, ...pkg };
+      }
+    ],
+    [
+      'POST:/api/packages/import',
+      async ({ body }) => {
+        const res = importTeamPackage(body.markdown, {
+          dryRun: Boolean(body.dryRun),
+          targetSectionId: body.targetSectionId || null
+        });
+        if (!res.dryRun) syncAllBotAgents(res.state);
+        return { ok: true, ...res, snapshot: res.dryRun ? undefined : buildSnapshot() };
+      }
+    ],
+    [
+      'POST:/api/receipts/undo',
+      async ({ body }) => {
+        const res = undoConfigReceipt(body.receiptId);
+        if (res.state) syncAllBotAgents(res.state);
+        return { ok: true, undone: res.undone, receipt: res.receipt, snapshot: buildSnapshot() };
       }
     ],
     [

@@ -1,6 +1,7 @@
 // Pure utility functions shared across GravityBot modules.
 
 import { randomBytes } from 'node:crypto';
+import { BOT_COLORS, BOT_MASCOTS, STARTER_BOT_NAMES } from './constants.mjs';
 
 export function slugify(input, prefix = '') {
   const core = String(input || '')
@@ -49,4 +50,37 @@ export function humanizeSlug(slug) {
     .filter(Boolean)
     .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
     .join(' ');
+}
+
+export function fnv1aHash(value) {
+  const str = String(value || '');
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < str.length; i++) {
+    hash ^= str.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return hash >>> 0;
+}
+
+export function colorFromSeed(seed) {
+  const idx = fnv1aHash(seed || 'gravitybot') % BOT_COLORS.length;
+  return BOT_COLORS[idx];
+}
+
+export function pickNextBotIdentity(existingBots = []) {
+  const usedNames = new Set((existingBots || []).map((b) => String(b.name || '').toLowerCase()));
+  const usedColors = new Set((existingBots || []).map((b) => String(b.color || '').toUpperCase()));
+  const usedMascots = new Set((existingBots || []).map((b) => b.mascot));
+
+  const name =
+    STARTER_BOT_NAMES.find((n) => !usedNames.has(n.toLowerCase())) ||
+    `Bot ${(existingBots || []).length + 1}`;
+  const mascot =
+    BOT_MASCOTS.find((m) => m !== 'crown' && !usedMascots.has(m)) ||
+    BOT_MASCOTS[(existingBots || []).length % BOT_MASCOTS.length];
+  const color =
+    BOT_COLORS.find((c) => !usedColors.has(c.toUpperCase())) ||
+    colorFromSeed(`bot-${slugify(name)}-${(existingBots || []).length}`);
+
+  return { name, mascot, color };
 }

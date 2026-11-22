@@ -19,6 +19,7 @@ import {
   findGroup,
   listSkillsOnDisk,
   loadState,
+  recordConfigReceipt,
   resolveModel,
   resolveStudioProjectId,
   resolveTimezone,
@@ -75,7 +76,10 @@ export function buildMcpTools() {
           sharedMemory: state.sharedMemory,
           customRules: state.settings.customRules || [],
           skills: listSkillsOnDisk(state).map((s) => ({ slug: s.slug, title: s.title, description: s.description })),
-          routines: state.routines.map((r) => decorateRoutine(r, state.settings)),
+          routines: state.routines.map((r) => {
+            const { webhookKey: _secret, ...safe } = decorateRoutine(r, state.settings);
+            return safe;
+          }),
           pendingApprovals: state.approvals.filter((a) => a.status === 'pending')
         };
       }
@@ -105,7 +109,29 @@ export function buildMcpTools() {
       },
       handler: async (args) => {
         if (!args.id && !args.name) throw new Error('Provide either id (to update) or name (to create).');
+        const beforeState = loadState();
+        const existing = args.id ? findBot(beforeState, args.id) : null;
+        const prevFields = existing
+          ? {
+              name: existing.name,
+              label: existing.label,
+              instructions: existing.instructions,
+              antiJobs: [...(existing.antiJobs || [])],
+              approvalBoundaries: [...(existing.approvalBoundaries || [])],
+              sectionId: existing.sectionId,
+              pinned: existing.pinned,
+              model: existing.model
+            }
+          : null;
         const { state, result: bot } = upsertBot(args);
+        if (prevFields) {
+          recordConfigReceipt({
+            botId: bot.id,
+            kind: 'profile',
+            summary: `Updated ${bot.name}'s profile${bot.label ? ` (${bot.label})` : ''}`,
+            undoAction: { type: 'restore_bot_fields', fields: prevFields }
+          });
+        }
         const syncedAgentFiles = syncAllBotAgents(state);
         return { status: 'saved', bot, syncedAgentFiles, uiLink: UI_LINK };
       }
@@ -149,7 +175,18 @@ export function buildMcpTools() {
         },
         required: ['description']
       },
-      handler: async (args) => ({ status: 'saved', rule: upsertCustomRule({ ...args, source: 'model' }).result })
+      handler: async (args) => {
+        const rule = upsertCustomRule({ ...args, source: 'model' }).result;
+        if (rule.botId) {
+          recordConfigReceipt({
+            botId: rule.botId,
+            kind: 'rule',
+            summary: `Saved rule: ${rule.action === 'allow' ? 'Allow' : 'Ask first before'} "${rule.description}"`,
+            undoAction: { type: 'delete_rule', ruleId: rule.id }
+          });
+        }
+        return { status: 'saved', rule };
+      }
     },
     {
       name: 'bot_rule_delete',
@@ -300,6 +337,12 @@ export function buildMcpTools() {
           pinned: Boolean(args.pinned),
           source: 'mcp'
         });
+        recordConfigReceipt({
+          botId: args.botId,
+          kind: 'memory',
+          summary: `Remembered: "${memory.content.slice(0, 72)}"`,
+          undoAction: { type: 'delete_memory', memoryId: memory.id }
+        });
         syncAllBotAgents(state);
         return { status: 'added', botId: args.botId, memory };
       }
@@ -429,8 +472,22 @@ export function buildMcpTools() {
         required: ['name', 'botId', 'prompt']
       },
       handler: async (args) => {
+        const prev = args.id ? loadState().routines.find((r) => r.id === args.id) : null;
+        const prevCopy = prev ? JSON.parse(JSON.stringify(prev)) : null;
         const { state, result: routine } = upsertRoutine(args);
-        return { status: 'saved', routine: decorateRoutine(routine, state.settings), uiLink: UI_LINK };
+        const decorated = decorateRoutine(routine, state.settings);
+        recordConfigReceipt({
+          botId: routine.botId,
+          kind: 'routine',
+          routineId: routine.id,
+          summary: `${prevCopy ? 'Updated' : 'Scheduled'} routine "${routine.name}"`,
+          detail: decorated.scheduleText,
+          undoAction: prevCopy
+            ? { type: 'restore_routine', previous: prevCopy }
+            : { type: 'delete_routine', routineId: routine.id }
+        });
+        const { webhookKey: _secret, ...safeRoutine } = decorated;
+        return { status: 'saved', routine: safeRoutine, uiLink: UI_LINK };
       }
     },
     {

@@ -1,0 +1,213 @@
+// Approval card creation, decision handling, expiration, and synchronous hook wait.
+
+import {
+  findBot,
+  loadState,
+  mutateState,
+  nowIso,
+  pushMessage,
+  recordAuditEvent,
+  shortId,
+  upsertCustomRule
+} from '../store/index.mjs';
+
+function sleepSync(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+export function createApprovalCard({
+  botId,
+  threadId,
+  conversationId = null,
+  toolName,
+  title,
+  target,
+  warnings = [],
+  reason = '',
+  ruleId = null,
+  canAlwaysAllow = true,
+  suggestedPattern = '',
+  background = false,
+  ttlMs
+}) {
+  return mutateState((state) => {
+    const bot = findBot(state, botId);
+    if (!bot) throw new Error(`Bot not found: ${botId}`);
+    const ts = nowIso();
+    // Background jobs expire after 30 minutes; interactive chat requests remain open until answered or superseded.
+    const defaultTtl = Number(process.env.GRAVITYBOT_APPROVAL_TTL_MS) || 30 * 60 * 1000;
+    const expiresAt = background ? new Date(Date.now() + (ttlMs || defaultTtl)).toISOString() : null;
+    const approval = {
+      id: shortId('apr'),
+      botId: bot.id,
+      threadId: threadId || bot.id,
+      conversationId: conversationId || null,
+      toolName: String(toolName || ''),
+      title: String(title || 'Approve action'),
+      target: String(target || '').slice(0, 600),
+      warnings: Array.isArray(warnings) ? warnings : [],
+      reason: String(reason || ''),
+      ruleId: ruleId || null,
+      canAlwaysAllow: Boolean(canAlwaysAllow),
+      suggestedPattern: String(suggestedPattern || target || '').slice(0, 200),
+      background: Boolean(background),
+      status: 'pending',
+      decision: null,
+      savedRuleId: null,
+      createdAt: ts,
+      decidedAt: null,
+      expiresAt
+    };
+    state.approvals.unshift(approval);
+    if (state.approvals.length > 200) state.approvals.length = 200;
+
+    // Surface approval requests inside the Bot's direct thread for privacy and clarity.
+    pushMessage(bot, {
+      id: shortId('msg'),
+      role: 'approval',
+      fromBotId: bot.id,
+      approvalId: approval.id,
+      text: '',
+      timestamp: ts,
+      reactions: []
+    });
+    bot.status = 'waiting';
+    bot.statusText = 'Needs your OK';
+    bot.unreadCount = (Number(bot.unreadCount) || 0) + 1;
+
+    return approval;
+  });
+}
+
+export function decideApproval(approvalId, decision) {
+  const norm = decision === 'allow' ? 'once' : String(decision || '').toLowerCase();
+  if (!['once', 'always', 'deny'].includes(norm)) {
+    throw new Error(`Invalid decision "${decision}". Expected once, always, or deny.`);
+  }
+  return mutateState((state) => {
+    const approval = state.approvals.find((a) => a.id === approvalId);
+    if (!approval) throw new Error(`Approval not found: ${approvalId}`);
+
+    if (approval.status === 'expired' && norm === 'always' && approval.canAlwaysAllow) {
+      const { result: rule } = upsertCustomRule({
+        description: approval.title,
+        pattern: approval.suggestedPattern || approval.target,
+        action: 'allow',
+        botId: null,
+        source: 'approval-card'
+      });
+      approval.savedRuleId = rule.id;
+      return { approval, savedRule: rule };
+    }
+
+    if (approval.status !== 'pending') {
+      return { approval, alreadyDecided: true };
+    }
+
+    const ts = nowIso();
+    let savedRule = null;
+    if (norm === 'always') {
+      const res = upsertCustomRule({
+        description: approval.title,
+        pattern: approval.suggestedPattern || approval.target,
+        action: 'allow',
+        botId: null,
+        source: 'approval-card'
+      });
+      savedRule = res.result;
+      approval.savedRuleId = savedRule.id;
+    }
+
+    approval.status = norm === 'deny' ? 'denied' : 'allowed';
+    approval.decision = norm;
+    approval.decidedAt = ts;
+
+    const bot = findBot(state, approval.botId);
+    if (bot) {
+      const stillPending = state.approvals.some((a) => a.botId === bot.id && a.status === 'pending');
+      if (!stillPending) {
+        bot.status = norm === 'deny' ? 'idle' : 'working';
+        bot.statusText = norm === 'deny' ? '' : 'Continuing…';
+      }
+    }
+
+    recordAuditEvent({
+      botId: approval.botId,
+      conversationId: approval.conversationId,
+      toolName: approval.toolName,
+      target: approval.target,
+      decision: approval.status === 'allowed' ? `approved:${norm}` : 'denied',
+      reason: approval.reason
+    });
+
+    return { approval, savedRule };
+  });
+}
+
+export function expireOpenApprovals({
+  botId = null,
+  threadId = null,
+  all = false,
+  onlyTimedOut = false,
+  reason = 'Closed before answered'
+} = {}) {
+  return mutateState((state) => {
+    const now = Date.now();
+    const expired = [];
+    for (const a of state.approvals) {
+      if (a.status !== 'pending') continue;
+      if (onlyTimedOut) {
+        if (!a.expiresAt || Date.parse(a.expiresAt) > now) continue;
+      } else if (!all) {
+        if (botId && a.botId !== botId) continue;
+        if (threadId && a.threadId !== threadId && a.botId !== threadId) continue;
+      }
+      a.status = 'expired';
+      a.decision = 'expired';
+      a.decidedAt = nowIso();
+      a.expiredReason = reason;
+      expired.push(a);
+    }
+    if (expired.length) {
+      for (const bot of state.bots) {
+        if (bot.status === 'waiting' && !state.approvals.some((a) => a.botId === bot.id && a.status === 'pending')) {
+          bot.status = 'idle';
+          bot.statusText = '';
+        }
+      }
+    }
+    return expired;
+  });
+}
+
+export function waitForApprovalSync(approvalId, { timeoutMs, pollMs = 200 } = {}) {
+  const maxWait = Number(timeoutMs ?? process.env.GRAVITYBOT_APPROVAL_WAIT_MS) || 240_000;
+  const deadline = Date.now() + maxWait;
+  while (Date.now() < deadline) {
+    const state = loadState();
+    const a = state.approvals.find((x) => x.id === approvalId);
+    if (!a) return { status: 'denied', reason: 'Approval request was removed.' };
+    if (a.status !== 'pending') return a;
+    if (a.expiresAt && Date.parse(a.expiresAt) <= Date.now()) {
+      expireOpenApprovals({ onlyTimedOut: true, reason: 'Timed out waiting for approval' });
+      return { ...a, status: 'expired' };
+    }
+    sleepSync(pollMs);
+  }
+
+  mutateState((state) => {
+    const a = state.approvals.find((x) => x.id === approvalId);
+    if (a && a.status === 'pending') {
+      a.status = 'expired';
+      a.decision = 'expired';
+      a.decidedAt = nowIso();
+      a.expiredReason = 'Timed out waiting for approval';
+      const bot = findBot(state, a.botId);
+      if (bot && bot.status === 'waiting') {
+        bot.status = 'idle';
+        bot.statusText = '';
+      }
+    }
+  });
+  return { status: 'expired', reason: 'Timed out waiting for approval.' };
+}

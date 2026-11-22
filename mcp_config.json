@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "gravitybot_mcp": {
+      "command": "node",
+      "args": ["mcp/server.mjs"]
+    }
+  }
+}

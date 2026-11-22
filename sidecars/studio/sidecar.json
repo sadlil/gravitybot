@@ -1,0 +1,25 @@
+{
+  "command": "node",
+  "args": [
+    "server.mjs"
+  ],
+  "restart_policy": "always",
+  "display_name": "GravityBot",
+  "description": "Create a Bot, give it a job in chat. Simple persistent AI teammates scoped to gravitybot/studio.",
+  "has_web_ui": true,
+  "ui_config": {
+    "display_name": "GravityBot",
+    "views": [
+      {
+        "path": "/",
+        "entrypoint": "SIDECAR_UI_ENTRYPOINT_AUX_PANE",
+        "title": "GravityBot"
+      },
+      {
+        "path": "/sidebar",
+        "entrypoint": "SIDECAR_UI_ENTRYPOINT_SIDEBAR",
+        "title": "GravityBot"
+      }
+    ]
+  }
+}

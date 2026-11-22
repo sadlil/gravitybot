@@ -1,0 +1,9 @@
+# Runtime state and user-created Bot profiles
+data/
+agents/
+skills/
+
+# OS & editor files
+.DS_Store
+*.log
+node_modules/

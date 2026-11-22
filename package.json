@@ -1,0 +1,12 @@
+{
+  "name": "gravitybot",
+  "version": "3.0.0",
+  "description": "GravityBot — Persistent, conversational AI teammates for Antigravity with sections, pinned highlights, auto-review approvals, routines, and Studio UI.",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "sync-agents": "node bin/gravitybot.mjs sync-agents",
+    "status": "node bin/gravitybot.mjs status"
+  }
+}

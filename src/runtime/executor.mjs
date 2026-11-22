@@ -1,0 +1,684 @@
+// GravityBot execution runtime — routes every Bot conversation strictly
+// into Antigravity's `gravitybot/studio` project.
+
+import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import {
+  addLibraryItems,
+  appendBotWorklog,
+  appendMessage,
+  bindConversation,
+  buildBotRunPrompt,
+  cleanReplyText,
+  findBot,
+  findGroup,
+  findThread,
+  isDryRun,
+  loadState,
+  mutateState,
+  nowIso,
+  pushMessage,
+  recordHandoff,
+  resolveModel,
+  resolveStudioProjectId,
+  resolveTimezone,
+  shortId,
+  STUDIO_PROJECT_NAME,
+  updateMessage,
+  upsertBot
+} from '../store/index.mjs';
+import { expireOpenApprovals } from '../approvals/index.mjs';
+import { finishRunRecord, startRunRecord } from '../routines/service.mjs';
+import { syncAllBotAgents } from './agent_sync.mjs';
+import { scheduleDryRunTurn } from './dry_run.mjs';
+import { parseTranscriptTurns } from './transcript.mjs';
+
+const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+const MAX_GROUP_HOPS = 4;
+const STALE_TURN_MS = 10 * 60 * 1000;
+
+function resolveAgentApiBinary() {
+  const envExe = process.env.ANTIGRAVITY_AGENTAPI_EXE?.trim();
+  if (envExe) return envExe;
+  const standardBin = join(homedir(), '.gemini', 'antigravity', 'bin', 'agentapi');
+  if (existsSync(standardBin)) return standardBin;
+  return 'agentapi';
+}
+
+export function execAgentApi(args, { timeoutMs = 15000 } = {}) {
+  return new Promise((resolvePromise) => {
+    const studioProjectId = resolveStudioProjectId();
+    const env = { ...process.env };
+
+    const currentConv = env.ANTIGRAVITY_CONVERSATION_ID?.trim();
+    const currentProj = env.ANTIGRAVITY_PROJECT_ID?.trim();
+    if (studioProjectId && currentConv && currentProj && currentProj !== studioProjectId && args[0] === 'new-conversation') {
+      resolvePromise({
+        ok: false,
+        error: `GravityBot conversations are locked to the "${STUDIO_PROJECT_NAME}" project. Send this from GravityBot Studio.`
+      });
+      return;
+    }
+
+    if (studioProjectId) env.ANTIGRAVITY_PROJECT_ID = studioProjectId;
+
+    const file = resolveAgentApiBinary();
+    const isDirect = file.toLowerCase().endsWith('agentapi') || file.toLowerCase().endsWith('agentapi.exe');
+    const finalArgs = isDirect ? args : ['agentapi', ...args];
+
+    execFile(file, finalArgs, { encoding: 'utf-8', env, timeout: timeoutMs }, (err, stdout, stderr) => {
+      if (err) {
+        resolvePromise({ ok: false, error: err.message, stderr: stderr ? String(stderr).trim() : undefined });
+        return;
+      }
+      const trimmed = String(stdout || '').trim();
+      try {
+        resolvePromise({ ok: true, data: trimmed ? JSON.parse(trimmed) : {}, raw: trimmed });
+      } catch {
+        resolvePromise({ ok: true, data: { raw: trimmed }, raw: trimmed });
+      }
+    });
+  });
+}
+
+function extractConversationId(apiResult) {
+  if (!apiResult || typeof apiResult !== 'object') return null;
+  const d = apiResult.data || apiResult;
+  const direct =
+    d.conversationId ||
+    d.conversation_id ||
+    d.response?.newConversation?.conversationId ||
+    d.response?.conversationId ||
+    d.response?.conversation_id ||
+    d.id ||
+    null;
+  if (direct && typeof direct === 'string') return direct;
+  const m = UUID_RE.exec(String(d.raw || apiResult.raw || ''));
+  return m ? m[0] : null;
+}
+
+export function findMentionedBots(bots, text, excludeBotId = null) {
+  const lower = String(text || '').toLowerCase();
+  const matches = [];
+  for (const b of bots || []) {
+    if (excludeBotId && b.id === excludeBotId) continue;
+    const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (new RegExp(`@${esc(b.name)}\\b`, 'i').test(lower) || new RegExp(`@${esc(b.id)}\\b`, 'i').test(lower)) {
+      matches.push(b);
+    }
+  }
+  return matches;
+}
+
+function formatRecentGroupTranscript(state, group, limit = 12) {
+  const lines = [];
+  for (const m of (group.messages || []).slice(-limit)) {
+    if (m.role === 'user') lines.push(`User: ${m.text}`);
+    else if (m.role === 'bot') {
+      const sender = findBot(state, m.fromBotId);
+      lines.push(`${sender?.name || m.fromBotId || 'Bot'}: ${m.text}`);
+    }
+  }
+  return lines.join('\n');
+}
+
+function refreshBotStatus(state, botId) {
+  const bot = findBot(state, botId);
+  if (!bot) return;
+  const hasPendingApproval = state.approvals.some((a) => a.botId === bot.id && a.status === 'pending');
+  if (hasPendingApproval) {
+    bot.status = 'waiting';
+    bot.statusText = 'Needs your OK';
+    if (bot.computer) bot.computer.status = 'waiting';
+    return;
+  }
+  const stillRunning = Object.values(state.conversationBindings).some(
+    (b) => b.botId === bot.id && (b.turns || []).some((t) => t.status === 'running')
+  );
+  if (!stillRunning) {
+    bot.status = 'idle';
+    bot.statusText = '';
+    if (bot.computer) bot.computer.status = 'idle';
+  }
+}
+
+function deliverCompletedTurn({ conversationId, turnId, replyText, steps, libraryItems = [], error = null }) {
+  const groupFollowups = [];
+  mutateState((state) => {
+    const binding = state.conversationBindings[conversationId];
+    if (!binding) return;
+    const turn = (binding.turns || []).find((t) => t.id === turnId);
+    if (!turn || turn.status !== 'running') return;
+
+    const bot = findBot(state, turn.botId);
+    const ts = nowIso();
+    const clean = cleanReplyText(replyText || '');
+
+    const target = findThread(state, turn.targetThreadId);
+    if (target && turn.activityMsgId) {
+      const actMsg = target.thread.messages.find((m) => m.id === turn.activityMsgId);
+      if (actMsg?.activity) {
+        if (Array.isArray(steps)) actMsg.activity.steps = steps;
+        actMsg.activity.state = error && !clean ? 'failed' : 'done';
+        actMsg.activity.finishedAt = ts;
+      }
+    }
+
+    if (error && !clean) {
+      turn.status = 'failed';
+      if (target) {
+        pushMessage(target.thread, {
+          id: shortId('msg'),
+          role: 'event',
+          kind: 'error',
+          fromBotId: bot?.id || turn.botId,
+          text: `${bot?.name || 'Bot'} hit an error: ${error}`,
+          timestamp: ts,
+          reactions: []
+        });
+      }
+      if (turn.routineId && turn.runId) {
+        finishRunRecord(state, turn.routineId, turn.runId, { status: 'failed', error, conversationId });
+      }
+      if (bot) refreshBotStatus(state, bot.id);
+      return;
+    }
+
+    turn.status = 'done';
+    if (bot && libraryItems.length) addLibraryItems(state, bot.id, libraryItems);
+
+    if (turn.replyToBotId && bot) {
+      recordHandoff({ fromBotId: bot.id, toBotId: turn.replyToBotId, text: clean, conversationId, isReply: true });
+    } else if (turn.targetType === 'group' && target && bot) {
+      pushMessage(target.thread, {
+        id: shortId('msg'),
+        role: 'bot',
+        fromBotId: bot.id,
+        text: clean,
+        conversationId,
+        timestamp: ts,
+        reactions: []
+      });
+      target.thread.unreadCount = (Number(target.thread.unreadCount) || 0) + 1;
+      if ((turn.hopCount || 0) < MAX_GROUP_HOPS) {
+        const members = target.thread.memberIds.map((id) => findBot(state, id)).filter(Boolean);
+        for (const peer of findMentionedBots(members, clean, bot.id)) {
+          groupFollowups.push({
+            groupId: target.thread.id,
+            botId: peer.id,
+            prompt: `${bot.name} mentioned you in ${target.thread.name}:\n"${clean}"`,
+            hopCount: (turn.hopCount || 0) + 1
+          });
+        }
+      }
+    } else if (bot) {
+      pushMessage(bot, {
+        id: shortId('msg'),
+        role: 'bot',
+        fromBotId: bot.id,
+        text: clean,
+        conversationId,
+        timestamp: ts,
+        reactions: []
+      });
+      if (turn.routineId || binding.trigger === 'handoff') {
+        bot.unreadCount = (Number(bot.unreadCount) || 0) + 1;
+      }
+    }
+
+    if (turn.routineId && turn.runId) {
+      finishRunRecord(state, turn.routineId, turn.runId, { status: 'succeeded', summary: clean.slice(0, 220), conversationId });
+    }
+    if (bot) refreshBotStatus(state, bot.id);
+  });
+
+  for (const next of groupFollowups) {
+    launchBotTurn({
+      botId: next.botId,
+      prompt: next.prompt,
+      groupId: next.groupId,
+      hopCount: next.hopCount,
+      reuseThread: true,
+      trigger: 'group_chain'
+    }).catch((err) => console.error('[gravitybot] group chain error:', err));
+  }
+}
+
+export function syncConversationTranscript(conversationId, { stopped = false, stopError = '' } = {}) {
+  if (!conversationId) return null;
+  const state = loadState();
+  const binding = state.conversationBindings[conversationId];
+  if (!binding) return null;
+  const runningTurns = (binding.turns || []).filter((t) => t.status === 'running');
+  if (runningTurns.length === 0) return null;
+
+  const parsedTurns = parseTranscriptTurns(conversationId);
+  const completed = [];
+
+  for (const turn of runningTurns) {
+    const parsed = parsedTurns[turn.expectedTurnIndex] || (turn.expectedTurnIndex === 0 ? parsedTurns[0] : null);
+    if (!parsed) {
+      if (stopped && stopError) {
+        deliverCompletedTurn({ conversationId, turnId: turn.id, error: stopError });
+        completed.push({ conversationId, turnId: turn.id, status: 'failed' });
+      }
+      continue;
+    }
+
+    if (parsed.steps.length !== (turn.syncedStepCount || 0)) {
+      mutateState((s) => {
+        const b = s.conversationBindings[conversationId];
+        const t = b?.turns?.find((x) => x.id === turn.id);
+        if (!t || t.status !== 'running') return;
+        t.syncedStepCount = parsed.steps.length;
+        const thread = findThread(s, t.targetThreadId)?.thread;
+        const actMsg = thread?.messages.find((m) => m.id === t.activityMsgId);
+        if (actMsg?.activity) actMsg.activity.steps = parsed.steps;
+        const bot = findBot(s, t.botId);
+        if (bot && bot.status !== 'waiting' && parsed.steps.length > 0) {
+          bot.status = 'working';
+          bot.statusText = parsed.steps.at(-1).label;
+          if (bot.computer) bot.computer.status = 'working';
+        }
+      });
+    }
+
+    if (parsed.finalReply) {
+      deliverCompletedTurn({
+        conversationId,
+        turnId: turn.id,
+        replyText: parsed.finalReply,
+        steps: parsed.steps,
+        libraryItems: parsed.libraryItems
+      });
+      completed.push({ conversationId, turnId: turn.id, status: 'done' });
+    } else if (stopped && (stopError || (parsed.lastError && !parsed.hadReplyAfterError))) {
+      deliverCompletedTurn({
+        conversationId,
+        turnId: turn.id,
+        steps: parsed.steps,
+        error: stopError || parsed.lastError
+      });
+      completed.push({ conversationId, turnId: turn.id, status: 'failed' });
+    }
+  }
+
+  return completed.length ? completed : null;
+}
+
+export function syncPendingTurns() {
+  expireOpenApprovals({ onlyTimedOut: true, reason: 'Expired after 30 minutes without an answer' });
+
+  const state = loadState();
+  const now = Date.now();
+  const results = [];
+
+  for (const [convId, binding] of Object.entries(state.conversationBindings || {})) {
+    const running = (binding.turns || []).filter((t) => t.status === 'running');
+    if (running.length === 0 || convId.startsWith('dry_')) continue;
+
+    const synced = syncConversationTranscript(convId);
+    if (synced) results.push(...synced);
+
+    for (const turn of running) {
+      const hasPendingApproval = state.approvals.some((a) => a.conversationId === convId && a.status === 'pending');
+      if (!hasPendingApproval && turn.startedAt && now - Date.parse(turn.startedAt) > STALE_TURN_MS) {
+        deliverCompletedTurn({ conversationId: convId, turnId: turn.id, error: 'Timed out waiting for a reply.' });
+      }
+    }
+  }
+  return results;
+}
+
+export async function launchBotTurn({
+  botId,
+  prompt,
+  title,
+  skillSlug,
+  routineName,
+  routineId = null,
+  runId = null,
+  senderBotId = null,
+  groupId = null,
+  hopCount = 0,
+  reuseThread = true,
+  trigger = 'chat'
+}) {
+  const state = loadState();
+  syncAllBotAgents(state);
+  const bot = findBot(state, botId);
+  if (!bot) throw new Error(`Bot not found: ${botId}`);
+  const senderBot = senderBotId ? findBot(state, senderBotId) : null;
+  const group = groupId ? findGroup(state, groupId) : null;
+  const targetThreadId = group ? group.id : bot.id;
+  const targetType = group ? 'group' : 'bot';
+  const model = resolveModel(bot);
+  const tz = resolveTimezone(state.settings);
+  const background = Boolean(routineId || trigger.startsWith('routine:') || trigger === 'webhook');
+
+  const convTitle =
+    title ||
+    (routineName
+      ? `[Routine] ${bot.name}: ${routineName}`
+      : group
+        ? `[Group · ${group.name}] ${bot.name}`
+        : `[Bot] ${bot.name}`);
+
+  const startedAt = nowIso();
+  const { result: activityMsg } = appendMessage(targetThreadId, {
+    role: 'activity',
+    fromBotId: bot.id,
+    text: '',
+    activity: { state: 'working', startedAt, finishedAt: null, steps: [] }
+  });
+
+  mutateState((s) => {
+    const b = findBot(s, bot.id);
+    if (b) {
+      b.status = 'working';
+      b.statusText = 'Working…';
+      if (b.computer) b.computer.status = 'working';
+      b.updatedAt = startedAt;
+    }
+  });
+
+  if (isDryRun()) {
+    const existingId = !routineId && !group && bot.activeConversationId ? bot.activeConversationId : null;
+    const conversationId = existingId || `dry_${shortId('conv')}`;
+    const turnId = shortId('turn');
+    mutateState((s) => {
+      const b = findBot(s, bot.id);
+      if (b && !group && !routineId) b.activeConversationId = conversationId;
+      const binding = bindConversation(conversationId, {
+        botId: bot.id,
+        groupId: group?.id || null,
+        kind: routineId ? 'routine' : senderBot ? 'handoff' : group ? 'group' : 'direct',
+        background: true,
+        trigger,
+        title: convTitle
+      }).result;
+      binding.turns.push({
+        id: turnId,
+        expectedTurnIndex: binding.turns.length,
+        activityMsgId: activityMsg.id,
+        targetThreadId,
+        targetType,
+        botId: bot.id,
+        replyToBotId: senderBot?.id || null,
+        routineId,
+        runId,
+        hopCount,
+        startedAt,
+        status: 'running',
+        syncedStepCount: 0
+      });
+      const thread = findThread(s, targetThreadId)?.thread;
+      const m = thread?.messages.find((x) => x.id === activityMsg.id);
+      if (m) m.conversationId = conversationId;
+    });
+
+    scheduleDryRunTurn({
+      conversationId,
+      turnId,
+      bot,
+      prompt,
+      group,
+      senderBot,
+      routineName,
+      background,
+      onComplete: deliverCompletedTurn
+    });
+    return { ok: true, dryRun: true, botId: bot.id, conversationId, turnId, model, projectId: resolveStudioProjectId() };
+  }
+
+  let conversationId = null;
+  let expectedTurnIndex = 0;
+  let reusedThread = false;
+  let apiRes = null;
+
+  const existingId =
+    reuseThread && !routineId
+      ? group
+        ? group.conversations?.[bot.id] || null
+        : bot.activeConversationId || null
+      : null;
+
+  if (existingId) {
+    const existingTurns = parseTranscriptTurns(existingId);
+    const followUp = senderBot
+      ? `[Handoff from ${senderBot.name}]\n${prompt}`
+      : skillSlug
+        ? `[Follow skill: ${skillSlug}]\n${prompt}`
+        : String(prompt || '');
+    const sendRes = await execAgentApi(['send-message', existingId, followUp]);
+    if (sendRes.ok && !sendRes.data?.error) {
+      conversationId = existingId;
+      expectedTurnIndex = existingTurns.length;
+      reusedThread = true;
+      apiRes = sendRes;
+    } else {
+      mutateState((s) => {
+        if (group) {
+          const g = findGroup(s, group.id);
+          if (g && g.conversations[bot.id] === existingId) delete g.conversations[bot.id];
+        } else {
+          const b = findBot(s, bot.id);
+          if (b && b.activeConversationId === existingId) b.activeConversationId = null;
+        }
+      });
+    }
+  }
+
+  if (!conversationId) {
+    const fullPrompt = buildBotRunPrompt(bot, prompt, {
+      routineName,
+      skillSlug,
+      sharedMemory: state.sharedMemory,
+      allBots: state.bots,
+      senderBot,
+      group,
+      groupTranscript: group ? formatRecentGroupTranscript(state, group) : '',
+      timezone: tz
+    });
+    const args = ['new-conversation', `--model=${model}`, `--profile=${bot.id}`, `--title=${convTitle}`, '--', fullPrompt];
+    apiRes = await execAgentApi(args);
+    conversationId = extractConversationId(apiRes);
+    expectedTurnIndex = 0;
+  }
+
+  if (!conversationId) {
+    const errMsg = apiRes?.data?.error || apiRes?.error || apiRes?.stderr || 'Could not reach Antigravity.';
+    updateMessage(targetThreadId, activityMsg.id, (msg) => {
+      if (msg.activity) {
+        msg.activity.state = 'failed';
+        msg.activity.finishedAt = nowIso();
+      }
+    });
+    appendMessage(targetThreadId, { role: 'event', kind: 'error', fromBotId: bot.id, text: errMsg });
+    mutateState((s) => {
+      if (routineId && runId) finishRunRecord(s, routineId, runId, { status: 'failed', error: errMsg });
+      refreshBotStatus(s, bot.id);
+    });
+    return { ok: false, error: errMsg, botId: bot.id, model, apiResult: apiRes };
+  }
+
+  const turnId = shortId('turn');
+  mutateState((s) => {
+    const b = findBot(s, bot.id);
+    if (b && !group && !routineId) b.activeConversationId = conversationId;
+    if (group) {
+      const g = findGroup(s, group.id);
+      if (g) g.conversations[bot.id] = conversationId;
+    }
+    const binding = bindConversation(conversationId, {
+      botId: bot.id,
+      groupId: group?.id || null,
+      kind: routineId ? 'routine' : senderBot ? 'handoff' : group ? 'group' : 'direct',
+      background: true,
+      trigger,
+      title: convTitle
+    }).result;
+    binding.turns.push({
+      id: turnId,
+      expectedTurnIndex,
+      activityMsgId: activityMsg.id,
+      targetThreadId,
+      targetType,
+      botId: bot.id,
+      replyToBotId: senderBot?.id || null,
+      routineId,
+      runId,
+      hopCount,
+      startedAt,
+      status: 'running',
+      syncedStepCount: 0
+    });
+    const thread = findThread(s, targetThreadId)?.thread;
+    const m = thread?.messages.find((x) => x.id === activityMsg.id);
+    if (m) m.conversationId = conversationId;
+  });
+
+  appendBotWorklog(bot.id, {
+    type: routineId ? 'routine' : senderBot ? 'delegation' : 'task',
+    title: convTitle,
+    summary: String(prompt || '').slice(0, 240),
+    status: 'in_progress',
+    conversationId
+  });
+
+  return {
+    ok: true,
+    botId: bot.id,
+    botName: bot.name,
+    conversationId,
+    turnId,
+    reusedThread,
+    model,
+    projectId: resolveStudioProjectId(),
+    apiResult: apiRes
+  };
+}
+
+export const launchBotConversation = launchBotTurn;
+
+export async function handoffBetweenBots({ fromBotId, toBotId, message, expectReply = true }) {
+  const { result: delivered } = recordHandoff({ fromBotId, toBotId, text: message, isReply: false });
+  if (!expectReply) return { ok: true, delivered, launch: null };
+  const launch = await launchBotTurn({
+    botId: delivered.recipient.id,
+    senderBotId: delivered.sender.id,
+    prompt: `${delivered.sender.name} sent you this handoff:\n"${message}"\n\nHandle it and reply concisely to ${delivered.sender.name}.`,
+    reuseThread: true,
+    trigger: 'handoff'
+  });
+  return { ok: true, delivered, launch };
+}
+
+export const sendBotToBotAndWake = handoffBetweenBots;
+
+export async function sendChatMessage({ threadId, text, skillSlug = null, replyToId = null }) {
+  const raw = String(text || '').trim();
+  if (!raw) throw new Error('Message cannot be empty.');
+  const state = loadState();
+  const target = findThread(state, threadId);
+  if (!target) throw new Error(`Conversation not found: ${threadId}`);
+
+  expireOpenApprovals({ threadId: target.thread.id, reason: 'Closed because you sent a new message' });
+
+  if (target.type === 'group') {
+    const group = target.thread;
+    appendMessage(group.id, { role: 'user', text: raw, skillSlug, replyToId });
+    const members = group.memberIds.map((id) => findBot(state, id)).filter(Boolean);
+    if (!members.length) return { ok: true, mode: 'group-empty', launches: [] };
+
+    let responders = /@everyone\b/i.test(raw) ? members : findMentionedBots(members, raw);
+    if (!responders.length && replyToId) {
+      const repliedMsg = (group.messages || []).find((m) => m.id === replyToId);
+      const repliedBot = repliedMsg?.fromBotId ? members.find((b) => b.id === repliedMsg.fromBotId) : null;
+      if (repliedBot) responders = [repliedBot];
+    }
+    if (!responders.length) responders = [members[0]];
+
+    const launches = [];
+    for (const bot of responders) {
+      launches.push(
+        await launchBotTurn({
+          botId: bot.id,
+          groupId: group.id,
+          prompt: raw,
+          skillSlug: skillSlug || undefined,
+          hopCount: 0,
+          reuseThread: true,
+          trigger: 'group_chat'
+        })
+      );
+    }
+    return { ok: true, mode: 'group', launches };
+  }
+
+  const bot = target.thread;
+  if (!bot.onboardingDismissed) {
+    upsertBot({ id: bot.id, onboardingDismissed: true });
+  }
+
+  appendMessage(bot.id, { role: 'user', text: raw, skillSlug, replyToId });
+
+  const mentionedPeers = findMentionedBots(state.bots, raw, bot.id);
+  if (mentionedPeers.length > 0 && !skillSlug) {
+    const peer = mentionedPeers[0];
+    appendMessage(bot.id, { role: 'bot', fromBotId: bot.id, text: `Passing this to ${peer.name} now.` });
+    const handoff = await handoffBetweenBots({ fromBotId: bot.id, toBotId: peer.id, message: raw, expectReply: true });
+    return { ok: true, mode: 'handoff', handoff };
+  }
+
+  const launch = await launchBotTurn({
+    botId: bot.id,
+    prompt: raw,
+    skillSlug: skillSlug || undefined,
+    reuseThread: true,
+    trigger: 'chat'
+  });
+  return { ok: true, mode: 'direct', launch };
+}
+
+export async function runRoutineNow(routineId, { trigger = 'manual', payload = null } = {}) {
+  const state = loadState();
+  const routine = state.routines.find((r) => r.id === routineId);
+  if (!routine) throw new Error(`Routine not found: ${routineId}`);
+  const bot = findBot(state, routine.botId);
+  if (!bot) throw new Error(`Owning Bot not found: ${routine.botId}`);
+
+  const { result: run } = startRunRecord(routine.id, { trigger });
+  appendMessage(bot.id, {
+    role: 'event',
+    kind: 'routine',
+    routineId: routine.id,
+    text: `Routine "${routine.name}" started`
+  });
+
+  const extra = payload ? `\n\n### Webhook payload\n\`\`\`json\n${JSON.stringify(payload, null, 2)}\n\`\`\`` : '';
+  const launch = await launchBotTurn({
+    botId: bot.id,
+    prompt: `${routine.prompt}${extra}`,
+    title: `[Routine] ${bot.name}: ${routine.name}`,
+    skillSlug: routine.skillSlug || undefined,
+    routineName: routine.name,
+    routineId: routine.id,
+    runId: run?.id || null,
+    reuseThread: false,
+    trigger: `routine:${trigger}`
+  });
+
+  if (launch.conversationId && run) {
+    mutateState((s) => {
+      const r = s.routines.find((x) => x.id === routine.id);
+      const rec = r?.history.find((h) => h.id === run.id);
+      if (rec) rec.conversationId = launch.conversationId;
+      if (r) r.lastConversationId = launch.conversationId;
+    });
+  }
+
+  return { routineId: routine.id, routineName: routine.name, run, launch };
+}

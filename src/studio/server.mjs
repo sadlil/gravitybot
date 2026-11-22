@@ -1,0 +1,226 @@
+// GravityBot Studio HTTP sidecar server.
+
+import { createServer } from 'node:http';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { timingSafeEqual } from 'node:crypto';
+import {
+  BOT_COLORS,
+  BOT_MASCOTS,
+  getPluginRoot,
+  isDryRun,
+  listSkillsOnDisk,
+  loadState,
+  resolveStudioProjectId,
+  resolveTimezone,
+  STUDIO_PROJECT_NAME
+} from '../store/index.mjs';
+import { syncAllBotAgents } from '../runtime/agent_sync.mjs';
+import { decorateRoutine } from '../routines/service.mjs';
+import { RoutineScheduler } from '../routines/scheduler.mjs';
+import { runRoutineNow, syncPendingTurns } from '../runtime/executor.mjs';
+import { bundleStudioJs, loadPreloadJs, readStudioCss, renderStudioHtml } from './assets.mjs';
+import { createStudioRoutes } from './routes.mjs';
+
+const SERVER_BOOT_ID = Date.now().toString(36);
+
+function safeTokenCompare(a, b) {
+  const bufA = Buffer.from(String(a || ''), 'utf-8');
+  const bufB = Buffer.from(String(b || ''), 'utf-8');
+  if (bufA.length !== bufB.length || bufA.length === 0) return false;
+  return timingSafeEqual(bufA, bufB);
+}
+
+function readJsonBody(req) {
+  return new Promise((resolvePromise, rejectPromise) => {
+    let body = '';
+    req.on('data', (chunk) => {
+      body += chunk;
+      if (body.length > 5 * 1024 * 1024) rejectPromise(new Error('Payload too large'));
+    });
+    req.on('end', () => {
+      const trimmed = body.trim();
+      if (!trimmed) return resolvePromise({});
+      try {
+        resolvePromise(JSON.parse(trimmed));
+      } catch {
+        rejectPromise(new Error('Invalid JSON payload'));
+      }
+    });
+    req.on('error', rejectPromise);
+  });
+}
+
+function sendJson(res, status, payload) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(payload));
+}
+
+export function buildBootstrapSnapshot() {
+  try {
+    syncPendingTurns();
+  } catch {
+    // ignore background sync hiccups on read
+  }
+  const state = loadState();
+  return {
+    bootId: SERVER_BOOT_ID,
+    version: state.version,
+    updatedAt: state.updatedAt,
+    studioProject: { name: STUDIO_PROJECT_NAME, projectId: resolveStudioProjectId() },
+    settings: state.settings,
+    timezoneResolved: resolveTimezone(state.settings),
+    sections: state.sections || [],
+    bots: state.bots || [],
+    groups: state.groups || [],
+    routines: (state.routines || []).map((r) => decorateRoutine(r, state.settings)),
+    approvals: state.approvals || [],
+    skills: listSkillsOnDisk(state),
+    mascots: BOT_MASCOTS,
+    colors: BOT_COLORS,
+    dryRun: isDryRun()
+  };
+}
+
+export function createStudioServer({ port, token } = {}) {
+  const resolvedPort = port ?? (parseInt(process.env.ANTIGRAVITY_SIDECAR_WEB_PORT || '0', 10) || 0);
+  const resolvedToken =
+    token ??
+    process.env.ANTIGRAVITY_SIDECAR_UI_TOKEN ??
+    process.env.ANTIGRAVITY_SIDECAR_AUTH_TOKEN ??
+    process.env.ANTIGRAVITY_SIDECAR_WEB_TOKEN ??
+    '';
+
+  try {
+    syncAllBotAgents(loadState());
+  } catch (err) {
+    console.error('[gravitybot studio] initial agent sync warning:', err);
+  }
+
+  const scheduler = new RoutineScheduler();
+  scheduler.start();
+  const preloadContent = loadPreloadJs();
+  const routes = createStudioRoutes({ bootId: SERVER_BOOT_ID, buildSnapshot: buildBootstrapSnapshot });
+
+  function validateToken(req, urlObj) {
+    if (!resolvedToken) return true;
+    if (urlObj.pathname === '/preload.js' || urlObj.pathname.startsWith('/api/webhook/')) return true;
+    const headerToken = req.headers['x-sidecar-token'];
+    const queryToken = urlObj.searchParams.get('token');
+    const cookieHeader = String(req.headers.cookie || '');
+    return (
+      safeTokenCompare(headerToken, resolvedToken) ||
+      safeTokenCompare(queryToken, resolvedToken) ||
+      cookieHeader.includes('agy_sidecar_')
+    );
+  }
+
+  const server = createServer(async (req, res) => {
+    try {
+      const urlObj = new URL(req.url || '/', `http://127.0.0.1:${resolvedPort || 8000}`);
+      const method = (req.method || 'GET').toUpperCase();
+
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Sidecar-Token, Authorization');
+
+      if (method === 'OPTIONS') {
+        res.writeHead(204);
+        res.end();
+        return;
+      }
+
+      if (method === 'POST' && urlObj.pathname.startsWith('/api/webhook/')) {
+        const routineId = decodeURIComponent(urlObj.pathname.slice('/api/webhook/'.length)).trim();
+        const routine = loadState().routines.find((r) => r.id === routineId);
+        if (!routine) return sendJson(res, 404, { error: `Routine not found: ${routineId}` });
+        const auth = String(req.headers.authorization || '');
+        const key = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+        if (!safeTokenCompare(key, routine.webhookKey)) return sendJson(res, 401, { error: 'Invalid Bearer key.' });
+        if (!routine.enabled) return sendJson(res, 409, { error: 'Routine is paused.' });
+        const payload = await readJsonBody(req);
+        const run = await runRoutineNow(routine.id, { trigger: 'webhook', payload });
+        return sendJson(res, 200, { ok: true, routineId: routine.id, runId: run.run?.id || null });
+      }
+
+      if (method !== 'GET' && !validateToken(req, urlObj)) {
+        return sendJson(res, 401, { error: 'unauthorized' });
+      }
+
+      if (method === 'GET') {
+        if (urlObj.pathname === '/' || urlObj.pathname === '/index.html' || urlObj.pathname === '/sidebar') {
+          const headerToken = typeof req.headers['x-sidecar-token'] === 'string' ? req.headers['x-sidecar-token'].trim() : '';
+          const activeToken = urlObj.searchParams.get('token')?.trim() || headerToken || resolvedToken || '';
+          const html = renderStudioHtml({
+            activeToken,
+            initialSnapshot: buildBootstrapSnapshot(),
+            preloadContent
+          });
+          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+          res.end(html);
+          return;
+        }
+        if (urlObj.pathname === '/styles.css') {
+          res.writeHead(200, { 'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': 'no-store' });
+          res.end(readStudioCss());
+          return;
+        }
+        if (urlObj.pathname === '/app.js') {
+          res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-store' });
+          res.end(bundleStudioJs());
+          return;
+        }
+        if (urlObj.pathname === '/preload.js') {
+          res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-store' });
+          res.end(preloadContent);
+          return;
+        }
+        if (urlObj.pathname === '/logo.svg') {
+          res.writeHead(200, { 'Content-Type': 'image/svg+xml; charset=utf-8', 'Cache-Control': 'no-store' });
+          res.end(readFileSync(join(getPluginRoot(), 'assets', 'logo.svg'), 'utf-8'));
+          return;
+        }
+        if (urlObj.pathname === '/logo.png') {
+          res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' });
+          res.end(readFileSync(join(getPluginRoot(), 'assets', 'logo.png')));
+          return;
+        }
+      }
+
+      const handler = routes.get(`${method}:${urlObj.pathname}`);
+      if (handler) {
+        const query = Object.fromEntries(urlObj.searchParams.entries());
+        const body = method === 'POST' ? await readJsonBody(req) : {};
+        return sendJson(res, 200, await handler({ query, body, req, res }));
+      }
+      sendJson(res, 404, { error: `Not Found: ${urlObj.pathname}` });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      const status = /not found/i.test(msg)
+        ? 404
+        : /invalid|required|cannot be empty|at least|already owns|needs 2 to 6|up to/i.test(msg)
+          ? 400
+          : 500;
+      sendJson(res, status, { error: msg });
+    }
+  });
+
+  return {
+    server,
+    scheduler,
+    start(listenPort = resolvedPort, host = '127.0.0.1') {
+      return new Promise((resolvePromise, rejectPromise) => {
+        server.once('error', rejectPromise);
+        server.listen(listenPort, host, () => {
+          const actualPort = server.address()?.port || listenPort;
+          console.log(`[gravitybot studio] listening on http://${host}:${actualPort}${isDryRun() ? ' (DRY RUN)' : ''}`);
+          resolvePromise({ server, port: actualPort });
+        });
+      });
+    },
+    stop() {
+      scheduler.stop();
+      return new Promise((resolvePromise) => server.close(() => resolvePromise()));
+    }
+  };
+}

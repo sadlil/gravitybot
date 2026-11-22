@@ -14,6 +14,7 @@ import {
   deleteCustomRule,
   deleteMessage,
   deleteSection,
+  deleteSectionMemory,
   deleteSharedMemory,
   findBot,
   findGroup,
@@ -24,11 +25,13 @@ import {
   resolveStudioProjectId,
   resolveTimezone,
   saveSkillToDisk,
+  searchMemoriesGlobal,
   STUDIO_PROJECT_NAME,
   UI_LINK,
   upsertBot,
   upsertCustomRule,
   upsertSection,
+  upsertSectionMemory,
   upsertSharedMemory
 } from '../store/index.mjs';
 import { syncAllBotAgents } from '../runtime/agent_sync.mjs';
@@ -319,12 +322,14 @@ export function buildMcpTools() {
     },
     {
       name: 'bot_memory_add',
-      description: "Saves a lasting preference, rule, or fact to a Bot's private memory.",
+      description: "Saves a lasting preference, rule, or fact to a Bot's private memory (supports optional topic and 'until YYYY-MM-DD' expiry).",
       inputSchema: {
         type: 'object',
         properties: {
           botId: { type: 'string' },
           category: { type: 'string', enum: ['preference', 'rule', 'fact'] },
+          topic: { type: 'string', description: 'Optional topic slug for domain-specific notes recalled on demand.' },
+          expiresAt: { type: 'string', description: 'Optional YYYY-MM-DD expiry date for temporary sprint/project context.' },
           content: { type: 'string' },
           pinned: { type: 'boolean' }
         },
@@ -333,37 +338,70 @@ export function buildMcpTools() {
       handler: async (args) => {
         const { state, result: memory } = addBotMemory(args.botId, {
           category: args.category || 'fact',
+          topic: args.topic || '',
+          expiresAt: args.expiresAt || null,
           content: args.content,
           pinned: Boolean(args.pinned),
           source: 'mcp'
         });
-        recordConfigReceipt({
-          botId: args.botId,
-          kind: 'memory',
-          summary: `Remembered: "${memory.content.slice(0, 72)}"`,
-          undoAction: { type: 'delete_memory', memoryId: memory.id }
-        });
+        if (memory) {
+          recordConfigReceipt({
+            botId: args.botId,
+            kind: 'memory',
+            summary: `Remembered: "${memory.content.slice(0, 72)}"`,
+            undoAction: { type: 'delete_memory', memoryId: memory.id }
+          });
+        }
         syncAllBotAgents(state);
         return { status: 'added', botId: args.botId, memory };
       }
     },
     {
       name: 'bot_memory_search',
-      description: 'Searches private memory, worklog, and shared memory.',
-      inputSchema: { type: 'object', properties: { botId: { type: 'string' }, query: { type: 'string' } } },
-      handler: async (args) => {
-        const state = loadState();
-        const q = String(args.query || '').trim().toLowerCase();
-        const match = (s) => !q || String(s || '').toLowerCase().includes(q);
-        const targets = args.botId ? [findBot(state, args.botId)].filter(Boolean) : state.bots;
-        const privateMemories = [];
-        for (const b of targets) {
-          for (const m of b.memories || []) {
-            if (match(m.content) || match(m.category)) privateMemories.push({ botId: b.id, botName: b.name, ...m });
-          }
+      description: 'Searches private memory, archived notes, section memory, worklog, and shared memory using BM25 relevance ranking.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          botId: { type: 'string' },
+          sectionId: { type: 'string' },
+          query: { type: 'string' }
         }
-        const sharedMemory = (state.sharedMemory || []).filter((sm) => match(sm.key) || match(sm.content) || match(sm.category));
-        return { query: args.query || '*', privateMemories, sharedMemory };
+      },
+      handler: async (args) => searchMemoriesGlobal(loadState(), args)
+    },
+    {
+      name: 'section_memory_upsert',
+      description: 'Saves a shared fact, decision, person, resource, or convention for every Bot inside a sidebar Section.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          sectionId: { type: 'string', description: 'Section ID or name.' },
+          key: { type: 'string' },
+          category: { type: 'string', enum: ['person', 'decision', 'convention', 'resource', 'term'] },
+          content: { type: 'string' },
+          authorBotId: { type: 'string' },
+          pinned: { type: 'boolean' }
+        },
+        required: ['sectionId', 'content']
+      },
+      handler: async (args) => {
+        const { state, result: sectionMemory } = upsertSectionMemory(args);
+        syncAllBotAgents(state);
+        return { status: 'saved', sectionMemory };
+      }
+    },
+    {
+      name: 'section_memory_delete',
+      description: 'Deletes a section memory entry by ID or key.',
+      inputSchema: {
+        type: 'object',
+        properties: { sectionId: { type: 'string' }, idOrKey: { type: 'string' } },
+        required: ['sectionId', 'idOrKey']
+      },
+      handler: async (args) => {
+        const { state, result: removed } = deleteSectionMemory(args.sectionId, args.idOrKey);
+        syncAllBotAgents(state);
+        return { status: 'deleted', removed };
       }
     },
     {

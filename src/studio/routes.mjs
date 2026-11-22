@@ -5,6 +5,7 @@ import {
   BOT_TEMPLATES,
   clearThread,
   cloneBot,
+  confirmBotMemory,
   createBotFromTemplate,
   deleteBot,
   deleteBotMemory,
@@ -12,7 +13,9 @@ import {
   deleteGroup,
   deleteMessage,
   deleteSection,
+  deleteSectionMemory,
   deleteSharedMemory,
+  dismissBotIdea,
   exportTeamPackage,
   findBot,
   importTeamPackage,
@@ -26,7 +29,11 @@ import {
   reorderSections,
   resetBotConversation,
   restoreBotRevision,
+  revertBotMemoryJournal,
+  runBotDreamConsolidation,
+  searchMemoriesGlobal,
   suggestOnboardingOptions,
+  tidyBotMemories,
   toggleReaction,
   undoConfigReceipt,
   updateBotMemory,
@@ -35,6 +42,7 @@ import {
   upsertCustomRule,
   upsertGroup,
   upsertSection,
+  upsertSectionMemory,
   upsertSharedMemory,
   VALID_MODEL_TIERS
 } from '../store/index.mjs';
@@ -238,15 +246,81 @@ export function createStudioRoutes({ bootId, buildSnapshot }) {
       async ({ body }) => ({ ok: true, item: pinLibraryItem(body.botId, body.itemId, body.pinned).result, snapshot: buildSnapshot() })
     ],
 
-    // Memory & Shared Memory
+    // Memory, Section Memory, Upkeep & Dream Consolidation
+    [
+      'GET:/api/memories/search',
+      async ({ query }) => ({ ok: true, ...searchMemoriesGlobal(loadState(), query) })
+    ],
     [
       'POST:/api/memories/upsert',
       async ({ body }) => {
         const res = body.memoryId
           ? updateBotMemory(body.botId, body.memoryId, body)
-          : addBotMemory(body.botId, { category: body.category || 'fact', content: body.content, pinned: Boolean(body.pinned), source: 'studio' });
+          : addBotMemory(body.botId, {
+              category: body.category || 'fact',
+              topic: body.topic || '',
+              expiresAt: body.expiresAt || null,
+              content: body.content,
+              pinned: Boolean(body.pinned),
+              source: 'studio'
+            });
         syncAllBotAgents(res.state);
         return { ok: true, memory: res.result, snapshot: buildSnapshot() };
+      }
+    ],
+    [
+      'POST:/api/memories/confirm',
+      async ({ body }) => {
+        const res = confirmBotMemory(body.botId, body.memoryId);
+        syncAllBotAgents(res.state);
+        return { ok: true, memory: res.result, snapshot: buildSnapshot() };
+      }
+    ],
+    [
+      'POST:/api/memories/revert',
+      async ({ body }) => {
+        const res = revertBotMemoryJournal(body.botId, body.journalId);
+        syncAllBotAgents(res.state);
+        return { ok: true, ...res.result, snapshot: buildSnapshot() };
+      }
+    ],
+    [
+      'POST:/api/memories/tidy',
+      async ({ body }) => {
+        const res = tidyBotMemories(body.botId);
+        syncAllBotAgents(res.state);
+        return { ok: true, tidy: res.result, snapshot: buildSnapshot() };
+      }
+    ],
+    [
+      'POST:/api/bots/dream',
+      async ({ body }) => {
+        const dream = runBotDreamConsolidation(body.botId);
+        syncAllBotAgents(loadState());
+        return { ok: true, dream, snapshot: buildSnapshot() };
+      }
+    ],
+    [
+      'POST:/api/bots/dismiss-idea',
+      async ({ body }) => {
+        const res = dismissBotIdea(body.botId, body.ideaId);
+        return { ok: true, idea: res.result, snapshot: buildSnapshot() };
+      }
+    ],
+    [
+      'POST:/api/section-memory/upsert',
+      async ({ body }) => {
+        const res = upsertSectionMemory(body);
+        syncAllBotAgents(res.state);
+        return { ok: true, sectionMemory: res.result, snapshot: buildSnapshot() };
+      }
+    ],
+    [
+      'POST:/api/section-memory/delete',
+      async ({ body }) => {
+        const res = deleteSectionMemory(body.sectionId, body.idOrKey || body.id);
+        syncAllBotAgents(res.state);
+        return { ok: true, removed: res.result, snapshot: buildSnapshot() };
       }
     ],
     [

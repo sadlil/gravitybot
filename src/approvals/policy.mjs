@@ -9,6 +9,8 @@ const INTERNAL_SAFE_TOOLS = new Set([
   'bot_memory_delete',
   'shared_memory_upsert',
   'shared_memory_delete',
+  'section_memory_upsert',
+  'section_memory_delete',
   'bot_worklog_append',
   'bot_skill_save',
   'bot_routine_upsert',

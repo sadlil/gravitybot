@@ -3,6 +3,8 @@ export * from './persistence.mjs';
 export * from './bots.mjs';
 export * from './messages.mjs';
 export * from './memory.mjs';
+export * from './recall.mjs';
+export * from './upkeep.mjs';
 export * from './skills.mjs';
 export * from './prompts.mjs';
 export * from './templates.mjs';

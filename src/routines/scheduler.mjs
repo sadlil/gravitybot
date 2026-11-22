@@ -1,6 +1,6 @@
 // Background cron scheduler and live transcript polling loop.
 
-import { loadState, mutateState } from '../store/index.mjs';
+import { loadState, mutateState, tidyAllBotsMemories } from '../store/index.mjs';
 import { matchesCron, routineTimezone } from './cron.mjs';
 import { runRoutineNow, syncPendingTurns } from '../runtime/executor.mjs';
 
@@ -8,6 +8,7 @@ export class RoutineScheduler {
   #cronTimer = null;
   #syncTimer = null;
   #onRun = null;
+  #lastTidyDay = '';
 
   constructor({ onRun } = {}) {
     this.#onRun = onRun || null;
@@ -45,6 +46,15 @@ export class RoutineScheduler {
   }
 
   async tick(now = new Date()) {
+    const dayKey = now.toISOString().slice(0, 10);
+    if (this.#lastTidyDay !== dayKey) {
+      this.#lastTidyDay = dayKey;
+      try {
+        tidyAllBotsMemories({ todayIso: dayKey });
+      } catch (err) {
+        console.error('[gravitybot scheduler] memory tidy error:', err);
+      }
+    }
     const state = loadState();
     const slot = `${now.getUTCFullYear()}-${now.getUTCMonth() + 1}-${now.getUTCDate()}T${now.getUTCHours()}:${now.getUTCMinutes()}`;
     const dueIds = [];

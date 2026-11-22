@@ -1,43 +1,160 @@
 // Bot memory, shared memory, worklog, library, bindings, audit log, settings, and rules.
 
+import { createHash } from 'node:crypto';
 import {
+  MAX_ARCHIVED_MEMORIES,
   MAX_AUDIT_ENTRIES,
   MAX_CONVERSATION_BINDINGS,
   MAX_CONVERSATIONS_PER_BOT,
+  MAX_FORGOTTEN_HASHES,
   MAX_LIBRARY_ITEMS,
   MAX_MEMORIES_PER_BOT,
+  MAX_MEMORY_JOURNAL,
   MAX_TURNS_PER_BINDING,
   MAX_WORKLOG_ENTRIES,
   MEMORY_CATEGORIES,
+  SECTION_MEMORY_CATEGORIES,
   SHARED_CATEGORIES
 } from '../core/constants.mjs';
 import { nowIso, shortId, slugify } from '../core/utils.mjs';
 import { mutateState } from './persistence.mjs';
-import { findBot, requireBot } from './bots.mjs';
+import { findBot, findSection, requireBot } from './bots.mjs';
 
-export function addBotMemory(botId, { category = 'fact', content, pinned = false, source = 'agent' } = {}) {
+const SECRET_PATTERNS = [
+  /\bsk-[A-Za-z0-9_-]{16,}\b/g,
+  /\bgh[pousr]_[A-Za-z0-9]{20,}\b/g,
+  /\bgithub_pat_[A-Za-z0-9_]{24,}\b/g,
+  /\bAIza[0-9A-Za-z_-]{30,}\b/g,
+  /\bxox[baprs]-[0-9A-Za-z-]{16,}\b/g,
+  /\bBearer\s+[A-Za-z0-9._~+/=-]{16,}\b/gi,
+  /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g,
+  /\b(?:postgres|postgresql|mysql|mongodb(?:\+srv)?|redis):\/\/[^\s"'`]+/gi
+];
+
+export function redactSecrets(input) {
+  let out = String(input || '');
+  let redacted = false;
+  for (const re of SECRET_PATTERNS) {
+    out = out.replace(re, (m) => {
+      redacted = true;
+      return /^Bearer\s+/i.test(m) ? 'Bearer [redacted-secret]' : '[redacted-secret]';
+    });
+  }
+  return { text: out.trim(), redacted };
+}
+
+export function memoryFingerprint(content) {
+  const norm = String(content || '')
+    .toLowerCase()
+    .replace(/\buntil\s+\d{4}-\d{2}-\d{2}\b/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+  return createHash('sha1').update(norm).digest('hex').slice(0, 16);
+}
+
+export function parseMemoryExpiry(content, explicitExpiresAt = null) {
+  if (explicitExpiresAt && /^\d{4}-\d{2}-\d{2}$/.test(String(explicitExpiresAt).trim())) {
+    return String(explicitExpiresAt).trim();
+  }
+  const m = /\buntil\s+(\d{4}-\d{2}-\d{2})\b/i.exec(String(content || ''));
+  return m ? m[1] : null;
+}
+
+function recordForgottenHash(state, content) {
+  const fp = memoryFingerprint(content);
+  if (!fp) return;
+  state.forgottenHashes = Array.isArray(state.forgottenHashes) ? state.forgottenHashes : [];
+  if (!state.forgottenHashes.includes(fp)) {
+    state.forgottenHashes.unshift(fp);
+    if (state.forgottenHashes.length > MAX_FORGOTTEN_HASHES) state.forgottenHashes.length = MAX_FORGOTTEN_HASHES;
+  }
+}
+
+function clearForgottenHash(state, content) {
+  const fp = memoryFingerprint(content);
+  if (!fp || !Array.isArray(state.forgottenHashes)) return;
+  state.forgottenHashes = state.forgottenHashes.filter((h) => h !== fp);
+}
+
+export function isForgottenMemory(state, content) {
+  const fp = memoryFingerprint(content);
+  return Boolean(fp && Array.isArray(state?.forgottenHashes) && state.forgottenHashes.includes(fp));
+}
+
+function pushMemoryJournal(bot, entry) {
+  bot.memoryJournal = Array.isArray(bot.memoryJournal) ? bot.memoryJournal : [];
+  bot.memoryJournal.unshift({
+    id: shortId('mj'),
+    timestamp: nowIso(),
+    ...entry
+  });
+  if (bot.memoryJournal.length > MAX_MEMORY_JOURNAL) bot.memoryJournal.length = MAX_MEMORY_JOURNAL;
+}
+
+export function addBotMemory(
+  botId,
+  {
+    category = 'fact',
+    topic = '',
+    content,
+    pinned = false,
+    enabled = true,
+    reviewState = 'confirmed',
+    expiresAt = null,
+    provenance = null,
+    source = 'agent'
+  } = {}
+) {
   return mutateState((state) => {
     const bot = requireBot(state, botId);
-    const text = String(content || '').trim();
+    const { text } = redactSecrets(content);
     if (!text) throw new Error('Memory content cannot be empty');
+
+    const isBackgroundSource = source === 'upkeep' || source === 'dream';
+    if (isBackgroundSource && isForgottenMemory(state, text)) {
+      return null;
+    }
+    if (!isBackgroundSource) {
+      clearForgottenHash(state, text);
+    }
+
     const existing = bot.memories.find((m) => m.content.toLowerCase() === text.toLowerCase());
     if (existing) {
       existing.updatedAt = nowIso();
       if (pinned) existing.pinned = true;
+      if (!isBackgroundSource && existing.reviewState === 'unreviewed') existing.reviewState = 'confirmed';
       return existing;
     }
+
     const ts = nowIso();
     const entry = {
       id: shortId('mem'),
       category: MEMORY_CATEGORIES.has(category) ? category : 'fact',
+      topic: topic ? slugify(topic) : '',
       content: text,
       pinned: Boolean(pinned),
+      enabled: enabled !== false,
+      reviewState: reviewState === 'unreviewed' ? 'unreviewed' : 'confirmed',
+      expiresAt: parseMemoryExpiry(text, expiresAt),
+      provenance: provenance && typeof provenance === 'object' ? provenance : null,
       source: String(source || 'agent'),
       createdAt: ts,
       updatedAt: ts
     };
     bot.memories.unshift(entry);
-    if (bot.memories.length > MAX_MEMORIES_PER_BOT) bot.memories.length = MAX_MEMORIES_PER_BOT;
+    if (bot.memories.length > MAX_MEMORIES_PER_BOT) {
+      const overflow = bot.memories.splice(MAX_MEMORIES_PER_BOT);
+      bot.archivedMemories = [...overflow.map((o) => ({ ...o, archivedAt: ts, archivedReason: 'overflow' })), ...(bot.archivedMemories || [])].slice(
+        0,
+        MAX_ARCHIVED_MEMORIES
+      );
+    }
+    pushMemoryJournal(bot, {
+      action: 'added',
+      source,
+      summary: `Added: "${text.slice(0, 68)}"`,
+      revert: { type: 'remove', memoryId: entry.id }
+    });
     bot.updatedAt = ts;
     return entry;
   });
@@ -48,12 +165,34 @@ export function updateBotMemory(botId, memoryId, patch = {}) {
     const bot = requireBot(state, botId);
     const mem = bot.memories.find((m) => m.id === memoryId);
     if (!mem) throw new Error(`Memory ${memoryId} not found on ${bot.name}`);
-    if (patch.content !== undefined && String(patch.content).trim()) mem.content = String(patch.content).trim();
+    const previous = JSON.parse(JSON.stringify(mem));
+
+    if (patch.content !== undefined && String(patch.content).trim()) {
+      mem.content = redactSecrets(patch.content).text;
+      mem.expiresAt = parseMemoryExpiry(mem.content, patch.expiresAt ?? mem.expiresAt);
+    } else if (patch.expiresAt !== undefined) {
+      mem.expiresAt = patch.expiresAt ? parseMemoryExpiry('', patch.expiresAt) : null;
+    }
     if (patch.category !== undefined && MEMORY_CATEGORIES.has(patch.category)) mem.category = patch.category;
+    if (patch.topic !== undefined) mem.topic = patch.topic ? slugify(patch.topic) : '';
     if (patch.pinned !== undefined) mem.pinned = Boolean(patch.pinned);
+    if (patch.enabled !== undefined) mem.enabled = Boolean(patch.enabled);
+    if (patch.reviewState !== undefined && ['confirmed', 'unreviewed'].includes(patch.reviewState)) {
+      mem.reviewState = patch.reviewState;
+    }
     mem.updatedAt = nowIso();
+    pushMemoryJournal(bot, {
+      action: 'updated',
+      source: patch.source || 'studio',
+      summary: `Updated: "${mem.content.slice(0, 68)}"`,
+      revert: { type: 'replace', previous }
+    });
     return mem;
   });
+}
+
+export function confirmBotMemory(botId, memoryId) {
+  return updateBotMemory(botId, memoryId, { reviewState: 'confirmed', enabled: true, source: 'confirm' });
 }
 
 export function deleteBotMemory(botId, memoryId) {
@@ -61,18 +200,99 @@ export function deleteBotMemory(botId, memoryId) {
     const bot = requireBot(state, botId);
     const idx = bot.memories.findIndex((m) => m.id === memoryId);
     if (idx === -1) throw new Error(`Memory ${memoryId} not found on ${bot.name}`);
-    return bot.memories.splice(idx, 1)[0];
+    const removed = bot.memories.splice(idx, 1)[0];
+    recordForgottenHash(state, removed.content);
+    pushMemoryJournal(bot, {
+      action: 'deleted',
+      source: 'user',
+      summary: `Removed: "${removed.content.slice(0, 68)}"`,
+      revert: { type: 'restore', entry: removed }
+    });
+    return removed;
+  });
+}
+
+export function revertBotMemoryJournal(botId, journalId) {
+  return mutateState((state) => {
+    const bot = requireBot(state, botId);
+    const j = (bot.memoryJournal || []).find((x) => x.id === journalId);
+    if (!j || j.reverted) throw new Error(`Journal entry not found or already reverted: ${journalId}`);
+    const rev = j.revert || {};
+    if (rev.type === 'remove' && rev.memoryId) {
+      bot.memories = bot.memories.filter((m) => m.id !== rev.memoryId);
+    } else if (rev.type === 'replace' && rev.previous) {
+      const idx = bot.memories.findIndex((m) => m.id === rev.previous.id);
+      if (idx >= 0) bot.memories[idx] = { ...rev.previous, updatedAt: nowIso() };
+      else bot.memories.unshift({ ...rev.previous, updatedAt: nowIso() });
+    } else if (rev.type === 'restore' && rev.entry) {
+      clearForgottenHash(state, rev.entry.content);
+      if (!bot.memories.some((m) => m.id === rev.entry.id)) {
+        bot.memories.unshift({ ...rev.entry, updatedAt: nowIso() });
+      }
+    }
+    j.reverted = true;
+    j.revertedAt = nowIso();
+    bot.updatedAt = nowIso();
+    return { journal: j, memories: bot.memories };
+  });
+}
+
+export function upsertSectionMemory({ sectionId, id, key, category = 'convention', content, authorBotId = 'user', pinned = false } = {}) {
+  return mutateState((state) => {
+    const section = findSection(state, sectionId);
+    if (!section) throw new Error(`Section not found: ${sectionId}`);
+    section.memories = Array.isArray(section.memories) ? section.memories : [];
+    const ts = nowIso();
+    const { text } = redactSecrets(content);
+    const normKey = slugify(key || text.slice(0, 32) || 'section-note');
+    let item = section.memories.find((m) => (id && m.id === id) || (!id && m.key === normKey));
+    if (!item) {
+      if (!text) throw new Error('Section memory content cannot be empty');
+      clearForgottenHash(state, text);
+      item = {
+        id: shortId('secmem'),
+        key: normKey,
+        category: SECTION_MEMORY_CATEGORIES.has(category) ? category : 'convention',
+        content: text,
+        authorBotId,
+        pinned: Boolean(pinned),
+        enabled: true,
+        updatedAt: ts
+      };
+      section.memories.unshift(item);
+    } else {
+      if (key !== undefined) item.key = normKey;
+      if (category !== undefined && SECTION_MEMORY_CATEGORIES.has(category)) item.category = category;
+      if (content !== undefined && text) item.content = text;
+      if (pinned !== undefined) item.pinned = Boolean(pinned);
+      item.updatedAt = ts;
+    }
+    return item;
+  });
+}
+
+export function deleteSectionMemory(sectionId, idOrKey) {
+  return mutateState((state) => {
+    const section = findSection(state, sectionId);
+    if (!section) throw new Error(`Section not found: ${sectionId}`);
+    section.memories = Array.isArray(section.memories) ? section.memories : [];
+    const idx = section.memories.findIndex((m) => m.id === idOrKey || m.key === idOrKey);
+    if (idx === -1) throw new Error(`Section memory not found: ${idOrKey}`);
+    const removed = section.memories.splice(idx, 1)[0];
+    recordForgottenHash(state, removed.content);
+    return removed;
   });
 }
 
 export function upsertSharedMemory({ id, key, category, content, authorBotId, pinned } = {}) {
   return mutateState((state) => {
     const ts = nowIso();
-    const normKey = slugify(key || String(content || '').slice(0, 32) || 'shared-note');
+    const { text } = redactSecrets(content);
+    const normKey = slugify(key || text.slice(0, 32) || 'shared-note');
     let item = state.sharedMemory.find((m) => (id && m.id === id) || (!id && m.key === normKey));
     if (!item) {
-      const text = String(content || '').trim();
       if (!text) throw new Error('Shared memory content cannot be empty');
+      clearForgottenHash(state, text);
       item = {
         id: shortId('shared'),
         key: normKey,
@@ -86,7 +306,7 @@ export function upsertSharedMemory({ id, key, category, content, authorBotId, pi
     } else {
       if (key !== undefined) item.key = normKey;
       if (category !== undefined && SHARED_CATEGORIES.has(category)) item.category = category;
-      if (content !== undefined && String(content).trim()) item.content = String(content).trim();
+      if (content !== undefined && text) item.content = text;
       if (authorBotId !== undefined) item.authorBotId = authorBotId;
       if (pinned !== undefined) item.pinned = Boolean(pinned);
       item.updatedAt = ts;
@@ -99,7 +319,9 @@ export function deleteSharedMemory(idOrKey) {
   return mutateState((state) => {
     const idx = state.sharedMemory.findIndex((m) => m.id === idOrKey || m.key === idOrKey);
     if (idx === -1) throw new Error(`Shared memory not found: ${idOrKey}`);
-    return state.sharedMemory.splice(idx, 1)[0];
+    const removed = state.sharedMemory.splice(idx, 1)[0];
+    recordForgottenHash(state, removed.content);
+    return removed;
   });
 }
 

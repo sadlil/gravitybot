@@ -23,6 +23,7 @@ import {
   mutateState,
   nowIso,
   pushMessage,
+  recallContextForTurn,
   recordHandoff,
   resolveModel,
   resolveStudioProjectId,
@@ -409,6 +410,7 @@ export async function launchBotTurn({
 
   const section = bot.sectionId ? (state.sections || []).find((s) => s.id === bot.sectionId) || null : null;
   const everyBotRules = state.settings?.everyBotRules || '';
+  const recalledContext = !routineId ? recallContextForTurn({ state, bot, query: prompt }) : '';
   const currentDigest = computePersonaDigest(bot, state.sharedMemory, { section, everyBotRules });
 
   if (isDryRun()) {
@@ -504,6 +506,9 @@ export async function launchBotTurn({
       const groupDelta = formatRecentGroupTranscript(state, group, 10, lastSeen);
       if (groupDelta) contextBlocks.push(`[Recent messages in "${group.name}"]\n${groupDelta}`);
     }
+    if (recalledContext) {
+      contextBlocks.push(`<recalled_context>\n${recalledContext}\n</recalled_context>`);
+    }
     const baseFollowUp = senderBot
       ? `[Handoff from ${senderBot.name}]\n${prompt}`
       : skillSlug
@@ -540,6 +545,7 @@ export async function launchBotTurn({
       senderBot,
       group,
       groupTranscript: group ? formatRecentGroupTranscript(state, group) : '',
+      recalledContext,
       webhookPayload,
       quietWhenIdle,
       previousRunSummary,

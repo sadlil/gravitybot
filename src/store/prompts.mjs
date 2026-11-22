@@ -39,9 +39,9 @@ function xmlSection(id, label, body, { volatile = false } = {}) {
   };
 }
 
-function activeMemories(memories = [], maxItems = 25, maxBytes = CORE_MEMORY_BUDGET_BYTES) {
+function activeMemories(memories = [], maxItems = 25, maxBytes = CORE_MEMORY_BUDGET_BYTES, todayIso = new Date().toISOString().slice(0, 10)) {
   const eligible = (memories || [])
-    .filter((m) => m && m.content && m.enabled !== false && m.reviewState !== 'unreviewed')
+    .filter((m) => m && m.content && m.enabled !== false && m.reviewState !== 'unreviewed' && (!m.expiresAt || String(m.expiresAt) >= todayIso))
     .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
 
   const lines = [];

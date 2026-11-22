@@ -80,6 +80,7 @@ export function buildDefaultState() {
     bots: [],
     groups: [],
     sharedMemory: [],
+    forgottenHashes: [],
     routines: [],
     approvals: [],
     receipts: [],
@@ -162,6 +163,7 @@ export function normalizeState(state) {
   state.bots = Array.isArray(state.bots) ? state.bots : [];
   state.groups = Array.isArray(state.groups) ? state.groups : [];
   state.sharedMemory = Array.isArray(state.sharedMemory) ? state.sharedMemory : [];
+  state.forgottenHashes = Array.isArray(state.forgottenHashes) ? state.forgottenHashes : [];
   state.routines = Array.isArray(state.routines) ? state.routines : [];
   state.approvals = Array.isArray(state.approvals) ? state.approvals : [];
   state.receipts = Array.isArray(state.receipts) ? state.receipts : [];
@@ -205,6 +207,15 @@ export function normalizeState(state) {
     }
     if (!Array.isArray(b.library)) b.library = [];
     if (!Array.isArray(b.memories)) b.memories = [];
+    for (const m of b.memories) {
+      if (m.enabled === undefined) m.enabled = true;
+      if (!m.reviewState) m.reviewState = 'confirmed';
+      if (m.topic === undefined) m.topic = '';
+      if (m.expiresAt === undefined) m.expiresAt = null;
+    }
+    if (!Array.isArray(b.archivedMemories)) b.archivedMemories = [];
+    if (!Array.isArray(b.memoryJournal)) b.memoryJournal = [];
+    if (!Array.isArray(b.suggestedIdeas)) b.suggestedIdeas = [];
     if (!Array.isArray(b.worklog)) b.worklog = [];
     if (!Array.isArray(b.revisions)) b.revisions = [];
     if (!Array.isArray(b.conversations)) b.conversations = [];

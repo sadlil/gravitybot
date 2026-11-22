@@ -216,6 +216,9 @@ function makeBot(state, input, ts = nowIso()) {
       lastScreenAt: null
     },
     memories: [],
+    archivedMemories: [],
+    memoryJournal: [],
+    suggestedIdeas: [],
     worklog: [],
     revisions: [],
     library: [],

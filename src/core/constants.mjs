@@ -19,6 +19,9 @@ export const MAX_CONVERSATION_BINDINGS = 150;
 export const MAX_TURNS_PER_BINDING = 40;
 export const MAX_BOT_REVISIONS = 15;
 export const MAX_RECEIPTS = 100;
+export const MAX_MEMORY_JOURNAL = 50;
+export const MAX_ARCHIVED_MEMORIES = 100;
+export const MAX_FORGOTTEN_HASHES = 300;
 
 export const BOT_MASCOTS = ['gemini', 'twin', 'nova', 'bloom', 'hex', 'orb', 'shield', 'spark', 'prism', 'crown'];
 export const BOT_COLORS = [
@@ -47,6 +50,7 @@ export const STARTER_BOT_NAMES = [
 
 export const VALID_MODEL_TIERS = new Set(['auto', 'pro', 'flash', 'flash_lite']);
 export const MEMORY_CATEGORIES = new Set(['preference', 'rule', 'fact']);
+export const SECTION_MEMORY_CATEGORIES = new Set(['person', 'decision', 'convention', 'resource', 'term']);
 export const SHARED_CATEGORIES = new Set(['about-you', 'convention', 'resource', 'architecture', 'preference']);
 
 export const DEFAULT_TOOLS = [

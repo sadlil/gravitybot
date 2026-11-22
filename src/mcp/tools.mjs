@@ -1,0 +1,464 @@
+// GravityBot MCP tool definitions and handlers.
+
+import {
+  addBotMemory,
+  appendBotWorklog,
+  appendMessage,
+  bindConversationToBot,
+  BOT_MASCOTS,
+  buildBotRunPrompt,
+  clearThread,
+  cloneBot,
+  deleteBot,
+  deleteBotMemory,
+  deleteCustomRule,
+  deleteMessage,
+  deleteSection,
+  deleteSharedMemory,
+  findBot,
+  findGroup,
+  listSkillsOnDisk,
+  loadState,
+  resolveModel,
+  resolveStudioProjectId,
+  resolveTimezone,
+  saveSkillToDisk,
+  STUDIO_PROJECT_NAME,
+  UI_LINK,
+  upsertBot,
+  upsertCustomRule,
+  upsertSection,
+  upsertSharedMemory
+} from '../store/index.mjs';
+import { syncAllBotAgents } from '../runtime/agent_sync.mjs';
+import { decorateRoutine, deleteRoutine, setRoutineEnabled, upsertRoutine } from '../routines/service.mjs';
+import { handoffBetweenBots, launchBotTurn, runRoutineNow } from '../runtime/executor.mjs';
+
+export function buildMcpTools() {
+  return [
+    {
+      name: 'bot_roster_list',
+      description: 'Lists all Bots, sections, groups, shared memory, rules, skills, routines, and pending approvals in GravityBot.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          includeMemories: { type: 'boolean', description: 'Include memories and recent worklog (default: true).' }
+        }
+      },
+      handler: async (args) => {
+        const state = loadState();
+        const inc = args.includeMemories !== false;
+        return {
+          uiLink: UI_LINK,
+          studioProject: { name: STUDIO_PROJECT_NAME, projectId: resolveStudioProjectId() },
+          sections: state.sections || [],
+          bots: state.bots.map((b) => ({
+            id: b.id,
+            name: b.name,
+            handle: b.handle,
+            mascot: b.mascot,
+            color: b.color,
+            label: b.label,
+            pinned: b.pinned,
+            sectionId: b.sectionId,
+            instructions: b.instructions,
+            model: resolveModel(b),
+            status: b.status,
+            antiJobs: b.antiJobs,
+            approvalBoundaries: b.approvalBoundaries,
+            skills: b.skills,
+            unreadCount: b.unreadCount,
+            memories: inc ? b.memories : b.memories.length,
+            recentWorklog: inc ? b.worklog.slice(0, 5) : b.worklog.length
+          })),
+          groups: state.groups.map((g) => ({ id: g.id, name: g.name, pinned: g.pinned, memberIds: g.memberIds })),
+          sharedMemory: state.sharedMemory,
+          customRules: state.settings.customRules || [],
+          skills: listSkillsOnDisk(state).map((s) => ({ slug: s.slug, title: s.title, description: s.description })),
+          routines: state.routines.map((r) => decorateRoutine(r, state.settings)),
+          pendingApprovals: state.approvals.filter((a) => a.status === 'pending')
+        };
+      }
+    },
+    {
+      name: 'bot_profile_upsert',
+      description: 'Creates a new Bot (provide name) or updates an existing Bot (provide id) — job instructions, label, section, pinned status, icon, boundaries, model, or alerts.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', description: 'Bot ID to update (omit to create a new Bot).' },
+          name: { type: 'string', description: 'Bot display name.' },
+          mascot: { type: 'string', enum: BOT_MASCOTS, description: 'Gemini-inspired bot icon shape (default: gemini).' },
+          color: { type: 'string', description: 'Hex accent color.' },
+          label: { type: 'string', description: 'Short 2–4 word role label.' },
+          role: { type: 'string', description: 'Alias for label.' },
+          sectionId: { type: ['string', 'null'], description: 'Section ID or name to group this Bot under (null to unassign).' },
+          pinned: { type: 'boolean', description: 'Pin and highlight this Bot at the top of the sidebar.' },
+          model: { type: 'string', description: 'Model tier ("auto", "pro", "flash", "flash_lite") or model ID.' },
+          instructions: { type: 'string', description: 'Bot job and working instructions.' },
+          antiJobs: { type: 'array', items: { type: 'string' }, description: 'Actions the Bot must never take.' },
+          approvalBoundaries: { type: 'array', items: { type: 'string' }, description: 'Actions that require user approval first.' },
+          notifications: { type: 'boolean', description: 'Enable or mute alerts.' },
+          skills: { type: 'array', items: { type: 'string' } },
+          tools: { type: 'array', items: { type: 'string' } }
+        }
+      },
+      handler: async (args) => {
+        if (!args.id && !args.name) throw new Error('Provide either id (to update) or name (to create).');
+        const { state, result: bot } = upsertBot(args);
+        const syncedAgentFiles = syncAllBotAgents(state);
+        return { status: 'saved', bot, syncedAgentFiles, uiLink: UI_LINK };
+      }
+    },
+    {
+      name: 'bot_section_upsert',
+      description: 'Creates or updates a sidebar section for grouping Bots.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', description: 'Section ID to update (omit to create).' },
+          name: { type: 'string', description: 'Section title.' },
+          collapsed: { type: 'boolean', description: 'Whether the section is collapsed.' }
+        }
+      },
+      handler: async (args) => ({ status: 'saved', section: upsertSection(args).result, uiLink: UI_LINK })
+    },
+    {
+      name: 'bot_section_delete',
+      description: 'Deletes a sidebar section (Bots inside are kept and moved to unsectioned).',
+      inputSchema: {
+        type: 'object',
+        properties: { sectionId: { type: 'string' } },
+        required: ['sectionId']
+      },
+      handler: async (args) => ({ status: 'deleted', removed: deleteSection(args.sectionId).result, uiLink: UI_LINK })
+    },
+    {
+      name: 'bot_rule_upsert',
+      description: 'Adds or updates an Auto-review approval rule ("ask" = always ask first, "allow" = allow automatically).',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+          description: { type: 'string', description: 'Plain-English description of the action (e.g. "send an email").' },
+          pattern: { type: 'string', description: 'Optional command/tool pattern to match.' },
+          action: { type: 'string', enum: ['ask', 'allow'] },
+          botId: { type: 'string', description: 'Optional Bot ID to scope the rule (omit for all Bots).' }
+        },
+        required: ['description']
+      },
+      handler: async (args) => ({ status: 'saved', rule: upsertCustomRule({ ...args, source: 'model' }).result })
+    },
+    {
+      name: 'bot_rule_delete',
+      description: 'Removes an Auto-review custom rule by ID.',
+      inputSchema: {
+        type: 'object',
+        properties: { ruleId: { type: 'string' } },
+        required: ['ruleId']
+      },
+      handler: async (args) => ({ status: 'deleted', removed: deleteCustomRule(args.ruleId).result })
+    },
+    {
+      name: 'bot_profile_clone',
+      description: 'Duplicates a Bot with a fresh chat and memory.',
+      inputSchema: {
+        type: 'object',
+        properties: { sourceBotId: { type: 'string' }, newName: { type: 'string' }, newRole: { type: 'string' } },
+        required: ['sourceBotId', 'newName']
+      },
+      handler: async (args) => {
+        const { state, result: bot } = cloneBot(args.sourceBotId, { newName: args.newName, newRole: args.newRole });
+        syncAllBotAgents(state);
+        return { status: 'cloned', bot, uiLink: UI_LINK };
+      }
+    },
+    {
+      name: 'bot_delete',
+      description: 'Deletes a Bot, its profile, conversations, memory, and routines.',
+      inputSchema: {
+        type: 'object',
+        properties: { botId: { type: 'string' } },
+        required: ['botId']
+      },
+      handler: async (args) => {
+        const { state, result: removed } = deleteBot(args.botId);
+        syncAllBotAgents(state);
+        return { status: 'deleted', removed: { id: removed.id, name: removed.name }, uiLink: UI_LINK };
+      }
+    },
+    {
+      name: 'bot_send_message',
+      description: 'Hands off work from one Bot to another, waking the recipient Bot to reply.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          fromBotId: { type: 'string' },
+          toBotId: { type: 'string' },
+          message: { type: 'string' },
+          expectReply: { type: 'boolean' }
+        },
+        required: ['fromBotId', 'toBotId', 'message']
+      },
+      handler: async (args) => {
+        const res = await handoffBetweenBots({
+          fromBotId: args.fromBotId,
+          toBotId: args.toBotId,
+          message: args.message,
+          expectReply: args.expectReply !== false
+        });
+        return {
+          status: 'sent',
+          from: res.delivered.sender.name,
+          to: res.delivered.recipient.name,
+          conversationId: res.launch?.conversationId || null,
+          uiLink: UI_LINK
+        };
+      }
+    },
+    {
+      name: 'group_post_message',
+      description: 'Posts a message from a Bot into a group chat.',
+      inputSchema: {
+        type: 'object',
+        properties: { groupId: { type: 'string' }, fromBotId: { type: 'string' }, text: { type: 'string' } },
+        required: ['groupId', 'fromBotId', 'text']
+      },
+      handler: async (args) => {
+        const state = loadState();
+        const group = findGroup(state, args.groupId);
+        if (!group) throw new Error(`Group not found: ${args.groupId}`);
+        const bot = findBot(state, args.fromBotId);
+        if (!bot) throw new Error(`Bot not found: ${args.fromBotId}`);
+        const { result: message } = appendMessage(group.id, { role: 'bot', fromBotId: bot.id, text: args.text }, { markUnread: true });
+        return { status: 'posted', groupId: group.id, message };
+      }
+    },
+    {
+      name: 'bot_chat_delete',
+      description: 'Deletes a chat message or clears a thread.',
+      inputSchema: {
+        type: 'object',
+        properties: { botId: { type: 'string' }, messageId: { type: 'string' }, clearAll: { type: 'boolean' } },
+        required: ['botId']
+      },
+      handler: async (args) => {
+        if (args.clearAll) return { status: 'cleared', ...clearThread(args.botId).result };
+        if (!args.messageId) throw new Error('Provide either messageId or clearAll: true.');
+        return { status: 'deleted', removed: deleteMessage(args.botId, args.messageId).result };
+      }
+    },
+    {
+      name: 'bot_activate_in_conversation',
+      description: 'Binds a conversation to a Bot and returns its compiled persona & memory.',
+      inputSchema: {
+        type: 'object',
+        properties: { botId: { type: 'string' }, conversationId: { type: 'string' }, taskSummary: { type: 'string' } },
+        required: ['botId']
+      },
+      handler: async (args, meta) => {
+        const state = loadState();
+        const bot = findBot(state, args.botId);
+        if (!bot) throw new Error(`Bot not found: ${args.botId}`);
+        const convId = args.conversationId || meta.conversationId || '';
+        if (convId) bindConversationToBot(convId, bot.id, { title: args.taskSummary || `[Bot] ${bot.name}`, trigger: 'mcp_activate', background: false });
+        return {
+          activeBot: { id: bot.id, name: bot.name, handle: bot.handle, label: bot.label, model: resolveModel(bot) },
+          boundConversationId: convId || null,
+          compiledPersonaPrompt: buildBotRunPrompt(bot, args.taskSummary || '', {
+            sharedMemory: state.sharedMemory,
+            allBots: state.bots,
+            timezone: resolveTimezone(state.settings),
+            mode: 'foreground'
+          }),
+          uiLink: UI_LINK
+        };
+      }
+    },
+    {
+      name: 'bot_memory_add',
+      description: "Saves a lasting preference, rule, or fact to a Bot's private memory.",
+      inputSchema: {
+        type: 'object',
+        properties: {
+          botId: { type: 'string' },
+          category: { type: 'string', enum: ['preference', 'rule', 'fact'] },
+          content: { type: 'string' },
+          pinned: { type: 'boolean' }
+        },
+        required: ['botId', 'content']
+      },
+      handler: async (args) => {
+        const { state, result: memory } = addBotMemory(args.botId, {
+          category: args.category || 'fact',
+          content: args.content,
+          pinned: Boolean(args.pinned),
+          source: 'mcp'
+        });
+        syncAllBotAgents(state);
+        return { status: 'added', botId: args.botId, memory };
+      }
+    },
+    {
+      name: 'bot_memory_search',
+      description: 'Searches private memory, worklog, and shared memory.',
+      inputSchema: { type: 'object', properties: { botId: { type: 'string' }, query: { type: 'string' } } },
+      handler: async (args) => {
+        const state = loadState();
+        const q = String(args.query || '').trim().toLowerCase();
+        const match = (s) => !q || String(s || '').toLowerCase().includes(q);
+        const targets = args.botId ? [findBot(state, args.botId)].filter(Boolean) : state.bots;
+        const privateMemories = [];
+        for (const b of targets) {
+          for (const m of b.memories || []) {
+            if (match(m.content) || match(m.category)) privateMemories.push({ botId: b.id, botName: b.name, ...m });
+          }
+        }
+        const sharedMemory = (state.sharedMemory || []).filter((sm) => match(sm.key) || match(sm.content) || match(sm.category));
+        return { query: args.query || '*', privateMemories, sharedMemory };
+      }
+    },
+    {
+      name: 'bot_memory_delete',
+      description: 'Deletes a private memory by ID.',
+      inputSchema: {
+        type: 'object',
+        properties: { botId: { type: 'string' }, memoryId: { type: 'string' } },
+        required: ['botId', 'memoryId']
+      },
+      handler: async (args) => {
+        const { state, result: removed } = deleteBotMemory(args.botId, args.memoryId);
+        syncAllBotAgents(state);
+        return { status: 'deleted', removed };
+      }
+    },
+    {
+      name: 'shared_memory_upsert',
+      description: 'Saves a fact shared by all Bots (e.g. user name, timezone, role).',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          key: { type: 'string' },
+          category: { type: 'string', enum: ['about-you', 'convention', 'architecture', 'preference', 'resource'] },
+          content: { type: 'string' },
+          authorBotId: { type: 'string' },
+          pinned: { type: 'boolean' }
+        },
+        required: ['key', 'content']
+      },
+      handler: async (args) => {
+        const { state, result: sharedMemory } = upsertSharedMemory(args);
+        syncAllBotAgents(state);
+        return { status: 'saved', sharedMemory };
+      }
+    },
+    {
+      name: 'shared_memory_delete',
+      description: 'Deletes a shared memory entry by ID or key.',
+      inputSchema: { type: 'object', properties: { idOrKey: { type: 'string' } }, required: ['idOrKey'] },
+      handler: async (args) => {
+        const { state, result: removed } = deleteSharedMemory(args.idOrKey);
+        syncAllBotAgents(state);
+        return { status: 'deleted', removed };
+      }
+    },
+    {
+      name: 'bot_worklog_append',
+      description: "Appends a concise entry to a Bot's work log.",
+      inputSchema: {
+        type: 'object',
+        properties: {
+          botId: { type: 'string' },
+          type: { type: 'string', enum: ['task', 'routine', 'delegation', 'approval'] },
+          title: { type: 'string' },
+          summary: { type: 'string' },
+          status: { type: 'string', enum: ['completed', 'in_progress', 'blocked', 'dispatched'] },
+          conversationId: { type: 'string' }
+        },
+        required: ['botId', 'title', 'summary']
+      },
+      handler: async (args, meta) => ({
+        status: 'logged',
+        entry: appendBotWorklog(args.botId, { ...args, conversationId: args.conversationId || meta.conversationId || null }).result
+      })
+    },
+    {
+      name: 'bot_skill_save',
+      description: 'Saves a user-taught repeatable workflow as a Skill (SKILL.md).',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          slug: { type: 'string' },
+          name: { type: 'string' },
+          description: { type: 'string' },
+          whenToUse: { type: 'string' },
+          inputs: { type: 'string' },
+          steps: { type: 'array', items: { type: 'string' } },
+          validation: { type: 'string' },
+          approvalBoundaries: { type: 'array', items: { type: 'string' } },
+          assignToBotIds: { type: 'array', items: { type: 'string' } }
+        },
+        required: ['name', 'description', 'steps']
+      },
+      handler: async (args) => {
+        const skill = saveSkillToDisk(args);
+        syncAllBotAgents();
+        return { status: 'saved', skill, uiLink: UI_LINK };
+      }
+    },
+    {
+      name: 'bot_routine_upsert',
+      description: 'Creates or updates a scheduled or webhook routine for a Bot (schedules must be >=5 min apart).',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+          name: { type: 'string' },
+          botId: { type: 'string' },
+          prompt: { type: 'string' },
+          triggerType: { type: 'string', enum: ['cron', 'webhook'] },
+          cronExpression: { type: 'string' },
+          timezone: { type: 'string' },
+          enabled: { type: 'boolean' }
+        },
+        required: ['name', 'botId', 'prompt']
+      },
+      handler: async (args) => {
+        const { state, result: routine } = upsertRoutine(args);
+        return { status: 'saved', routine: decorateRoutine(routine, state.settings), uiLink: UI_LINK };
+      }
+    },
+    {
+      name: 'bot_routine_toggle',
+      description: 'Pauses or resumes a routine by ID.',
+      inputSchema: {
+        type: 'object',
+        properties: { routineId: { type: 'string' }, enabled: { type: 'boolean' } },
+        required: ['routineId', 'enabled']
+      },
+      handler: async (args) => {
+        const { state, result: routine } = setRoutineEnabled(args.routineId, args.enabled);
+        return { status: routine.enabled ? 'resumed' : 'paused', routine: decorateRoutine(routine, state.settings) };
+      }
+    },
+    {
+      name: 'bot_routine_delete',
+      description: 'Deletes a routine by ID.',
+      inputSchema: { type: 'object', properties: { routineId: { type: 'string' } }, required: ['routineId'] },
+      handler: async (args) => ({ status: 'deleted', removed: deleteRoutine(args.routineId).result })
+    },
+    {
+      name: 'bot_dispatch_task',
+      description: 'Sends a task to a Bot inside gravitybot/studio or triggers a routine.',
+      inputSchema: {
+        type: 'object',
+        properties: { botId: { type: 'string' }, prompt: { type: 'string' }, title: { type: 'string' }, routineId: { type: 'string' } }
+      },
+      handler: async (args) => {
+        if (args.routineId) return await runRoutineNow(args.routineId, { trigger: 'mcp_dispatch' });
+        if (!args.botId || !args.prompt) throw new Error('Provide either routineId OR both botId and prompt.');
+        return await launchBotTurn({ botId: args.botId, prompt: args.prompt, title: args.title, trigger: 'delegation' });
+      }
+    }
+  ];
+}

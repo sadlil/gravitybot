@@ -8,6 +8,7 @@ import {
   deleteGroup,
   deleteMessage,
   deleteSection,
+  loadState,
   markThreadRead,
   pinLibraryItem,
   readStateVersion,
@@ -18,7 +19,8 @@ import {
   upsertBot,
   upsertCustomRule,
   upsertGroup,
-  upsertSection
+  upsertSection,
+  VALID_MODEL_TIERS
 } from '../store/index.mjs';
 import { syncAllBotAgents } from '../runtime/agent_sync.mjs';
 import { decideApproval, expireOpenApprovals } from '../approvals/index.mjs';
@@ -189,13 +191,20 @@ export function createStudioRoutes({ bootId, buildSnapshot }) {
       }
     ],
 
-    // Sidecar SDK bridge — locked strictly to `gravitybot/studio`
+    // Sidecar SDK bridge — locked strictly to `gravitybot/studio` and bound conversations
     [
       'POST:/_sidecar/send-message',
       async ({ body }) => {
+        const convId = String(body.conversationId || '').trim();
+        if (!convId) throw new Error('conversationId is required.');
+        const state = loadState();
+        const allowedConv =
+          Boolean(state.conversationBindings?.[convId]) ||
+          convId === String(process.env.ANTIGRAVITY_CONVERSATION_ID || '').trim();
+        if (!allowedConv) throw new Error(`Conversation not found: ${convId}`);
         const args = ['send-message'];
-        if (body.title) args.push('--title', body.title);
-        args.push(body.conversationId || '', body.message || '');
+        if (body.title) args.push('--title', String(body.title).slice(0, 120));
+        args.push('--', convId, String(body.message || ''));
         const res = await execAgentApi(args);
         return res.data || res;
       }
@@ -203,17 +212,25 @@ export function createStudioRoutes({ bootId, buildSnapshot }) {
     [
       'POST:/_sidecar/new-conversation',
       async ({ body }) => {
-        const args = ['new-conversation', `--model=${body.model || 'pro'}`];
-        if (body.title) args.push(`--title=${body.title}`);
-        if (body.profile) args.push(`--profile=${body.profile}`);
-        args.push('--', body.message || '');
+        const rawModel = String(body.model || 'pro').trim();
+        const safeModel = VALID_MODEL_TIERS.has(rawModel) || /^[a-z0-9._-]+$/i.test(rawModel) ? rawModel : 'pro';
+        const args = ['new-conversation', `--model=${safeModel}`];
+        if (body.title) args.push(`--title=${String(body.title).slice(0, 120)}`);
+        if (body.profile && /^[a-z0-9_-]+$/i.test(String(body.profile))) {
+          args.push(`--profile=${String(body.profile)}`);
+        }
+        args.push('--', String(body.message || ''));
         const res = await execAgentApi(args);
         return res.data || res;
       }
     ],
     [
       'POST:/_sidecar/get-conversation-metadata',
-      async ({ body }) => (await execAgentApi(['get-conversation-metadata', body.conversationId || ''])).data || {}
+      async ({ body }) => {
+        const convId = String(body.conversationId || '').trim();
+        if (!convId || !/^[a-z0-9_-]+$/i.test(convId)) throw new Error('Invalid conversationId.');
+        return (await execAgentApi(['get-conversation-metadata', convId])).data || {};
+      }
     ]
   ]);
 }

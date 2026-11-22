@@ -102,27 +102,44 @@ export function createStudioServer({ port, token } = {}) {
   const preloadContent = loadPreloadJs();
   const routes = createStudioRoutes({ bootId: SERVER_BOOT_ID, buildSnapshot: buildBootstrapSnapshot });
 
+  function isPublicAsset(pathname) {
+    return (
+      pathname === '/preload.js' ||
+      pathname === '/logo.svg' ||
+      pathname === '/logo.png' ||
+      pathname === '/styles.css' ||
+      pathname === '/app.js'
+    );
+  }
+
   function validateToken(req, urlObj) {
     if (!resolvedToken) return true;
-    if (urlObj.pathname === '/preload.js' || urlObj.pathname.startsWith('/api/webhook/')) return true;
-    const headerToken = req.headers['x-sidecar-token'];
-    const queryToken = urlObj.searchParams.get('token');
-    const cookieHeader = String(req.headers.cookie || '');
-    return (
-      safeTokenCompare(headerToken, resolvedToken) ||
-      safeTokenCompare(queryToken, resolvedToken) ||
-      cookieHeader.includes('agy_sidecar_')
-    );
+    if (urlObj.pathname.startsWith('/api/webhook/')) return true;
+    const headerToken = typeof req.headers['x-sidecar-token'] === 'string' ? req.headers['x-sidecar-token'].trim() : '';
+    const queryToken = urlObj.searchParams.get('token')?.trim() || '';
+    return safeTokenCompare(headerToken, resolvedToken) || safeTokenCompare(queryToken, resolvedToken);
+  }
+
+  function applyLoopbackCors(req, res, portNum) {
+    const origin = String(req.headers.origin || '').trim();
+    if (!origin) return;
+    const allowed = new Set([`http://127.0.0.1:${portNum}`, `http://localhost:${portNum}`]);
+    if (allowed.has(origin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Sidecar-Token, Authorization');
+    }
   }
 
   const server = createServer(async (req, res) => {
     try {
-      const urlObj = new URL(req.url || '/', `http://127.0.0.1:${resolvedPort || 8000}`);
+      const boundPort = server.address()?.port || resolvedPort || 8000;
+      const urlObj = new URL(req.url || '/', `http://127.0.0.1:${boundPort}`);
       const method = (req.method || 'GET').toUpperCase();
 
-      res.setHeader('Access-Control-Allow-Origin', '*');
-      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Sidecar-Token, Authorization');
+      applyLoopbackCors(req, res, boundPort);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
 
       if (method === 'OPTIONS') {
         res.writeHead(204);
@@ -143,48 +160,52 @@ export function createStudioServer({ port, token } = {}) {
         return sendJson(res, 200, { ok: true, routineId: routine.id, runId: run.run?.id || null });
       }
 
-      if (method !== 'GET' && !validateToken(req, urlObj)) {
-        return sendJson(res, 401, { error: 'unauthorized' });
-      }
+      const isAuthed = validateToken(req, urlObj);
 
       if (method === 'GET') {
         if (urlObj.pathname === '/' || urlObj.pathname === '/index.html' || urlObj.pathname === '/sidebar') {
           const headerToken = typeof req.headers['x-sidecar-token'] === 'string' ? req.headers['x-sidecar-token'].trim() : '';
-          const activeToken = urlObj.searchParams.get('token')?.trim() || headerToken || resolvedToken || '';
+          const verifiedToken = isAuthed ? urlObj.searchParams.get('token')?.trim() || headerToken || '' : '';
           const html = renderStudioHtml({
-            activeToken,
-            initialSnapshot: buildBootstrapSnapshot(),
+            activeToken: verifiedToken,
+            initialSnapshot: isAuthed ? buildBootstrapSnapshot() : null,
             preloadContent
           });
           res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
           res.end(html);
           return;
         }
-        if (urlObj.pathname === '/styles.css') {
-          res.writeHead(200, { 'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': 'no-store' });
-          res.end(readStudioCss());
-          return;
+        if (isPublicAsset(urlObj.pathname)) {
+          if (urlObj.pathname === '/styles.css') {
+            res.writeHead(200, { 'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': 'no-store' });
+            res.end(readStudioCss());
+            return;
+          }
+          if (urlObj.pathname === '/app.js') {
+            res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-store' });
+            res.end(bundleStudioJs());
+            return;
+          }
+          if (urlObj.pathname === '/preload.js') {
+            res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-store' });
+            res.end(preloadContent);
+            return;
+          }
+          if (urlObj.pathname === '/logo.svg') {
+            res.writeHead(200, { 'Content-Type': 'image/svg+xml; charset=utf-8', 'Cache-Control': 'no-store' });
+            res.end(readFileSync(join(getPluginRoot(), 'assets', 'logo.svg'), 'utf-8'));
+            return;
+          }
+          if (urlObj.pathname === '/logo.png') {
+            res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' });
+            res.end(readFileSync(join(getPluginRoot(), 'assets', 'logo.png')));
+            return;
+          }
         }
-        if (urlObj.pathname === '/app.js') {
-          res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-store' });
-          res.end(bundleStudioJs());
-          return;
-        }
-        if (urlObj.pathname === '/preload.js') {
-          res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-store' });
-          res.end(preloadContent);
-          return;
-        }
-        if (urlObj.pathname === '/logo.svg') {
-          res.writeHead(200, { 'Content-Type': 'image/svg+xml; charset=utf-8', 'Cache-Control': 'no-store' });
-          res.end(readFileSync(join(getPluginRoot(), 'assets', 'logo.svg'), 'utf-8'));
-          return;
-        }
-        if (urlObj.pathname === '/logo.png') {
-          res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' });
-          res.end(readFileSync(join(getPluginRoot(), 'assets', 'logo.png')));
-          return;
-        }
+      }
+
+      if (!isAuthed) {
+        return sendJson(res, 401, { error: 'unauthorized' });
       }
 
       const handler = routes.get(`${method}:${urlObj.pathname}`);

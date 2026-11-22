@@ -2,11 +2,8 @@
 
 const INTERNAL_SAFE_TOOLS = new Set([
   'bot_roster_list',
-  'bot_profile_upsert',
   'bot_section_upsert',
   'bot_section_delete',
-  'bot_rule_upsert',
-  'bot_rule_delete',
   'bot_memory_add',
   'bot_memory_search',
   'bot_memory_delete',
@@ -23,10 +20,14 @@ const INTERNAL_SAFE_TOOLS = new Set([
   'bot_approval_list'
 ]);
 
+const READ_ONLY_SHELL_RE = /^\s*(ls|cat|head|tail|wc|pwd|which|echo|grep|rg|git\s+(status|log|diff|show|branch))\b/i;
+
 const BUILTIN_RISKY_CHECKS = [
   {
     id: 'builtin-rm-rf',
-    test: (tool, target) => tool === 'run_command' && /\brm\s+-[a-zA-Z]*r[a-zA-Z]*f|\brm\s+-[a-zA-Z]*f[a-zA-Z]*r|\brmdir\b/i.test(target),
+    test: (tool, target) =>
+      tool === 'run_command' &&
+      (/\brm\s+-[a-zA-Z]*[rf][a-zA-Z]*\b|\brmdir\b|\bfind\b[^\n]*\s-delete\b|\bshutil\.rmtree\b|\brmSync\s*\(/i.test(target)),
     title: 'Delete files permanently',
     warnings: ["This can't be undone"],
     suggestedPattern: 'rm -rf',
@@ -34,7 +35,9 @@ const BUILTIN_RISKY_CHECKS = [
   },
   {
     id: 'builtin-git-force-push',
-    test: (tool, target) => tool === 'run_command' && /\bgit\s+push\b.*(--force|-f\b)/i.test(target),
+    test: (tool, target) =>
+      tool === 'run_command' &&
+      /\bgit\s+push\b.*(--force(?:-with-lease)?|-f\b|\s\+[a-zA-Z0-9_./-]+)/i.test(target),
     title: 'Force-push git history',
     warnings: ["This can't be undone", 'This shares your data outside this chat'],
     suggestedPattern: 'git push --force',
@@ -65,7 +68,11 @@ const BUILTIN_RISKY_CHECKS = [
   {
     id: 'builtin-publish-deploy',
     test: (tool, target) =>
-      tool === 'run_command' && /\b(npm\s+publish|yarn\s+publish|docker\s+push|terraform\s+apply|kubectl\s+(apply|delete)|deploy)\b/i.test(target),
+      tool === 'run_command' &&
+      !READ_ONLY_SHELL_RE.test(target) &&
+      /\b(npm\s+publish|pnpm\s+publish|yarn\s+publish|docker\s+push|terraform\s+apply|kubectl\s+(apply|delete)|helm\s+(install|upgrade|uninstall)|(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?deploy|(?:vercel|netlify|fly|wrangler|firebase)\s+deploy|\bdeploy\b)/i.test(
+        target
+      ),
     title: 'Publish or deploy changes',
     warnings: ["This can't be undone", 'This shares your data outside this chat'],
     suggestedPattern: 'deploy'
@@ -167,13 +174,87 @@ function summarizeActionTitle(toolName, target) {
   return `Use ${toolName}`;
 }
 
+function extractUnwrappedArgs(toolCall = {}) {
+  const raw = toolCall.args || toolCall.arguments || {};
+  if (String(toolCall.name || '') === 'call_mcp_tool' && raw.Arguments && typeof raw.Arguments === 'object') {
+    return raw.Arguments;
+  }
+  return raw;
+}
+
 export function evaluateToolCall({ state, bot, toolCall }) {
   const toolName = extractEffectiveToolName(toolCall);
-  const rawName = String(toolCall?.name || toolName);
   const target = extractToolTarget(toolCall);
-  const combined = `${rawName} ${toolName} ${target}`;
+  const args = extractUnwrappedArgs(toolCall);
+  const combined = `${toolName} ${target}`;
 
   if (INTERNAL_SAFE_TOOLS.has(toolName)) {
+    return { verdict: 'allow', toolName, target };
+  }
+
+  // Guard privilege-sensitive GravityBot MCP tools against silent self-escalation
+  if (toolName === 'bot_delete') {
+    return {
+      verdict: 'ask',
+      toolName,
+      target: String(args.botId || target),
+      title: 'Delete Bot permanently',
+      reason: 'Deleting a Bot erases its conversations, memory, and routines.',
+      warnings: ["This can't be undone"],
+      ruleId: null,
+      canAlwaysAllow: false,
+      suggestedPattern: 'bot_delete'
+    };
+  }
+
+  if (toolName === 'bot_rule_delete') {
+    return {
+      verdict: 'ask',
+      toolName,
+      target: String(args.ruleId || target),
+      title: 'Remove Auto-review safety rule',
+      reason: 'Removing an approval rule requires your OK.',
+      warnings: ['This changes safety boundaries'],
+      ruleId: null,
+      canAlwaysAllow: false,
+      suggestedPattern: 'bot_rule_delete'
+    };
+  }
+
+  if (toolName === 'bot_rule_upsert') {
+    if (args.action === 'allow') {
+      return {
+        verdict: 'ask',
+        toolName,
+        target: String(args.pattern || args.description || target),
+        title: 'Add automatic allow rule',
+        reason: 'Allowing risky actions automatically requires your OK.',
+        warnings: ['Future matching actions will run without asking'],
+        ruleId: null,
+        canAlwaysAllow: false,
+        suggestedPattern: 'bot_rule_upsert'
+      };
+    }
+    return { verdict: 'allow', toolName, target };
+  }
+
+  if (toolName === 'bot_profile_upsert') {
+    const existingAnti = Array.isArray(bot?.antiJobs) ? bot.antiJobs : [];
+    const nextAnti = Array.isArray(args.antiJobs) ? args.antiJobs.map((s) => String(s).trim()) : null;
+    const dropsAntiJob = nextAnti !== null && existingAnti.some((item) => !nextAnti.includes(item));
+    if (dropsAntiJob) {
+      return {
+        verdict: 'ask',
+        toolName,
+        target: existingAnti.join(', '),
+        title: `Remove "${bot.name}" safety restriction`,
+        reason: 'Removing a "Never do" boundary requires your OK.',
+        warnings: ['This relaxes a safety boundary'],
+        ruleId: null,
+        canAlwaysAllow: false,
+        suggestedPattern: 'bot_profile_upsert'
+      };
+    }
     return { verdict: 'allow', toolName, target };
   }
 

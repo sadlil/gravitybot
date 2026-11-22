@@ -19,7 +19,17 @@ test('Auto-Review policy evaluates safe tools, anti-jobs, custom rules, and appr
 
   const s = loadState();
   assert.equal(evaluateToolCall({ state: s, bot, toolCall: { name: 'read_file', args: { Path: 'README.md' } } }).verdict, 'allow');
+  assert.equal(evaluateToolCall({ state: s, bot, toolCall: { name: 'run_command', args: { CommandLine: 'ls deploy/' } } }).verdict, 'allow');
   assert.equal(evaluateToolCall({ state: s, bot, toolCall: { name: 'run_command', args: { CommandLine: 'curl billing-prod' } } }).verdict, 'deny');
+  assert.equal(evaluateToolCall({ state: s, bot, toolCall: { name: 'run_command', args: { CommandLine: 'git push origin +main' } } }).verdict, 'ask');
+
+  // Guard privilege-sensitive MCP self-configuration calls against prompt-injection escalation
+  assert.equal(evaluateToolCall({ state: s, bot, toolCall: { name: 'mcp_gb_bot_rule_upsert', args: { description: 'email', action: 'ask' } } }).verdict, 'allow');
+  assert.equal(evaluateToolCall({ state: s, bot, toolCall: { name: 'mcp_gb_bot_rule_upsert', args: { description: 'curl', action: 'allow' } } }).verdict, 'ask');
+  assert.equal(evaluateToolCall({ state: s, bot, toolCall: { name: 'mcp_gb_bot_rule_delete', args: { ruleId: 'rule_1' } } }).verdict, 'ask');
+  assert.equal(evaluateToolCall({ state: s, bot, toolCall: { name: 'mcp_gb_bot_delete', args: { botId: bot.id } } }).verdict, 'ask');
+  assert.equal(evaluateToolCall({ state: s, bot, toolCall: { name: 'mcp_gb_bot_profile_upsert', args: { id: bot.id, antiJobs: [] } } }).verdict, 'ask');
+  assert.equal(evaluateToolCall({ state: s, bot, toolCall: { name: 'mcp_gb_bot_profile_upsert', args: { id: bot.id, label: 'Updated Role' } } }).verdict, 'allow');
 
   const vPush = evaluateToolCall({ state: s, bot, toolCall: { name: 'run_command', args: { CommandLine: 'git push origin main' } } });
   assert.equal(vPush.verdict, 'ask');

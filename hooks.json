@@ -22,7 +22,7 @@
           {
             "type": "command",
             "command": "node ./hooks/hook_runner.mjs PreToolUse",
-            "timeout": 300
+            "timeout": 1800
           }
         ]
       }

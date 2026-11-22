@@ -49,6 +49,13 @@ test('Studio HTTP API E2E: sections, pinned highlights, editing, chat onboarding
   const { port } = await studio.start(0);
   const base = `http://127.0.0.1:${port}`;
 
+  const get = async (path) => {
+    const r = await fetch(`${base}${path}`, {
+      headers: { 'X-Sidecar-Token': token }
+    });
+    return { status: r.status, data: await r.json() };
+  };
+
   const post = async (path, body) => {
     const r = await fetch(`${base}${path}`, {
       method: 'POST',
@@ -59,6 +66,15 @@ test('Studio HTTP API E2E: sections, pinned highlights, editing, chat onboarding
   };
 
   try {
+    // 0. Security: unauthenticated GET /api/* is rejected, unauthenticated GET / leaks no token/state, and cross-origin CORS is blocked
+    const unauthApi = await fetch(`${base}/api/bootstrap`, { headers: { Origin: 'https://evil.example', Cookie: 'agy_sidecar_=1' } });
+    assert.equal(unauthApi.status, 401);
+    assert.equal(unauthApi.headers.get('access-control-allow-origin'), null);
+
+    const unauthHtml = await (await fetch(`${base}/`)).text();
+    assert.doesNotMatch(unauthHtml, new RegExp(token));
+    assert.match(unauthHtml, /window\.__INITIAL_BOOTSTRAP__ = null/);
+
     // 1. Create a section and a Bot assigned to it + pinned
     const { data: secRes } = await post('/api/sections/upsert', { name: 'Engineering' });
     assert.equal(secRes.section.name, 'Engineering');
@@ -89,7 +105,7 @@ test('Studio HTTP API E2E: sections, pinned highlights, editing, chat onboarding
     // 3. First chat message self-configures Maya's role & instructions
     await post('/api/chat/send', { threadId: created.bot.id, text: 'Coding & reviews' });
     await wait(240);
-    const snap1 = await (await fetch(`${base}/api/bootstrap`)).json();
+    const { data: snap1 } = await get('/api/bootstrap');
     const maya1 = snap1.bots.find((b) => b.id === created.bot.id);
     assert.equal(maya1.label, 'Coding & reviews');
     assert.ok(maya1.instructions.includes('Coding & reviews'));
@@ -97,7 +113,7 @@ test('Studio HTTP API E2E: sections, pinned highlights, editing, chat onboarding
     // 4. Plain-English routine creation
     await post('/api/chat/send', { threadId: created.bot.id, text: 'Every weekday at 9am check open PRs' });
     await wait(240);
-    const snap2 = await (await fetch(`${base}/api/bootstrap`)).json();
+    const { data: snap2 } = await get('/api/bootstrap');
     const mayaRoutines = snap2.routines.filter((r) => r.botId === created.bot.id);
     assert.equal(mayaRoutines.length, 1);
 
@@ -105,7 +121,7 @@ test('Studio HTTP API E2E: sections, pinned highlights, editing, chat onboarding
     await post('/api/chat/send', { threadId: created.bot.id, text: 'Deploy to production now' });
     let apr = null;
     for (let i = 0; i < 30; i++) {
-      const s = await (await fetch(`${base}/api/bootstrap`)).json();
+      const { data: s } = await get('/api/bootstrap');
       apr = s.approvals.find((a) => a.botId === created.bot.id && a.status === 'pending');
       if (apr) break;
       await wait(50);

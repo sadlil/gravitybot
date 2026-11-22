@@ -34,9 +34,9 @@ export function createApprovalCard({
     const bot = findBot(state, botId);
     if (!bot) throw new Error(`Bot not found: ${botId}`);
     const ts = nowIso();
-    // Background jobs expire after 30 minutes; interactive chat requests remain open until answered or superseded.
-    const defaultTtl = Number(process.env.GRAVITYBOT_APPROVAL_TTL_MS) || 30 * 60 * 1000;
-    const expiresAt = background ? new Date(Date.now() + (ttlMs || defaultTtl)).toISOString() : null;
+    // Both interactive and background approval cards honour a consistent TTL (default 30m, aligned with PreToolUse hook timeout).
+    const defaultTtl = Number(process.env.GRAVITYBOT_APPROVAL_TTL_MS) || 29 * 60 * 1000;
+    const expiresAt = new Date(Date.now() + (ttlMs || defaultTtl)).toISOString();
     const approval = {
       id: shortId('apr'),
       botId: bot.id,
@@ -181,7 +181,7 @@ export function expireOpenApprovals({
 }
 
 export function waitForApprovalSync(approvalId, { timeoutMs, pollMs = 200 } = {}) {
-  const maxWait = Number(timeoutMs ?? process.env.GRAVITYBOT_APPROVAL_WAIT_MS) || 240_000;
+  const maxWait = Number(timeoutMs ?? process.env.GRAVITYBOT_APPROVAL_WAIT_MS) || 29 * 60 * 1000;
   const deadline = Date.now() + maxWait;
   while (Date.now() < deadline) {
     const state = loadState();

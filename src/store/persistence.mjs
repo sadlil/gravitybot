@@ -1,0 +1,308 @@
+// Atomic JSON persistence, cross-process locking, and schema normalization.
+
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { randomBytes } from 'node:crypto';
+import {
+  BOT_COLORS,
+  BOT_MASCOTS,
+  DEFAULT_TOOLS,
+  SCHEMA_VERSION
+} from '../core/constants.mjs';
+import { getStatePath } from '../core/paths.mjs';
+import { cleanReplyText, newWebhookKey, nowIso, shortId } from '../core/utils.mjs';
+
+const LOCK_STALE_MS = 8000;
+const LOCK_WAIT_MS = 6000;
+
+function sleepSync(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+export function defaultSettings() {
+  return {
+    appearance: 'system',
+    timezone: 'auto',
+    autoReview: true,
+    customRules: []
+  };
+}
+
+export function makeMessage(fields) {
+  return {
+    id: fields.id || shortId('msg'),
+    role: fields.role || 'event',
+    text: fields.text !== undefined ? cleanReplyText(fields.text) : '',
+    timestamp: fields.timestamp || nowIso(),
+    reactions: Array.isArray(fields.reactions) ? fields.reactions : [],
+    ...Object.fromEntries(
+      Object.entries(fields).filter(
+        ([k, v]) => !['id', 'role', 'text', 'timestamp', 'reactions'].includes(k) && v !== undefined && v !== null
+      )
+    )
+  };
+}
+
+export function makeRoutine(input, ts = nowIso()) {
+  return {
+    id: input.id || shortId('routine'),
+    name: String(input.name || 'Scheduled task').trim(),
+    description: String(input.description || '').trim(),
+    botId: String(input.botId || '').trim(),
+    skillSlug: String(input.skillSlug || '').trim(),
+    prompt: String(input.prompt || '').trim(),
+    triggerType: input.triggerType === 'webhook' || input.triggerType === 'event' ? 'webhook' : 'cron',
+    cronExpression: String(input.cronExpression || '0 9 * * 1-5').trim(),
+    timezone: String(input.timezone || 'auto').trim(),
+    webhookKey: input.webhookKey || newWebhookKey(),
+    enabled: input.enabled !== undefined ? Boolean(input.enabled) : true,
+    exportNativeSidecar: Boolean(input.exportNativeSidecar),
+    lastRunAt: null,
+    lastRunStatus: 'never',
+    lastConversationId: null,
+    lastFiredSlot: null,
+    runCount: 0,
+    history: [],
+    createdAt: ts,
+    updatedAt: ts
+  };
+}
+
+export function buildDefaultState() {
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    version: 1,
+    updatedAt: nowIso(),
+    settings: defaultSettings(),
+    sections: [],
+    bots: [],
+    groups: [],
+    sharedMemory: [],
+    routines: [],
+    approvals: [],
+    conversationBindings: {},
+    auditLog: []
+  };
+}
+
+export function writeJsonAtomic(filePath, data) {
+  mkdirSync(dirname(filePath), { recursive: true });
+  const tmp = `${filePath}.tmp.${process.pid}.${Date.now()}.${randomBytes(3).toString('hex')}`;
+  try {
+    writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n', 'utf-8');
+    renameSync(tmp, filePath);
+  } finally {
+    try {
+      if (existsSync(tmp)) rmSync(tmp, { force: true });
+    } catch {
+      // ignore cleanup errors
+    }
+  }
+}
+
+function acquireLock() {
+  const lockDir = `${getStatePath()}.lock`;
+  const started = Date.now();
+  for (;;) {
+    try {
+      mkdirSync(lockDir);
+      return lockDir;
+    } catch (err) {
+      if (err.code !== 'EEXIST') throw err;
+      try {
+        if (Date.now() - statSync(lockDir).mtimeMs > LOCK_STALE_MS) {
+          rmSync(lockDir, { recursive: true, force: true });
+          continue;
+        }
+      } catch {
+        continue;
+      }
+      if (Date.now() - started > LOCK_WAIT_MS) {
+        rmSync(lockDir, { recursive: true, force: true });
+        continue;
+      }
+      sleepSync(10 + Math.floor(Math.random() * 15));
+    }
+  }
+}
+
+function releaseLock(lockDir) {
+  try {
+    rmSync(lockDir, { recursive: true, force: true });
+  } catch {
+    // ignore
+  }
+}
+
+function migrateMessage(m, ownerBotId) {
+  const base = { ...m };
+  if (!Array.isArray(base.reactions)) base.reactions = [];
+  if (base.role === 'teammate') {
+    base.role = 'handoff';
+    base.direction = base.direction || (base.fromBotId === ownerBotId ? 'outgoing' : 'incoming');
+  } else if (base.role === 'system') {
+    base.role = 'event';
+    base.kind = base.kind || 'system';
+  } else if (base.role === 'bot' && !base.fromBotId && ownerBotId) {
+    base.fromBotId = ownerBotId;
+  }
+  return base;
+}
+
+export function normalizeState(state) {
+  const ts = nowIso();
+  const prevSchema = Number(state.schemaVersion) || 1;
+
+  state.settings = { ...defaultSettings(), ...(state.settings || {}) };
+  state.settings.customRules = Array.isArray(state.settings.customRules) ? state.settings.customRules : [];
+  state.sections = Array.isArray(state.sections) ? state.sections : [];
+  state.bots = Array.isArray(state.bots) ? state.bots : [];
+  state.groups = Array.isArray(state.groups) ? state.groups : [];
+  state.sharedMemory = Array.isArray(state.sharedMemory) ? state.sharedMemory : [];
+  state.routines = Array.isArray(state.routines) ? state.routines : [];
+  state.approvals = Array.isArray(state.approvals) ? state.approvals : [];
+  state.auditLog = Array.isArray(state.auditLog) ? state.auditLog : [];
+  state.conversationBindings =
+    state.conversationBindings && typeof state.conversationBindings === 'object' ? state.conversationBindings : {};
+
+  // Normalize user sections
+  state.sections = state.sections
+    .filter((s) => s && typeof s === 'object' && String(s.name || '').trim())
+    .map((s, idx) => ({
+      id: String(s.id || shortId('sec')),
+      name: String(s.name).trim().slice(0, 40),
+      collapsed: Boolean(s.collapsed),
+      order: typeof s.order === 'number' ? s.order : idx,
+      createdAt: s.createdAt || ts,
+      updatedAt: s.updatedAt || ts
+    }))
+    .sort((a, b) => a.order - b.order);
+
+  const validSectionIds = new Set(state.sections.map((s) => s.id));
+
+  for (const b of state.bots) {
+    if (b.label === undefined) b.label = b.role || '';
+    b.role = b.label;
+    if (!b.handle) b.handle = `@${b.id}`;
+    if (!BOT_MASCOTS.includes(b.mascot)) b.mascot = BOT_MASCOTS[0];
+    if (!b.color) b.color = BOT_COLORS[0];
+    if (!b.sectionId || !validSectionIds.has(b.sectionId)) b.sectionId = null;
+    if (!b.model || (prevSchema < 3 && (b.model === 'flash' || b.model === 'default'))) b.model = 'auto';
+    if (!b.computer || typeof b.computer !== 'object') {
+      b.computer = { mode: 'workspace', status: 'idle', currentUrl: null, lastScreenAt: null };
+    }
+    if (b.notifications === undefined) b.notifications = true;
+    if (b.onboardingDismissed === undefined) {
+      b.onboardingDismissed = Boolean(b.instructions) || (b.messages || []).some((m) => m.role === 'user');
+    }
+    if (!Array.isArray(b.library)) b.library = [];
+    if (!Array.isArray(b.memories)) b.memories = [];
+    if (!Array.isArray(b.worklog)) b.worklog = [];
+    if (!Array.isArray(b.conversations)) b.conversations = [];
+    if (!Array.isArray(b.antiJobs)) b.antiJobs = [];
+    if (!Array.isArray(b.approvalBoundaries)) b.approvalBoundaries = [];
+    if (!Array.isArray(b.skills)) b.skills = [];
+    if (!Array.isArray(b.tools) || !b.tools.length) b.tools = [...DEFAULT_TOOLS];
+    if (typeof b.unreadCount !== 'number') b.unreadCount = 0;
+    if (!['idle', 'working', 'waiting'].includes(b.status)) b.status = 'idle';
+    if (b.statusText === undefined) b.statusText = '';
+    if (!Array.isArray(b.messages)) b.messages = [];
+    if (prevSchema < 2) b.messages = b.messages.map((m) => migrateMessage(m, b.id));
+    if (!b.lastMessageAt) b.lastMessageAt = b.messages.at(-1)?.timestamp || b.updatedAt || ts;
+  }
+
+  for (const g of state.groups) {
+    if (!Array.isArray(g.messages)) g.messages = [];
+    if (!Array.isArray(g.memberIds)) g.memberIds = [];
+    if (!g.conversations || typeof g.conversations !== 'object') g.conversations = {};
+    if (typeof g.unreadCount !== 'number') g.unreadCount = 0;
+    if (!g.lastMessageAt) g.lastMessageAt = g.messages.at(-1)?.timestamp || g.updatedAt || ts;
+  }
+
+  for (const r of state.routines) {
+    if (!r.webhookKey) r.webhookKey = newWebhookKey();
+    if (!Array.isArray(r.history)) r.history = [];
+    if (r.triggerType === 'event') r.triggerType = 'webhook';
+    if (!r.timezone) r.timezone = 'auto';
+  }
+
+  state.schemaVersion = SCHEMA_VERSION;
+  state.version = Number(state.version) || 1;
+  state.updatedAt = state.updatedAt || ts;
+  return state;
+}
+
+function readStateFile() {
+  const path = getStatePath();
+  if (!existsSync(path)) return null;
+  const raw = readFileSync(path, 'utf-8');
+  if (!raw.trim()) return null;
+  const parsed = JSON.parse(raw);
+  if (!parsed || typeof parsed !== 'object') throw new Error('Invalid state root');
+  return parsed;
+}
+
+let activeState = null;
+
+export function loadState() {
+  if (activeState) return activeState;
+  try {
+    const parsed = readStateFile();
+    if (!parsed || parsed.schemaVersion !== SCHEMA_VERSION) {
+      return mutateState(() => null).state;
+    }
+    normalizeState(parsed);
+    return parsed;
+  } catch (err) {
+    console.error('[gravitybot] Failed to read state:', err?.message || err);
+    return buildDefaultState();
+  }
+}
+
+export function saveState(state) {
+  state.version = (Number(state.version) || 1) + 1;
+  state.updatedAt = nowIso();
+  writeJsonAtomic(getStatePath(), state);
+  return state;
+}
+
+export function mutateState(mutatorFn) {
+  if (activeState) {
+    const result = mutatorFn(activeState);
+    return { state: activeState, result };
+  }
+  const lock = acquireLock();
+  try {
+    let state;
+    try {
+      state = readStateFile();
+    } catch {
+      try {
+        renameSync(getStatePath(), `${getStatePath()}.corrupt.${Date.now()}`);
+      } catch {
+        // ignore backup rename failures
+      }
+      state = null;
+    }
+    if (!state) state = buildDefaultState();
+    normalizeState(state);
+    activeState = state;
+    const result = mutatorFn(state);
+    saveState(state);
+    return { state, result };
+  } finally {
+    activeState = null;
+    releaseLock(lock);
+  }
+}
+
+export function readStateVersion() {
+  try {
+    const raw = readFileSync(getStatePath(), 'utf-8');
+    const m = /"version":\s*(\d+)/.exec(raw.slice(0, 400));
+    if (m) return Number(m[1]);
+    return Number(JSON.parse(raw).version) || 0;
+  } catch {
+    return 0;
+  }
+}

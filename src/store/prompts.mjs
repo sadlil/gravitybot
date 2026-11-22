@@ -1,8 +1,55 @@
 // Conversational prompt compiler for GravityBot teammates.
 
+import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { STUDIO_PROJECT_NAME } from '../core/constants.mjs';
 import { getSkillsDir } from '../core/paths.mjs';
+
+export function computePersonaDigest(bot, sharedMemory = []) {
+  if (!bot) return '';
+  const payload = JSON.stringify({
+    name: bot.name,
+    label: bot.label,
+    instructions: bot.instructions,
+    antiJobs: bot.antiJobs || [],
+    approvalBoundaries: bot.approvalBoundaries || [],
+    skills: bot.skills || [],
+    memories: (bot.memories || []).slice(0, 25).map((m) => [m.category, m.pinned, m.content]),
+    shared: (sharedMemory || []).slice(0, 15).map((sm) => [sm.key, sm.content])
+  });
+  return createHash('sha1').update(payload).digest('hex').slice(0, 16);
+}
+
+export function buildPersonaDeltaPrompt(bot, sharedMemory = []) {
+  if (!bot) return '';
+  const skillsDir = getSkillsDir();
+  const lines = [
+    `[GravityBot Context Refresh: ${bot.name} (${bot.handle})${bot.label ? ` — ${bot.label}` : ''}]`,
+    bot.instructions ? `Updated job instructions:\n${bot.instructions}` : ''
+  ];
+  if (bot.antiJobs?.length) {
+    lines.push('Never do:', ...bot.antiJobs.map((aj) => `- ${aj}`));
+  }
+  if (bot.approvalBoundaries?.length) {
+    lines.push('Ask first before:', ...bot.approvalBoundaries.map((ab) => `- ${ab}`));
+  }
+  if (bot.memories?.length) {
+    lines.push(
+      'Current saved memory:',
+      ...[...bot.memories]
+        .sort((a, b) => Number(b.pinned) - Number(a.pinned))
+        .slice(0, 25)
+        .map((m) => `- [${m.category}] ${m.content}`)
+    );
+  }
+  if (sharedMemory?.length) {
+    lines.push('Shared across GravityBot:', ...sharedMemory.slice(0, 15).map((sm) => `- ${sm.content}`));
+  }
+  if (bot.skills?.length) {
+    lines.push('Assigned skills:', ...bot.skills.map((slug) => `- \`${slug}\`: ${join(skillsDir, slug, 'SKILL.md')}`));
+  }
+  return lines.filter(Boolean).join('\n');
+}
 
 export function buildBotRunPrompt(bot, taskPrompt, options = {}) {
   if (!bot) return String(taskPrompt || '');

@@ -1,11 +1,13 @@
 // Parses Antigravity conversation transcripts into live activity steps,
 // final assistant replies, library references, and surfaced errors.
 
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { cleanReplyText, getCandidateBrainDirs } from '../core/index.mjs';
 
 const URL_RE = /https?:\/\/[^\s)>"'`\]]+/gi;
+const transcriptCache = new Map();
+const MAX_TRANSCRIPT_CACHE = 64;
 
 function unwrapQuotedString(v) {
   if (typeof v !== 'string') return '';
@@ -113,10 +115,42 @@ export function getTranscriptPath(conversationId, { explicitPath = null, preferF
   return null;
 }
 
+function loadFullStepsByIndex(compactFilePath) {
+  if (!compactFilePath || compactFilePath.endsWith('transcript_full.jsonl')) return null;
+  const fullPath = join(dirname(compactFilePath), 'transcript_full.jsonl');
+  if (!existsSync(fullPath)) return null;
+  const byIdx = new Map();
+  try {
+    for (const line of readFileSync(fullPath, 'utf-8').split(/\r?\n/)) {
+      if (!line) continue;
+      try {
+        const parsed = JSON.parse(line);
+        if (parsed?.step_index !== undefined) byIdx.set(Number(parsed.step_index), parsed);
+      } catch {
+        // skip malformed line
+      }
+    }
+  } catch {
+    return null;
+  }
+  return byIdx;
+}
+
 export function parseTranscriptTurns(conversationId, options = {}) {
   const explicitPath = typeof options === 'string' ? options : options?.transcriptPath || null;
   const filePath = getTranscriptPath(conversationId, { explicitPath, preferFull: false });
   if (!filePath) return [];
+
+  let cacheKey = '';
+  try {
+    const st = statSync(filePath);
+    cacheKey = `${st.mtimeMs}:${st.size}`;
+    const hit = transcriptCache.get(filePath);
+    if (hit && hit.key === cacheKey) return hit.turns;
+  } catch {
+    return [];
+  }
+
   let lines;
   try {
     lines = readFileSync(filePath, 'utf-8').split(/\r?\n/).filter(Boolean);
@@ -124,6 +158,7 @@ export function parseTranscriptTurns(conversationId, options = {}) {
     return [];
   }
 
+  let fullByIdx = null;
   const turns = [];
   let current = null;
   let stepCounter = 0;
@@ -136,6 +171,14 @@ export function parseTranscriptTurns(conversationId, options = {}) {
       continue;
     }
     const idx = Number(step.step_index ?? 0);
+    if (
+      Array.isArray(step.truncated_fields) &&
+      (step.truncated_fields.includes('content') || step.truncated_fields.includes('tool_calls'))
+    ) {
+      if (fullByIdx === null) fullByIdx = loadFullStepsByIndex(filePath) || new Map();
+      const hydrated = fullByIdx.get(idx);
+      if (hydrated) step = hydrated;
+    }
     if (step.type === 'USER_INPUT') {
       current = {
         turnIndex: turns.length,
@@ -190,5 +233,12 @@ export function parseTranscriptTurns(conversationId, options = {}) {
     }
   }
 
+  if (cacheKey) {
+    if (transcriptCache.size >= MAX_TRANSCRIPT_CACHE) {
+      const oldestKey = transcriptCache.keys().next().value;
+      if (oldestKey) transcriptCache.delete(oldestKey);
+    }
+    transcriptCache.set(filePath, { key: cacheKey, turns });
+  }
   return turns;
 }

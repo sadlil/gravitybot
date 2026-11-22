@@ -27,6 +27,10 @@ test('cron matching, nextRunAt, humanizeCron, and interval guard', () => {
 
   const next = nextRunAt('0 9 * * 1-5', 'UTC', new Date('2026-11-22T12:00:00Z'));
   assert.equal(next, '2026-11-23T09:00:00.000Z');
+
+  // DST spring-forward Sunday (2026-03-08 in America/New_York is 23h): must not skip 00:30 Monday
+  const dstNext = nextRunAt('30 0 * * 1', 'America/New_York', new Date('2026-03-08T05:00:00Z'));
+  assert.equal(dstNext, '2026-03-09T04:30:00.000Z');
 });
 
 test('routine CRUD enforces >=5m cadence and supports webhook key rotation and toggle', () => {

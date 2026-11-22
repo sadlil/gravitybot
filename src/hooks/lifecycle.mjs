@@ -3,6 +3,8 @@
 import {
   bindConversationToBot,
   buildBotRunPrompt,
+  buildPersonaDeltaPrompt,
+  computePersonaDigest,
   findBot,
   loadState,
   mutateState,
@@ -56,26 +58,36 @@ function handleSessionStartOrPreInvocation(eventType, payload) {
 
   if (!bot) return {};
 
+  const currentDigest = computePersonaDigest(bot, state.sharedMemory);
   let shouldInject = newlyBound || eventType === 'SessionStart';
+  let shouldInjectDelta = false;
   mutateState((s) => {
     const b = findBot(s, bot.id);
     if (b && b.status !== 'waiting') b.status = 'working';
     if (convId && s.conversationBindings[convId]) {
-      if (transcriptPath) s.conversationBindings[convId].transcriptPath = transcriptPath;
-      if (!s.conversationBindings[convId].contextInjectedAt) shouldInject = true;
-      s.conversationBindings[convId].contextInjectedAt = nowIso();
+      const binding = s.conversationBindings[convId];
+      if (transcriptPath) binding.transcriptPath = transcriptPath;
+      if (!binding.contextInjectedAt) {
+        shouldInject = true;
+      } else if (binding.personaDigest && binding.personaDigest !== currentDigest) {
+        shouldInjectDelta = true;
+      }
+      binding.contextInjectedAt = nowIso();
+      binding.personaDigest = currentDigest;
     }
   });
 
   if (lastInput.includes('[GravityBot Active Identity:')) return {};
-  if (!shouldInject) return {};
+  if (!shouldInject && !shouldInjectDelta) return {};
 
-  const systemContext = buildBotRunPrompt(bot, '', {
-    sharedMemory: state.sharedMemory,
-    allBots: state.bots,
-    timezone: resolveTimezone(state.settings),
-    mode: 'foreground'
-  });
+  const systemContext = shouldInject
+    ? buildBotRunPrompt(bot, '', {
+        sharedMemory: state.sharedMemory,
+        allBots: state.bots,
+        timezone: resolveTimezone(state.settings),
+        mode: 'foreground'
+      })
+    : buildPersonaDeltaPrompt(bot, state.sharedMemory);
 
   return {
     injectSteps: [

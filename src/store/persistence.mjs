@@ -248,7 +248,10 @@ export function loadState() {
   if (activeState) return activeState;
   try {
     const parsed = readStateFile();
-    if (!parsed || parsed.schemaVersion !== SCHEMA_VERSION) {
+    if (!parsed) {
+      return normalizeState(buildDefaultState());
+    }
+    if (parsed.schemaVersion !== SCHEMA_VERSION) {
       return mutateState(() => null).state;
     }
     normalizeState(parsed);

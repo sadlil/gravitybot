@@ -2,9 +2,11 @@
 
 import {
   MAX_AUDIT_ENTRIES,
+  MAX_CONVERSATION_BINDINGS,
   MAX_CONVERSATIONS_PER_BOT,
   MAX_LIBRARY_ITEMS,
   MAX_MEMORIES_PER_BOT,
+  MAX_TURNS_PER_BINDING,
   MAX_WORKLOG_ENTRIES,
   MEMORY_CATEGORIES,
   SHARED_CATEGORIES
@@ -119,6 +121,37 @@ export function appendBotWorklog(botId, { type = 'task', title, summary, status 
   });
 }
 
+export function updateBotWorklog(botId, worklogId, patch = {}) {
+  return mutateState((state) => {
+    const bot = findBot(state, botId);
+    if (!bot || !Array.isArray(bot.worklog)) return null;
+    const entry =
+      (worklogId && bot.worklog.find((w) => w.id === worklogId)) ||
+      (patch.conversationId && bot.worklog.find((w) => w.conversationId === patch.conversationId && w.status === 'in_progress')) ||
+      null;
+    if (!entry) return null;
+    if (patch.status) entry.status = String(patch.status);
+    if (patch.summary !== undefined && String(patch.summary).trim()) {
+      entry.summary = String(patch.summary).trim().slice(0, 600);
+    }
+    if (patch.conversationId) entry.conversationId = patch.conversationId;
+    entry.updatedAt = nowIso();
+    return entry;
+  });
+}
+
+function pruneConversationBindings(state) {
+  const entries = Object.entries(state.conversationBindings || {});
+  if (entries.length <= MAX_CONVERSATION_BINDINGS) return;
+  const removable = entries
+    .filter(([, b]) => !(b?.turns || []).some((t) => t.status === 'running'))
+    .sort((a, b) => Date.parse(a[1]?.lastActiveAt || 0) - Date.parse(b[1]?.lastActiveAt || 0));
+  const excess = entries.length - MAX_CONVERSATION_BINDINGS;
+  for (let i = 0; i < excess && i < removable.length; i++) {
+    delete state.conversationBindings[removable[i][0]];
+  }
+}
+
 export function addLibraryItems(state, botId, items = []) {
   const bot = findBot(state, botId);
   if (!bot) return [];
@@ -173,11 +206,13 @@ export function bindConversation(conversationId, fields = {}) {
       trigger: fields.trigger || existing.trigger || 'chat',
       title: fields.title || existing.title || `[Bot] ${bot.name}`,
       transcriptPath: fields.transcriptPath || existing.transcriptPath || null,
+      personaDigest: fields.personaDigest !== undefined ? fields.personaDigest : existing.personaDigest || null,
       boundAt: existing.boundAt || ts,
       lastActiveAt: ts,
-      turns: Array.isArray(existing.turns) ? existing.turns : []
+      turns: Array.isArray(existing.turns) ? existing.turns.slice(-MAX_TURNS_PER_BINDING) : []
     };
     state.conversationBindings[conversationId] = binding;
+    pruneConversationBindings(state);
     const convo = bot.conversations.find((c) => c.conversationId === conversationId);
     if (convo) {
       convo.lastActiveAt = ts;

@@ -11,12 +11,15 @@ import {
   appendMessage,
   bindConversation,
   buildBotRunPrompt,
+  buildPersonaDeltaPrompt,
   cleanReplyText,
+  computePersonaDigest,
   findBot,
   findGroup,
   findThread,
   isDryRun,
   loadState,
+  MAX_TURNS_PER_BINDING,
   mutateState,
   nowIso,
   pushMessage,
@@ -26,6 +29,7 @@ import {
   resolveTimezone,
   shortId,
   STUDIO_PROJECT_NAME,
+  updateBotWorklog,
   updateMessage,
   upsertBot
 } from '../store/index.mjs';
@@ -112,9 +116,11 @@ export function findMentionedBots(bots, text, excludeBotId = null) {
   return matches;
 }
 
-function formatRecentGroupTranscript(state, group, limit = 12) {
+function formatRecentGroupTranscript(state, group, limit = 12, afterTimestamp = null) {
+  const afterMs = afterTimestamp ? Date.parse(afterTimestamp) : 0;
   const lines = [];
   for (const m of (group.messages || []).slice(-limit)) {
+    if (afterMs && m.timestamp && Date.parse(m.timestamp) <= afterMs) continue;
     if (m.role === 'user') lines.push(`User: ${m.text}`);
     else if (m.role === 'bot') {
       const sender = findBot(state, m.fromBotId);
@@ -182,6 +188,11 @@ function deliverCompletedTurn({ conversationId, turnId, replyText, steps, librar
       if (turn.routineId && turn.runId) {
         finishRunRecord(state, turn.routineId, turn.runId, { status: 'failed', error, conversationId });
       }
+      updateBotWorklog(turn.botId, turn.worklogId, {
+        status: 'blocked',
+        summary: String(error).slice(0, 240),
+        conversationId
+      });
       if (bot) refreshBotStatus(state, bot.id);
       return;
     }
@@ -201,6 +212,10 @@ function deliverCompletedTurn({ conversationId, turnId, replyText, steps, librar
         timestamp: ts,
         reactions: []
       });
+      if (!target.thread.lastSeenAtByBot || typeof target.thread.lastSeenAtByBot !== 'object') {
+        target.thread.lastSeenAtByBot = {};
+      }
+      target.thread.lastSeenAtByBot[bot.id] = ts;
       target.thread.unreadCount = (Number(target.thread.unreadCount) || 0) + 1;
       if ((turn.hopCount || 0) < MAX_GROUP_HOPS) {
         const members = target.thread.memberIds.map((id) => findBot(state, id)).filter(Boolean);
@@ -231,6 +246,11 @@ function deliverCompletedTurn({ conversationId, turnId, replyText, steps, librar
     if (turn.routineId && turn.runId) {
       finishRunRecord(state, turn.routineId, turn.runId, { status: 'succeeded', summary: clean.slice(0, 220), conversationId });
     }
+    updateBotWorklog(turn.botId, turn.worklogId, {
+      status: 'completed',
+      summary: clean.slice(0, 240),
+      conversationId
+    });
     if (bot) refreshBotStatus(state, bot.id);
   });
 
@@ -384,25 +404,43 @@ export async function launchBotTurn({
     }
   });
 
+  const currentDigest = computePersonaDigest(bot, state.sharedMemory);
+
   if (isDryRun()) {
     const existingId = !routineId && !group && bot.activeConversationId ? bot.activeConversationId : null;
     const conversationId = existingId || `dry_${shortId('conv')}`;
     const turnId = shortId('turn');
+    const { result: worklogEntry } = appendBotWorklog(bot.id, {
+      type: routineId ? 'routine' : senderBot ? 'delegation' : 'task',
+      title: convTitle,
+      summary: String(prompt || '').slice(0, 240),
+      status: 'in_progress',
+      conversationId
+    });
     mutateState((s) => {
       const b = findBot(s, bot.id);
       if (b && !group && !routineId) b.activeConversationId = conversationId;
+      if (group) {
+        const g = findGroup(s, group.id);
+        if (g) {
+          g.conversations[bot.id] = conversationId;
+          g.lastSeenAtByBot = { ...(g.lastSeenAtByBot || {}), [bot.id]: startedAt };
+        }
+      }
       const binding = bindConversation(conversationId, {
         botId: bot.id,
         groupId: group?.id || null,
         kind: routineId ? 'routine' : senderBot ? 'handoff' : group ? 'group' : 'direct',
         background: true,
         trigger,
-        title: convTitle
+        title: convTitle,
+        personaDigest: currentDigest
       }).result;
       binding.turns.push({
         id: turnId,
         expectedTurnIndex: binding.turns.length,
         activityMsgId: activityMsg.id,
+        worklogId: worklogEntry?.id || null,
         targetThreadId,
         targetType,
         botId: bot.id,
@@ -414,6 +452,9 @@ export async function launchBotTurn({
         status: 'running',
         syncedStepCount: 0
       });
+      if (binding.turns.length > MAX_TURNS_PER_BINDING) {
+        binding.turns = binding.turns.slice(-MAX_TURNS_PER_BINDING);
+      }
       const thread = findThread(s, targetThreadId)?.thread;
       const m = thread?.messages.find((x) => x.id === activityMsg.id);
       if (m) m.conversationId = conversationId;
@@ -448,15 +489,26 @@ export async function launchBotTurn({
   if (existingId) {
     const existingBinding = state.conversationBindings?.[existingId];
     const existingTurns = parseTranscriptTurns(existingId, { transcriptPath: existingBinding?.transcriptPath });
-    const followUp = senderBot
+    const runningInConv = (existingBinding?.turns || []).filter((t) => t.status === 'running').length;
+    const contextBlocks = [];
+    if (existingBinding?.personaDigest && existingBinding.personaDigest !== currentDigest) {
+      contextBlocks.push(buildPersonaDeltaPrompt(bot, state.sharedMemory));
+    }
+    if (group) {
+      const lastSeen = group.lastSeenAtByBot?.[bot.id] || null;
+      const groupDelta = formatRecentGroupTranscript(state, group, 10, lastSeen);
+      if (groupDelta) contextBlocks.push(`[Recent messages in "${group.name}"]\n${groupDelta}`);
+    }
+    const baseFollowUp = senderBot
       ? `[Handoff from ${senderBot.name}]\n${prompt}`
       : skillSlug
         ? `[Follow skill: ${skillSlug}]\n${prompt}`
         : String(prompt || '');
+    const followUp = contextBlocks.length ? `${contextBlocks.join('\n\n')}\n\n${baseFollowUp}` : baseFollowUp;
     const sendRes = await execAgentApi(['send-message', existingId, followUp]);
     if (sendRes.ok && !sendRes.data?.error) {
       conversationId = existingId;
-      expectedTurnIndex = existingTurns.length;
+      expectedTurnIndex = existingTurns.length + runningInConv;
       reusedThread = true;
       apiRes = sendRes;
     } else {
@@ -506,12 +558,22 @@ export async function launchBotTurn({
   }
 
   const turnId = shortId('turn');
+  const { result: worklogEntry } = appendBotWorklog(bot.id, {
+    type: routineId ? 'routine' : senderBot ? 'delegation' : 'task',
+    title: convTitle,
+    summary: String(prompt || '').slice(0, 240),
+    status: 'in_progress',
+    conversationId
+  });
   mutateState((s) => {
     const b = findBot(s, bot.id);
     if (b && !group && !routineId) b.activeConversationId = conversationId;
     if (group) {
       const g = findGroup(s, group.id);
-      if (g) g.conversations[bot.id] = conversationId;
+      if (g) {
+        g.conversations[bot.id] = conversationId;
+        g.lastSeenAtByBot = { ...(g.lastSeenAtByBot || {}), [bot.id]: startedAt };
+      }
     }
     const binding = bindConversation(conversationId, {
       botId: bot.id,
@@ -519,12 +581,14 @@ export async function launchBotTurn({
       kind: routineId ? 'routine' : senderBot ? 'handoff' : group ? 'group' : 'direct',
       background: true,
       trigger,
-      title: convTitle
+      title: convTitle,
+      personaDigest: currentDigest
     }).result;
     binding.turns.push({
       id: turnId,
       expectedTurnIndex,
       activityMsgId: activityMsg.id,
+      worklogId: worklogEntry?.id || null,
       targetThreadId,
       targetType,
       botId: bot.id,
@@ -536,17 +600,12 @@ export async function launchBotTurn({
       status: 'running',
       syncedStepCount: 0
     });
+    if (binding.turns.length > MAX_TURNS_PER_BINDING) {
+      binding.turns = binding.turns.slice(-MAX_TURNS_PER_BINDING);
+    }
     const thread = findThread(s, targetThreadId)?.thread;
     const m = thread?.messages.find((x) => x.id === activityMsg.id);
     if (m) m.conversationId = conversationId;
-  });
-
-  appendBotWorklog(bot.id, {
-    type: routineId ? 'routine' : senderBot ? 'delegation' : 'task',
-    title: convTitle,
-    summary: String(prompt || '').slice(0, 240),
-    status: 'in_progress',
-    conversationId
   });
 
   return {
@@ -579,14 +638,66 @@ export async function handoffBetweenBots({ fromBotId, toBotId, message, expectRe
 
 export const sendBotToBotAndWake = handoffBetweenBots;
 
+export function cancelThreadTurns(threadId) {
+  expireOpenApprovals({ threadId, reason: 'Stopped by user' });
+  const ts = nowIso();
+  let stoppedCount = 0;
+  mutateState((state) => {
+    const target = findThread(state, threadId);
+    if (!target) throw new Error(`Conversation not found: ${threadId}`);
+    const affectedBotIds = new Set(target.type === 'bot' ? [target.thread.id] : target.thread.memberIds || []);
+
+    for (const [convId, binding] of Object.entries(state.conversationBindings || {})) {
+      for (const turn of binding.turns || []) {
+        if (turn.status !== 'running') continue;
+        if (turn.targetThreadId !== target.thread.id && !affectedBotIds.has(turn.botId)) continue;
+        turn.status = 'failed';
+        stoppedCount++;
+        affectedBotIds.add(turn.botId);
+        if (turn.activityMsgId) {
+          const actMsg = target.thread.messages.find((m) => m.id === turn.activityMsgId);
+          if (actMsg?.activity) {
+            actMsg.activity.state = 'failed';
+            actMsg.activity.finishedAt = ts;
+          }
+        }
+        updateBotWorklog(turn.botId, turn.worklogId, {
+          status: 'blocked',
+          summary: 'Stopped by user.',
+          conversationId: convId
+        });
+      }
+    }
+
+    if (stoppedCount > 0) {
+      pushMessage(target.thread, {
+        id: shortId('msg'),
+        role: 'event',
+        kind: 'system',
+        text: 'Stopped current run.',
+        timestamp: ts,
+        reactions: []
+      });
+    }
+
+    for (const bid of affectedBotIds) {
+      const b = findBot(state, bid);
+      if (b) {
+        b.status = 'idle';
+        b.statusText = '';
+        if (b.computer) b.computer.status = 'idle';
+      }
+    }
+  });
+  return { stoppedCount };
+}
+
 export async function sendChatMessage({ threadId, text, skillSlug = null, replyToId = null }) {
   const raw = String(text || '').trim();
   if (!raw) throw new Error('Message cannot be empty.');
   const state = loadState();
   const target = findThread(state, threadId);
   if (!target) throw new Error(`Conversation not found: ${threadId}`);
-
-  expireOpenApprovals({ threadId: target.thread.id, reason: 'Closed because you sent a new message' });
 
   if (target.type === 'group') {
     const group = target.thread;
@@ -601,6 +712,10 @@ export async function sendChatMessage({ threadId, text, skillSlug = null, replyT
       if (repliedBot) responders = [repliedBot];
     }
     if (!responders.length) responders = [members[0]];
+
+    for (const rBot of responders) {
+      expireOpenApprovals({ botId: rBot.id, reason: 'Closed because you sent a new message' });
+    }
 
     const launches = [];
     for (const bot of responders) {
@@ -620,6 +735,7 @@ export async function sendChatMessage({ threadId, text, skillSlug = null, replyT
   }
 
   const bot = target.thread;
+  expireOpenApprovals({ botId: bot.id, reason: 'Closed because you sent a new message' });
   if (!bot.onboardingDismissed) {
     upsertBot({ id: bot.id, onboardingDismissed: true });
   }
@@ -627,7 +743,8 @@ export async function sendChatMessage({ threadId, text, skillSlug = null, replyT
   appendMessage(bot.id, { role: 'user', text: raw, skillSlug, replyToId });
 
   const mentionedPeers = findMentionedBots(state.bots, raw, bot.id);
-  if (mentionedPeers.length > 0 && !skillSlug) {
+  const directPeerPrefix = /^\s*@[a-z0-9_-]+(?:[\s,:;-]+|$)/i.test(raw);
+  if (mentionedPeers.length > 0 && directPeerPrefix && !skillSlug) {
     const peer = mentionedPeers[0];
     appendMessage(bot.id, { role: 'bot', fromBotId: bot.id, text: `Passing this to ${peer.name} now.` });
     const handoff = await handoffBetweenBots({ fromBotId: bot.id, toBotId: peer.id, message: raw, expectReply: true });

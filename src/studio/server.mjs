@@ -56,11 +56,17 @@ function sendJson(res, status, payload) {
   res.end(JSON.stringify(payload));
 }
 
+let lastSyncPendingAt = 0;
+
 export function buildBootstrapSnapshot() {
-  try {
-    syncPendingTurns();
-  } catch {
-    // ignore background sync hiccups on read
+  const now = Date.now();
+  if (now - lastSyncPendingAt >= 900) {
+    lastSyncPendingAt = now;
+    try {
+      syncPendingTurns();
+    } catch {
+      // ignore background sync hiccups on read
+    }
   }
   const state = loadState();
   return {
@@ -73,8 +79,10 @@ export function buildBootstrapSnapshot() {
     sections: state.sections || [],
     bots: state.bots || [],
     groups: state.groups || [],
+    sharedMemory: state.sharedMemory || [],
     routines: (state.routines || []).map((r) => decorateRoutine(r, state.settings)),
     approvals: state.approvals || [],
+    auditLog: (state.auditLog || []).slice(0, 40),
     skills: listSkillsOnDisk(state),
     mascots: BOT_MASCOTS,
     colors: BOT_COLORS,

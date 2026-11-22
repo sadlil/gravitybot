@@ -2,6 +2,7 @@
 
 import {
   findBot,
+  findGroup,
   loadState,
   mutateState,
   nowIso,
@@ -61,16 +62,23 @@ export function createApprovalCard({
     state.approvals.unshift(approval);
     if (state.approvals.length > 200) state.approvals.length = 200;
 
-    // Surface approval requests inside the Bot's direct thread for privacy and clarity.
-    pushMessage(bot, {
-      id: shortId('msg'),
+    // Surface approval requests inside the Bot's direct thread AND in the active Group thread when triggered from a group.
+    const approvalMsgFields = {
       role: 'approval',
       fromBotId: bot.id,
       approvalId: approval.id,
       text: '',
       timestamp: ts,
       reactions: []
-    });
+    };
+    pushMessage(bot, { id: shortId('msg'), ...approvalMsgFields });
+    if (threadId && threadId !== bot.id) {
+      const group = findGroup(state, threadId);
+      if (group) {
+        pushMessage(group, { id: shortId('msg'), ...approvalMsgFields });
+        group.unreadCount = (Number(group.unreadCount) || 0) + 1;
+      }
+    }
     bot.status = 'waiting';
     bot.statusText = 'Needs your OK';
     bot.unreadCount = (Number(bot.unreadCount) || 0) + 1;

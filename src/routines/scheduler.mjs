@@ -50,7 +50,7 @@ export class RoutineScheduler {
     const dueIds = [];
 
     for (const r of state.routines || []) {
-      if (!r.enabled || r.triggerType !== 'cron') continue;
+      if (!r.enabled || r.triggerType !== 'cron' || r.exportNativeSidecar) continue;
       if (r.lastFiredSlot === slot) continue;
       const tz = routineTimezone(r, state.settings);
       if (matchesCron(r.cronExpression, now, tz)) dueIds.push(r.id);

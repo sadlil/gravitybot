@@ -1,6 +1,6 @@
 // Routine CRUD, run history recording, and optional native sidecar export.
 
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -13,6 +13,7 @@ import {
   mutateState,
   newWebhookKey,
   nowIso,
+  resolveModel,
   shortId,
   slugify,
   writeJsonAtomic
@@ -86,7 +87,8 @@ export function upsertRoutine(input = {}) {
       if (input.exportNativeSidecar !== undefined) routine.exportNativeSidecar = Boolean(input.exportNativeSidecar);
       routine.updatedAt = ts;
     }
-    if (routine.exportNativeSidecar) exportRoutineToNativeSidecar(routine, state);
+    if (routine.exportNativeSidecar && routine.enabled) exportRoutineToNativeSidecar(routine, state);
+    else removeRoutineNativeSidecar(routine);
     return routine;
   });
 }
@@ -95,7 +97,9 @@ export function deleteRoutine(routineId) {
   return mutateState((state) => {
     const idx = state.routines.findIndex((r) => r.id === routineId);
     if (idx === -1) throw new Error(`Routine not found: ${routineId}`);
-    return state.routines.splice(idx, 1)[0];
+    const removed = state.routines.splice(idx, 1)[0];
+    removeRoutineNativeSidecar(removed);
+    return removed;
   });
 }
 
@@ -105,6 +109,10 @@ export function setRoutineEnabled(routineId, enabled) {
     if (!r) throw new Error(`Routine not found: ${routineId}`);
     r.enabled = Boolean(enabled);
     r.updatedAt = nowIso();
+    if (r.exportNativeSidecar) {
+      if (r.enabled) exportRoutineToNativeSidecar(r, state);
+      else removeRoutineNativeSidecar(r);
+    }
     return r;
   });
 }
@@ -158,12 +166,24 @@ export function finishRunRecord(state, routineId, runId, { status, summary = '',
   return run;
 }
 
+export function removeRoutineNativeSidecar(routine) {
+  if (!routine) return;
+  const slug = slugify(`gravitybot-${routine.name || routine.id}`);
+  const sidecarDir = join(homedir(), '.gemini', 'config', 'sidecars', slug);
+  try {
+    if (existsSync(sidecarDir)) rmSync(sidecarDir, { recursive: true, force: true });
+  } catch {
+    // ignore cleanup failures
+  }
+}
+
 export function exportRoutineToNativeSidecar(routine, state = loadState()) {
   const bot = findBot(state, routine.botId);
   const slug = slugify(`gravitybot-${routine.name || routine.id}`);
   const sidecarDir = join(homedir(), '.gemini', 'config', 'sidecars', slug);
   mkdirSync(sidecarDir, { recursive: true });
   const tz = routineTimezone(routine, state.settings);
+  const model = resolveModel(bot);
   const promptText = buildBotRunPrompt(bot, routine.prompt, {
     routineName: routine.name,
     skillSlug: routine.skillSlug,
@@ -177,7 +197,7 @@ export function exportRoutineToNativeSidecar(routine, state = loadState()) {
       `CRON_TZ=${tz} ${routine.cronExpression}`,
       'agentapi',
       'new-conversation',
-      '--model=pro',
+      `--model=${model}`,
       `--profile=${bot?.id || routine.botId}`,
       `--title=[Routine] ${bot?.name || 'Bot'}: ${routine.name}`,
       '--',

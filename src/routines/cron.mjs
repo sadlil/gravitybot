@@ -122,7 +122,7 @@ export function nextRunAt(cronExpression, timezone = 'UTC', from = new Date()) {
     const d = new Date(startMs + i * 60000);
     const p = getZonedDateParts(d, tz);
     if (!c.months.has(p.month)) {
-      const skip = (23 - p.hour) * 60 + (59 - p.minute);
+      const skip = p.hour < 22 ? (22 - p.hour) * 60 + (59 - p.minute) : 0;
       if (skip > 0) i += skip;
       continue;
     }
@@ -130,7 +130,7 @@ export function nextRunAt(cronExpression, timezone = 'UTC', from = new Date()) {
     const dowOk = c.weekdays.has(p.dayOfWeek);
     const dayOk = !c.domStar && !c.dowStar ? domOk || dowOk : domOk && dowOk;
     if (!dayOk) {
-      const skip = (23 - p.hour) * 60 + (59 - p.minute);
+      const skip = p.hour < 22 ? (22 - p.hour) * 60 + (59 - p.minute) : 0;
       if (skip > 0) i += skip;
       continue;
     }

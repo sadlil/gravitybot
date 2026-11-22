@@ -15,6 +15,8 @@ export const MAX_WORKLOG_ENTRIES = 150;
 export const MAX_LIBRARY_ITEMS = 300;
 export const MAX_AUDIT_ENTRIES = 200;
 export const MAX_CONVERSATIONS_PER_BOT = 50;
+export const MAX_CONVERSATION_BINDINGS = 150;
+export const MAX_TURNS_PER_BINDING = 40;
 
 export const BOT_MASCOTS = ['gemini', 'twin', 'nova', 'bloom', 'hex'];
 export const BOT_COLORS = [

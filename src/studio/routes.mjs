@@ -1,13 +1,16 @@
 // Modular Studio HTTP API route definitions.
 
 import {
+  addBotMemory,
   clearThread,
   cloneBot,
   deleteBot,
+  deleteBotMemory,
   deleteCustomRule,
   deleteGroup,
   deleteMessage,
   deleteSection,
+  deleteSharedMemory,
   loadState,
   markThreadRead,
   pinLibraryItem,
@@ -15,17 +18,19 @@ import {
   reorderSections,
   resetBotConversation,
   toggleReaction,
+  updateBotMemory,
   updateSettings,
   upsertBot,
   upsertCustomRule,
   upsertGroup,
   upsertSection,
+  upsertSharedMemory,
   VALID_MODEL_TIERS
 } from '../store/index.mjs';
 import { syncAllBotAgents } from '../runtime/agent_sync.mjs';
 import { decideApproval, expireOpenApprovals } from '../approvals/index.mjs';
 import { deleteRoutine, rotateWebhookKey, setRoutineEnabled } from '../routines/service.mjs';
-import { execAgentApi, handoffBetweenBots, runRoutineNow, sendChatMessage } from '../runtime/executor.mjs';
+import { cancelThreadTurns, execAgentApi, handoffBetweenBots, runRoutineNow, sendChatMessage } from '../runtime/executor.mjs';
 
 export function createStudioRoutes({ bootId, buildSnapshot }) {
   return new Map([
@@ -42,6 +47,13 @@ export function createStudioRoutes({ bootId, buildSnapshot }) {
           skillSlug: body.skillSlug || null,
           replyToId: body.replyToId || null
         });
+        return { ok: true, ...res, snapshot: buildSnapshot() };
+      }
+    ],
+    [
+      'POST:/api/chat/stop',
+      async ({ body }) => {
+        const res = cancelThreadTurns(body.threadId || body.botId);
         return { ok: true, ...res, snapshot: buildSnapshot() };
       }
     ],
@@ -142,6 +154,42 @@ export function createStudioRoutes({ bootId, buildSnapshot }) {
     [
       'POST:/api/library/pin',
       async ({ body }) => ({ ok: true, item: pinLibraryItem(body.botId, body.itemId, body.pinned).result, snapshot: buildSnapshot() })
+    ],
+
+    // Memory & Shared Memory
+    [
+      'POST:/api/memories/upsert',
+      async ({ body }) => {
+        const res = body.memoryId
+          ? updateBotMemory(body.botId, body.memoryId, body)
+          : addBotMemory(body.botId, { category: body.category || 'fact', content: body.content, pinned: Boolean(body.pinned), source: 'studio' });
+        syncAllBotAgents(res.state);
+        return { ok: true, memory: res.result, snapshot: buildSnapshot() };
+      }
+    ],
+    [
+      'POST:/api/memories/delete',
+      async ({ body }) => {
+        const res = deleteBotMemory(body.botId, body.memoryId);
+        syncAllBotAgents(res.state);
+        return { ok: true, removed: res.result, snapshot: buildSnapshot() };
+      }
+    ],
+    [
+      'POST:/api/shared-memory/upsert',
+      async ({ body }) => {
+        const res = upsertSharedMemory(body);
+        syncAllBotAgents(res.state);
+        return { ok: true, sharedMemory: res.result, snapshot: buildSnapshot() };
+      }
+    ],
+    [
+      'POST:/api/shared-memory/delete',
+      async ({ body }) => {
+        const res = deleteSharedMemory(body.idOrKey || body.id);
+        syncAllBotAgents(res.state);
+        return { ok: true, removed: res.result, snapshot: buildSnapshot() };
+      }
     ],
 
     // Routines

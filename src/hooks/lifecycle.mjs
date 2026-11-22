@@ -34,6 +34,7 @@ function handleSessionStartOrPreInvocation(eventType, payload) {
   const state = loadState();
   const convId = payload.conversationId || '';
   const lastInput = payload.lastUserInput || '';
+  const transcriptPath = typeof payload.transcriptPath === 'string' && payload.transcriptPath.trim() ? payload.transcriptPath.trim() : null;
 
   let bot = detectMentionedBot(state, lastInput);
   let newlyBound = false;
@@ -44,7 +45,8 @@ function handleSessionStartOrPreInvocation(eventType, payload) {
       bindConversationToBot(convId, bot.id, {
         title: lastInput.slice(0, 64) || `${bot.name} chat`,
         trigger: 'mention',
-        background: false
+        background: false,
+        transcriptPath
       });
       newlyBound = true;
     }
@@ -59,6 +61,7 @@ function handleSessionStartOrPreInvocation(eventType, payload) {
     const b = findBot(s, bot.id);
     if (b && b.status !== 'waiting') b.status = 'working';
     if (convId && s.conversationBindings[convId]) {
+      if (transcriptPath) s.conversationBindings[convId].transcriptPath = transcriptPath;
       if (!s.conversationBindings[convId].contextInjectedAt) shouldInject = true;
       s.conversationBindings[convId].contextInjectedAt = nowIso();
     }
@@ -158,8 +161,17 @@ function handlePreToolUse(payload) {
 
 function handleStop(payload) {
   const convId = payload.conversationId || '';
+  const transcriptPath = typeof payload.transcriptPath === 'string' && payload.transcriptPath.trim() ? payload.transcriptPath.trim() : null;
   const termReason = String(payload.terminationReason || '');
   const stopError = payload.error || (termReason === 'ERROR' ? 'The Bot stopped due to an error.' : '');
+  if (convId && transcriptPath) {
+    const cur = loadState();
+    if (cur.conversationBindings?.[convId] && cur.conversationBindings[convId].transcriptPath !== transcriptPath) {
+      mutateState((s) => {
+        if (s.conversationBindings?.[convId]) s.conversationBindings[convId].transcriptPath = transcriptPath;
+      });
+    }
+  }
   if (convId) {
     try {
       syncConversationTranscript(convId, { stopped: true, stopError });

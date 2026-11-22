@@ -36,3 +36,18 @@ test('mention detection finds @name and @id while excluding sender', () => {
   const found = findMentionedBots(bots, 'Hey @Scout please review @bot-atlas notes', 'bot-atlas');
   assert.deepEqual(found.map((b) => b.id), ['bot-scout']);
 });
+
+test('transcript parser resolves explicit hook transcriptPath outside default brain dir', () => {
+  const customDir = join(env.root, 'antigravity-ide', 'brain', 'conv-ide-1', '.system_generated', 'logs');
+  mkdirSync(customDir, { recursive: true });
+  const explicit = join(customDir, 'transcript.jsonl');
+  const lines = [
+    { step_index: 0, type: 'USER_INPUT', created_at: '2026-11-22T11:00:00Z', content: 'Run IDE check' },
+    { step_index: 1, type: 'PLANNER_RESPONSE', source: 'MODEL', status: 'DONE', content: 'IDE check passed.' }
+  ];
+  writeFileSync(explicit, lines.map((l) => JSON.stringify(l)).join('\n') + '\n');
+
+  const turns = parseTranscriptTurns('conv-ide-1', { transcriptPath: explicit });
+  assert.equal(turns.length, 1);
+  assert.equal(turns[0].finalReply, 'IDE check passed.');
+});

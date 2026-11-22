@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // GravityBot maintenance CLI (`sync-agents`, `status`).
 
-import { loadState, resolveStudioProjectId, STUDIO_PROJECT_NAME } from '../src/store/index.mjs';
+import { getDataDir, getSkillsDir, loadState, resolveStudioProjectId, STUDIO_PROJECT_NAME } from '../src/store/index.mjs';
 import { syncAllBotAgents } from '../src/runtime/agent_sync.mjs';
 
 const cmd = process.argv[2] || 'sync-agents';
@@ -16,6 +16,8 @@ if (cmd === 'sync-agents') {
     JSON.stringify(
       {
         schemaVersion: state.schemaVersion,
+        dataDir: getDataDir(),
+        skillsDir: getSkillsDir(),
         studioProject: { name: STUDIO_PROJECT_NAME, projectId: resolveStudioProjectId() },
         sections: (state.sections || []).map((s) => ({ id: s.id, name: s.name })),
         bots: state.bots.map((b) => ({

@@ -13,10 +13,14 @@ const {
   deleteBot,
   deleteSection,
   findBot,
+  getDataDir,
+  getSkillsDir,
   loadState,
   reorderSections,
   resetBotConversation,
+  resolveAppDataDir,
   resolveModel,
+  resolvePluginDataDir,
   resolveStudioProjectId,
   saveSkillToDisk,
   SCHEMA_VERSION,
@@ -115,4 +119,27 @@ test('bot lifecycle: duplicate, reset, skills, and group chats (2–6 members)',
   assert.equal(grp.pinned, true);
 
   deleteBot(dup.id);
+});
+
+test('PLUGIN_DATA resolution separates persistent state & user skills from plugin root', () => {
+  const prevData = process.env.GRAVITYBOT_DATA_DIR;
+  const prevSkills = process.env.GRAVITYBOT_SKILLS_DIR;
+  const prevPluginData = process.env.PLUGIN_DATA;
+  const fakePluginData = join(env.root, 'ide-sim', 'antigravity-ide', 'plugin_data', 'gravitybot');
+
+  try {
+    delete process.env.GRAVITYBOT_DATA_DIR;
+    delete process.env.GRAVITYBOT_SKILLS_DIR;
+    process.env.PLUGIN_DATA = fakePluginData;
+
+    assert.equal(resolvePluginDataDir(), fakePluginData);
+    assert.equal(resolveAppDataDir(), join(env.root, 'ide-sim', 'antigravity-ide'));
+    assert.equal(getDataDir(), fakePluginData);
+    assert.equal(getSkillsDir(), join(fakePluginData, 'skills'));
+  } finally {
+    process.env.GRAVITYBOT_DATA_DIR = prevData;
+    process.env.GRAVITYBOT_SKILLS_DIR = prevSkills;
+    if (prevPluginData === undefined) delete process.env.PLUGIN_DATA;
+    else process.env.PLUGIN_DATA = prevPluginData;
+  }
 });

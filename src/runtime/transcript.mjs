@@ -2,8 +2,8 @@
 // final assistant replies, library references, and surfaced errors.
 
 import { existsSync, readFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
-import { cleanReplyText, getBrainDir } from '../core/index.mjs';
+import { basename, dirname, join } from 'node:path';
+import { cleanReplyText, getCandidateBrainDirs } from '../core/index.mjs';
 
 const URL_RE = /https?:\/\/[^\s)>"'`\]]+/gi;
 
@@ -91,18 +91,31 @@ export function extractLinksFromText(text, conversationId = null) {
   return out;
 }
 
-export function getTranscriptPath(conversationId) {
+export function getTranscriptPath(conversationId, { explicitPath = null, preferFull = false } = {}) {
+  if (explicitPath && existsSync(explicitPath)) {
+    if (!preferFull) return explicitPath;
+    const siblingFull = join(dirname(explicitPath), 'transcript_full.jsonl');
+    return existsSync(siblingFull) ? siblingFull : explicitPath;
+  }
   if (!conversationId) return null;
-  const logsDir = join(getBrainDir(), conversationId, '.system_generated', 'logs');
-  const full = join(logsDir, 'transcript_full.jsonl');
-  if (existsSync(full)) return full;
-  const compact = join(logsDir, 'transcript.jsonl');
-  if (existsSync(compact)) return compact;
+  for (const brainDir of getCandidateBrainDirs()) {
+    const logsDir = join(brainDir, conversationId, '.system_generated', 'logs');
+    const compact = join(logsDir, 'transcript.jsonl');
+    const full = join(logsDir, 'transcript_full.jsonl');
+    if (preferFull) {
+      if (existsSync(full)) return full;
+      if (existsSync(compact)) return compact;
+    } else {
+      if (existsSync(compact)) return compact;
+      if (existsSync(full)) return full;
+    }
+  }
   return null;
 }
 
-export function parseTranscriptTurns(conversationId) {
-  const filePath = getTranscriptPath(conversationId);
+export function parseTranscriptTurns(conversationId, options = {}) {
+  const explicitPath = typeof options === 'string' ? options : options?.transcriptPath || null;
+  const filePath = getTranscriptPath(conversationId, { explicitPath, preferFull: false });
   if (!filePath) return [];
   let lines;
   try {

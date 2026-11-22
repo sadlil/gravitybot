@@ -254,7 +254,7 @@ export function syncConversationTranscript(conversationId, { stopped = false, st
   const runningTurns = (binding.turns || []).filter((t) => t.status === 'running');
   if (runningTurns.length === 0) return null;
 
-  const parsedTurns = parseTranscriptTurns(conversationId);
+  const parsedTurns = parseTranscriptTurns(conversationId, { transcriptPath: binding.transcriptPath });
   const completed = [];
 
   for (const turn of runningTurns) {
@@ -446,7 +446,8 @@ export async function launchBotTurn({
       : null;
 
   if (existingId) {
-    const existingTurns = parseTranscriptTurns(existingId);
+    const existingBinding = state.conversationBindings?.[existingId];
+    const existingTurns = parseTranscriptTurns(existingId, { transcriptPath: existingBinding?.transcriptPath });
     const followUp = senderBot
       ? `[Handoff from ${senderBot.name}]\n${prompt}`
       : skillSlug

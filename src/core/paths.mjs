@@ -1,15 +1,25 @@
 // Environment, filesystem paths, model selection, and Antigravity project scoping.
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { STUDIO_PROJECT_NAME } from './constants.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
+const BUNDLED_SKILL_SLUGS = new Set(['gravitybot']);
+
+function cliDataDirArg() {
+  for (const arg of process.argv.slice(2)) {
+    if (arg.startsWith('--data-dir=')) return arg.slice('--data-dir='.length).trim();
+    if (arg.startsWith('--data_dir=')) return arg.slice('--data_dir='.length).trim();
+  }
+  return '';
+}
 
 export function getPluginRoot() {
-  const rawRoot = resolve(__dirname, '..', '..');
+  const envRoot = process.env.PLUGIN_ROOT?.trim();
+  const rawRoot = envRoot ? resolve(envRoot) : resolve(__dirname, '..', '..');
   try {
     return realpathSync(rawRoot);
   } catch {
@@ -17,11 +27,91 @@ export function getPluginRoot() {
   }
 }
 
+/**
+ * Resolves the active Antigravity product data directory across App (`antigravity`),
+ * IDE (`antigravity-ide`), and CLI (`antigravity-cli`).
+ */
+export function resolveAppDataDir() {
+  const pluginData = process.env.PLUGIN_DATA?.trim();
+  if (pluginData && pluginData.includes('plugin_data')) {
+    // ~/.gemini/<product>/plugin_data/<plugin> -> ~/.gemini/<product>
+    return resolve(pluginData, '..', '..');
+  }
+  if (process.env.ANTIGRAVITY_APP_DATA_DIR?.trim()) {
+    return resolve(process.env.ANTIGRAVITY_APP_DATA_DIR.trim());
+  }
+  if (pluginData) {
+    return resolve(pluginData, '..', '..');
+  }
+  const sidecarData = process.env.ANTIGRAVITY_SIDECAR_DATA_DIR?.trim();
+  if (sidecarData && sidecarData.includes('sidecar_data')) {
+    const idx = sidecarData.indexOf('sidecar_data');
+    return resolve(sidecarData.slice(0, idx));
+  }
+  const geminiRoot = join(homedir(), '.gemini');
+  for (const product of ['antigravity', 'antigravity-ide', 'antigravity-cli']) {
+    const candidate = join(geminiRoot, product);
+    if (existsSync(candidate)) return candidate;
+  }
+  return join(geminiRoot, 'antigravity');
+}
+
+export function resolvePluginDataDir() {
+  const cliDir = cliDataDirArg();
+  if (cliDir) return resolve(cliDir);
+  if (process.env.PLUGIN_DATA?.trim()) {
+    return resolve(process.env.PLUGIN_DATA.trim());
+  }
+  return join(resolveAppDataDir(), 'plugin_data', 'gravitybot');
+}
+
+function migrateLegacyStateIfNeeded(targetDataDir) {
+  const targetState = join(targetDataDir, 'gravitybot_state.json');
+  if (existsSync(targetState)) return;
+  const legacyRoot = resolve(__dirname, '..', '..');
+  let resolvedLegacyRoot = legacyRoot;
+  try {
+    resolvedLegacyRoot = realpathSync(legacyRoot);
+  } catch {
+    // keep raw
+  }
+  const legacyState = join(resolvedLegacyRoot, 'data', 'gravitybot_state.json');
+  if (legacyState === targetState || !existsSync(legacyState)) return;
+  try {
+    mkdirSync(targetDataDir, { recursive: true });
+    copyFileSync(legacyState, targetState);
+  } catch {
+    // ignore best-effort migration failure
+  }
+}
+
+function migrateLegacySkillsIfNeeded(targetSkillsDir) {
+  const legacySkillsDir = join(resolve(__dirname, '..', '..'), 'skills');
+  if (resolve(legacySkillsDir) === resolve(targetSkillsDir) || !existsSync(legacySkillsDir)) return;
+  try {
+    for (const entry of readdirSync(legacySkillsDir, { withFileTypes: true })) {
+      if (!entry.isDirectory() || BUNDLED_SKILL_SLUGS.has(entry.name)) continue;
+      const src = join(legacySkillsDir, entry.name);
+      const dest = join(targetSkillsDir, entry.name);
+      if (!existsSync(dest) && existsSync(join(src, 'SKILL.md'))) {
+        mkdirSync(targetSkillsDir, { recursive: true });
+        cpSync(src, dest, { recursive: true });
+      }
+    }
+  } catch {
+    // ignore best-effort migration failure
+  }
+}
+
 export function getDataDir() {
-  const dir = process.env.GRAVITYBOT_DATA_DIR
-    ? resolve(process.env.GRAVITYBOT_DATA_DIR)
-    : join(getPluginRoot(), 'data');
+  if (process.env.GRAVITYBOT_DATA_DIR?.trim()) {
+    const explicit = resolve(process.env.GRAVITYBOT_DATA_DIR.trim());
+    mkdirSync(explicit, { recursive: true });
+    return explicit;
+  }
+  const dir = resolvePluginDataDir();
   mkdirSync(dir, { recursive: true });
+  migrateLegacyStateIfNeeded(dir);
   return dir;
 }
 
@@ -30,16 +120,29 @@ export function getStatePath() {
 }
 
 export function getBrainDir() {
-  if (process.env.GRAVITYBOT_BRAIN_DIR) return resolve(process.env.GRAVITYBOT_BRAIN_DIR);
+  if (process.env.GRAVITYBOT_BRAIN_DIR?.trim()) return resolve(process.env.GRAVITYBOT_BRAIN_DIR.trim());
   if (isDryRun()) return join(getDataDir(), 'dry-run-brain');
-  return join(homedir(), '.gemini', 'antigravity', 'brain');
+  return join(resolveAppDataDir(), 'brain');
+}
+
+export function getCandidateBrainDirs() {
+  if (process.env.GRAVITYBOT_BRAIN_DIR?.trim()) return [resolve(process.env.GRAVITYBOT_BRAIN_DIR.trim())];
+  if (isDryRun()) return [join(getDataDir(), 'dry-run-brain')];
+  const geminiRoot = join(homedir(), '.gemini');
+  const primary = getBrainDir();
+  const others = ['antigravity', 'antigravity-ide', 'antigravity-cli'].map((p) => join(geminiRoot, p, 'brain'));
+  return Array.from(new Set([primary, ...others]));
 }
 
 export function getSkillsDir() {
-  const dir = process.env.GRAVITYBOT_SKILLS_DIR
-    ? resolve(process.env.GRAVITYBOT_SKILLS_DIR)
-    : join(getPluginRoot(), 'skills');
+  if (process.env.GRAVITYBOT_SKILLS_DIR?.trim()) {
+    const explicit = resolve(process.env.GRAVITYBOT_SKILLS_DIR.trim());
+    mkdirSync(explicit, { recursive: true });
+    return explicit;
+  }
+  const dir = join(getDataDir(), 'skills');
   mkdirSync(dir, { recursive: true });
+  migrateLegacySkillsIfNeeded(dir);
   return dir;
 }
 

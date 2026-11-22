@@ -172,6 +172,7 @@ export function bindConversation(conversationId, fields = {}) {
       background: fields.background !== undefined ? Boolean(fields.background) : existing.background !== undefined ? existing.background : true,
       trigger: fields.trigger || existing.trigger || 'chat',
       title: fields.title || existing.title || `[Bot] ${bot.name}`,
+      transcriptPath: fields.transcriptPath || existing.transcriptPath || null,
       boundAt: existing.boundAt || ts,
       lastActiveAt: ts,
       turns: Array.isArray(existing.turns) ? existing.turns : []
@@ -195,11 +196,12 @@ export function bindConversation(conversationId, fields = {}) {
   });
 }
 
-export function bindConversationToBot(conversationId, botId, { title, trigger = 'manual', background } = {}) {
+export function bindConversationToBot(conversationId, botId, { title, trigger = 'manual', background, transcriptPath = null } = {}) {
   return bindConversation(conversationId, {
     botId,
     title,
     trigger,
+    transcriptPath,
     background: background !== undefined ? background : !['mention', 'mcp_activate', 'studio_bind'].includes(trigger)
   });
 }

@@ -420,6 +420,18 @@ function renderSettingsDlg() {
 
       <div class="gb-setting-row">
         <div>
+          <div class="gb-setting-label">Workspace detail mode</div>
+          <div class="gb-setting-sub">Advanced reveals live XML prompt gauges &amp; byte metrics</div>
+        </div>
+        <div class="gb-seg">
+          ${['simple', 'advanced']
+            .map((m) => `<button type="button" class="${(s.interfaceMode || 'simple') === m ? 'active' : ''}" data-set-ifmode="${m}" aria-pressed="${(s.interfaceMode || 'simple') === m}">${m[0].toUpperCase() + m.slice(1)}</button>`)
+            .join('')}
+        </div>
+      </div>
+
+      <div class="gb-setting-row">
+        <div>
           <label for="selTimezone" class="gb-setting-label">Time zone</label>
           <div class="gb-setting-sub">Used for scheduled Bot routines</div>
         </div>
@@ -473,6 +485,17 @@ function renderSettingsDlg() {
             : ''
         }
       </div>
+
+      <details class="gb-details">
+        <summary>Rules for every Bot ${s.everyBotRules ? '(active)' : ''}</summary>
+        <form id="formEveryBotRules" class="gb-stack">
+          <label for="txtEveryBotRules" class="visually-hidden">Standing rules for every Bot</label>
+          <textarea id="txtEveryBotRules" class="gb-textarea" rows="3" placeholder="e.g. Always cite file paths, prefer concise summaries, run tests before claiming done…">${esc(s.everyBotRules || '')}</textarea>
+          <div class="gb-dlg-foot">
+            <button type="submit" class="gb-btn gb-btn-primary gb-btn-sm">Save global rules</button>
+          </div>
+        </form>
+      </details>
 
       <details class="gb-details">
         <summary>Shared memory across Bots (${shared.length})</summary>

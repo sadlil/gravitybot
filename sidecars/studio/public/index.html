@@ -205,10 +205,18 @@
           <footer class="gb-composer-wrap">
             <div class="gb-composer-inner">
               <div class="gb-picker" id="mentionPicker" hidden></div>
+              <div class="gb-composer-queue" id="composerQueue" hidden></div>
               <div class="gb-composer-chips" id="composerChips" hidden></div>
               <form class="gb-composer" id="composerForm">
                 <label for="composerInput" class="visually-hidden">Message</label>
                 <textarea id="composerInput" class="gb-composer-input" rows="1" placeholder="Message… (type @ for Bots, / for Skills)"></textarea>
+                <label for="composerModelSelect" class="visually-hidden">Model for this message</label>
+                <select id="composerModelSelect" class="gb-composer-model" title="Model for this chat">
+                  <option value="auto">Auto</option>
+                  <option value="pro">Pro</option>
+                  <option value="flash">Flash</option>
+                  <option value="flash_lite">Lite</option>
+                </select>
                 <button type="button" class="gb-stop-btn" id="btnStopTurn" title="Stop current run" aria-label="Stop current run" hidden>
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5" /></svg>
                 </button>

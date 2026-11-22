@@ -180,6 +180,32 @@ test('Studio HTTP API E2E: sections, pinned highlights, editing, chat onboarding
     const { data: promptPrev } = await get(`/api/bots/prompt-preview?botId=${created.bot.id}`);
     assert.ok(promptPrev.preview.sections.length >= 6);
 
+    // 7c. Advanced mode, global rules, section memory, dry-run reset preview, and model override
+    const { data: cfgUpd } = await post('/api/settings/update', {
+      interfaceMode: 'advanced',
+      everyBotRules: 'Always include runnable test commands.'
+    });
+    assert.equal(cfgUpd.settings.interfaceMode, 'advanced');
+    assert.equal(cfgUpd.settings.everyBotRules, 'Always include runnable test commands.');
+
+    const { data: secMem } = await post('/api/section-memory/upsert', {
+      sectionId: secRes.section.id,
+      content: 'Use strict ESM modules across src/'
+    });
+    assert.equal(secMem.sectionMemory.category, 'convention');
+
+    const { data: rstPrev } = await get(`/api/bots/reset-preview?botId=${created.bot.id}`);
+    assert.ok(rstPrev.preview.preservedMemories >= 1);
+    assert.ok(rstPrev.preview.preservedRoutines >= 1);
+
+    const { data: modelChat } = await post('/api/chat/send', {
+      threadId: created.bot.id,
+      text: 'Quick status check',
+      modelOverride: 'flash'
+    });
+    assert.equal(modelChat.launch.model, 'flash');
+    await wait(120);
+
     // 8. Rendered Studio HTML & public brand/app-icon assets resolve cleanly
     const pageHtml = await (await fetch(`${base}/?token=${token}`)).text();
     assert.match(pageHtml, /Google Sans/);

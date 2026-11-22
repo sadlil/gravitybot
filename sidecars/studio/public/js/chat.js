@@ -339,6 +339,54 @@ function renderComposerChips() {
   const el = $('composerChips');
   el.innerHTML = chips.join('');
   el.hidden = chips.length === 0;
+  renderComposerQueue();
+  syncComposerModelSelect();
+}
+
+function isThreadBusy(cur = getSelected()) {
+  if (!cur) return false;
+  if (cur.type === 'group') {
+    return (cur.item.memberIds || []).some((id) => {
+      const mb = getBot(id);
+      return mb && (mb.status === 'working' || pendingApprovalsForBot(id).length > 0);
+    });
+  }
+  return cur.item.status === 'working' || pendingApprovalsForBot(cur.item.id).length > 0;
+}
+
+function syncComposerModelSelect() {
+  const sel = $('composerModelSelect');
+  const cur = getSelected();
+  if (!sel || !cur) return;
+  const override = ui.threadModel?.[cur.item.id];
+  const fallback = cur.type === 'bot' && ['auto', 'pro', 'flash', 'flash_lite'].includes(cur.item.model) ? cur.item.model : 'auto';
+  sel.value = override || fallback;
+}
+
+function renderComposerQueue() {
+  const el = $('composerQueue');
+  const cur = getSelected();
+  if (!el || !cur) return;
+  const list = ui.chatQueue?.[cur.item.id] || [];
+  if (!list.length) {
+    el.hidden = true;
+    el.innerHTML = '';
+    return;
+  }
+  el.hidden = false;
+  el.innerHTML = list
+    .map(
+      (q, idx) => `
+        <div class="gb-queue-row">
+          <span class="gb-queue-text">Queued (${idx + 1}): ${esc(q.text)}</span>
+          <div class="gb-queue-actions">
+            <button type="button" class="gb-btn gb-btn-primary gb-btn-sm" data-queue-now="${idx}">Send now</button>
+            <button type="button" class="gb-mini-btn" data-queue-rm="${idx}" aria-label="Remove queued message">${iconSvg('close', 12)}</button>
+          </div>
+        </div>
+      `
+    )
+    .join('');
 }
 
 function updateMentions() {
@@ -417,24 +465,38 @@ function autosize() {
 
 function updateSendBtn() {
   const ta = $('composerInput');
-  if (ta) $('btnSend').disabled = ui.sending || !ta.value.trim();
+  if (ta) $('btnSend').disabled = !ta.value.trim();
 }
 
-async function sendText(rawText) {
+async function sendText(rawText, { forceNow = false } = {}) {
   const cur = getSelected();
   const text = String(rawText || '').trim();
-  if (!cur || !text || ui.sending) return;
-  ui.sending = true;
+  if (!cur || !text) return;
+
   const replyToId = ui.replyToId;
   const skillSlug = ui.skillSlug || null;
+  const modelOverride = ui.threadModel?.[cur.item.id] || $('composerModelSelect')?.value || null;
   ui.replyToId = null;
   ui.skillSlug = null;
   $('composerInput').value = '';
   autosize();
   renderComposerChips();
   updateSendBtn();
+
+  // Park in-flight follow-ups when the thread is busy so messages auto-drain cleanly when finished
+  if (!forceNow && (ui.sending || isThreadBusy(cur))) {
+    ui.chatQueue = ui.chatQueue || {};
+    ui.chatQueue[cur.item.id] = ui.chatQueue[cur.item.id] || [];
+    ui.chatQueue[cur.item.id].push({ text, replyToId, skillSlug, modelOverride });
+    renderComposerQueue();
+    showToast('Queued — will send when current run finishes');
+    $('composerInput')?.focus();
+    return;
+  }
+
+  ui.sending = true;
   try {
-    await api('/api/chat/send', { threadId: cur.item.id, text, replyToId, skillSlug });
+    await api('/api/chat/send', { threadId: cur.item.id, text, replyToId, skillSlug, modelOverride });
     renderTranscript(true);
   } catch (err) {
     $('composerInput').value = text;
@@ -445,5 +507,58 @@ async function sendText(rawText) {
     ui.sending = false;
     updateSendBtn();
     $('composerInput')?.focus();
+  }
+}
+
+async function sendQueuedNow(idx) {
+  const cur = getSelected();
+  if (!cur) return;
+  const list = ui.chatQueue?.[cur.item.id] || [];
+  const picked = list[idx];
+  if (!picked) return;
+  list.splice(idx, 1);
+  renderComposerQueue();
+  try {
+    if (isThreadBusy(cur)) {
+      await api('/api/chat/stop', { threadId: cur.item.id });
+    }
+    await api('/api/chat/send', {
+      threadId: cur.item.id,
+      text: picked.text,
+      replyToId: picked.replyToId || null,
+      skillSlug: picked.skillSlug || null,
+      modelOverride: picked.modelOverride || null
+    });
+    renderTranscript(true);
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+async function drainChatQueues() {
+  if (ui.sending || !ui.chatQueue) return;
+  for (const [threadId, list] of Object.entries(ui.chatQueue)) {
+    if (!Array.isArray(list) || !list.length) continue;
+    const target = getGroup(threadId) ? { type: 'group', item: getGroup(threadId) } : getBot(threadId) ? { type: 'bot', item: getBot(threadId) } : null;
+    if (!target || isThreadBusy(target)) continue;
+    const batch = list.splice(0, list.length);
+    renderComposerQueue();
+    const mergedText = batch.map((b) => b.text).join('\n\n');
+    const first = batch[0];
+    ui.sending = true;
+    try {
+      await api('/api/chat/send', {
+        threadId,
+        text: mergedText,
+        replyToId: first.replyToId || null,
+        skillSlug: first.skillSlug || null,
+        modelOverride: first.modelOverride || null
+      });
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      ui.sending = false;
+    }
+    break;
   }
 }

@@ -358,6 +358,7 @@ export async function launchBotTurn({
   prompt,
   title,
   skillSlug,
+  modelOverride = null,
   routineName,
   routineId = null,
   runId = null,
@@ -378,7 +379,7 @@ export async function launchBotTurn({
   const group = groupId ? findGroup(state, groupId) : null;
   const targetThreadId = group ? group.id : bot.id;
   const targetType = group ? 'group' : 'bot';
-  const model = resolveModel(bot);
+  const model = modelOverride && modelOverride !== 'auto' ? String(modelOverride).trim() : resolveModel(bot);
   const tz = resolveTimezone(state.settings);
   const background = Boolean(routineId || trigger.startsWith('routine:') || trigger === 'webhook');
 
@@ -709,7 +710,7 @@ export function cancelThreadTurns(threadId) {
   return { stoppedCount };
 }
 
-export async function sendChatMessage({ threadId, text, skillSlug = null, replyToId = null }) {
+export async function sendChatMessage({ threadId, text, skillSlug = null, replyToId = null, modelOverride = null }) {
   const raw = String(text || '').trim();
   if (!raw) throw new Error('Message cannot be empty.');
   const state = loadState();
@@ -742,6 +743,7 @@ export async function sendChatMessage({ threadId, text, skillSlug = null, replyT
           groupId: group.id,
           prompt: raw,
           skillSlug: skillSlug || undefined,
+          modelOverride,
           hopCount: 0,
           reuseThread: true,
           trigger: 'group_chat'
@@ -772,6 +774,7 @@ export async function sendChatMessage({ threadId, text, skillSlug = null, replyT
     botId: bot.id,
     prompt: raw,
     skillSlug: skillSlug || undefined,
+    modelOverride,
     reuseThread: true,
     trigger: 'chat'
   });

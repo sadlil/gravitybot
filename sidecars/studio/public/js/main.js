@@ -5,6 +5,12 @@ let snapshot = window.__INITIAL_BOOTSTRAP__ || null;
 const ui = {
   selectedId: loadPref('selectedId', null),
   drawerOpen: false,
+  drawerTab: 'overview',
+  promptPreview: null,
+  promptPreviewKey: '',
+  promptPreviewFetching: '',
+  chatQueue: {},
+  threadModel: {},
   mobileView: window.location.pathname === '/sidebar' ? 'list' : 'chat',
   avatarPickerOpen: false,
   hiddenOpen: false,
@@ -166,6 +172,7 @@ function applySnapshot(next) {
     api('/api/threads/mark-read', { threadId: cur.item.id }).catch(() => {});
   }
   renderAll();
+  drainChatQueues().catch(() => {});
 }
 
 function hidePopoverEl(el) {
@@ -492,7 +499,106 @@ function bindEvents() {
     const mItem = t.closest('[data-mention-i]');
     if (mItem) { insertMention(Number(mItem.dataset.mentionI)); return; }
 
+    // Composer queue actions
+    const qNow = t.closest('[data-queue-now]');
+    if (qNow) { sendQueuedNow(Number(qNow.dataset.queueNow)); return; }
+    const qRm = t.closest('[data-queue-rm]');
+    if (qRm) {
+      const cur = getSelected();
+      if (cur && ui.chatQueue?.[cur.item.id]) {
+        ui.chatQueue[cur.item.id].splice(Number(qRm.dataset.queueRm), 1);
+        renderComposerQueue();
+      }
+      return;
+    }
+
     // Drawer interactions
+    const dTab = t.closest('[data-drawer-tab]');
+    if (dTab) { ui.drawerTab = dTab.dataset.drawerTab; renderDrawer(true); return; }
+    if (t.closest('#btnDrawerExportBot')) {
+      const cur = getSelected();
+      if (cur?.type === 'bot') openPackageDlg({ mode: 'export', botId: cur.item.id });
+      return;
+    }
+    if (t.closest('#btnDrawerAskRoutine')) {
+      const cur = getSelected();
+      if (cur?.type === 'bot') {
+        $('composerInput').value = 'Every weekday at 9am ';
+        autosize();
+        updateSendBtn();
+        $('composerInput').focus();
+      }
+      return;
+    }
+    const restRev = t.closest('[data-restore-rev]');
+    if (restRev) {
+      const cur = getSelected();
+      if (cur?.type === 'bot') {
+        api('/api/bots/restore-revision', { botId: cur.item.id, revisionId: restRev.dataset.restoreRev })
+          .then(() => showToast('Restored profile version'))
+          .catch((err) => showToast(err.message));
+      }
+      return;
+    }
+    const confMem = t.closest('[data-confirm-mem]');
+    if (confMem) {
+      const cur = getSelected();
+      if (cur?.type === 'bot') {
+        api('/api/memories/confirm', { botId: cur.item.id, memoryId: confMem.dataset.confirmMem }).then(() => showToast('Memory confirmed & active'));
+      }
+      return;
+    }
+    const revMj = t.closest('[data-revert-mj]');
+    if (revMj) {
+      const cur = getSelected();
+      if (cur?.type === 'bot') {
+        api('/api/memories/revert', { botId: cur.item.id, journalId: revMj.dataset.revertMj }).then(() => showToast('Memory change reverted'));
+      }
+      return;
+    }
+    const delSecMem = t.closest('[data-del-secmem]');
+    if (delSecMem) {
+      api('/api/section-memory/delete', { sectionId: delSecMem.dataset.secId, id: delSecMem.dataset.delSecmem }).then(() => showToast('Section memory removed'));
+      return;
+    }
+    if (t.closest('#btnRunDream')) {
+      const cur = getSelected();
+      if (cur?.type === 'bot') {
+        api('/api/bots/dream', { botId: cur.item.id }).then((res) => {
+          const mc = res.dream?.candidateMemories?.length || 0;
+          const ic = res.dream?.suggestedIdeas?.length || 0;
+          showToast(mc || ic ? `Dream found ${mc} memory candidate(s) & ${ic} idea(s)` : 'Memory is already consolidated');
+        });
+      }
+      return;
+    }
+    if (t.closest('#btnTidyMem')) {
+      const cur = getSelected();
+      if (cur?.type === 'bot') {
+        api('/api/memories/tidy', { botId: cur.item.id }).then((res) => {
+          showToast(res.tidy?.archivedDelta ? `Tidied ${res.tidy.archivedDelta} expired/duplicate item(s)` : 'Memory is already tidy');
+        });
+      }
+      return;
+    }
+    const applyIdea = t.closest('[data-apply-idea]');
+    if (applyIdea) {
+      const cur = getSelected();
+      if (cur?.type === 'bot') {
+        api('/api/bots/dismiss-idea', { botId: cur.item.id, ideaId: applyIdea.dataset.applyIdea }).catch(() => {});
+        $('composerInput').value = `Every weekday at 9am: ${applyIdea.dataset.ideaPrompt}`;
+        autosize();
+        updateSendBtn();
+        $('composerInput').focus();
+      }
+      return;
+    }
+    const disIdea = t.closest('[data-dismiss-idea]');
+    if (disIdea) {
+      const cur = getSelected();
+      if (cur?.type === 'bot') api('/api/bots/dismiss-idea', { botId: cur.item.id, ideaId: disIdea.dataset.dismissIdea });
+      return;
+    }
     if (t.closest('#btnToggleAvatarPick')) { ui.avatarPickerOpen = !ui.avatarPickerOpen; renderDrawer(true); return; }
     if (t.closest('#btnDrawerPinBot')) {
       const cur = getSelected();
@@ -557,7 +663,19 @@ function bindEvents() {
     }
     if (t.closest('#btnClearBot')) {
       const cur = getSelected();
-      if (cur?.type === 'bot') confirmAction('Clear messages?', 'Clears chat messages while keeping saved memory and routines.', () => api('/api/messages/clear', { threadId: cur.item.id }).then(() => showToast('Chat cleared')), 'Clear');
+      if (cur?.type === 'bot') {
+        api(`/api/bots/reset-preview?botId=${encodeURIComponent(cur.item.id)}`)
+          .then((res) => {
+            const p = res.preview || {};
+            confirmAction(
+              'Clear messages?',
+              `Clears ${p.messageCount || 0} chat message(s). Preserves ${p.preservedMemories || 0} saved memories and ${p.preservedRoutines || 0} routine(s).`,
+              () => api('/api/messages/clear', { threadId: cur.item.id }).then(() => showToast('Chat cleared')),
+              'Clear'
+            );
+          })
+          .catch(() => confirmAction('Clear messages?', 'Clears chat messages while keeping saved memory and routines.', () => api('/api/messages/clear', { threadId: cur.item.id }).then(() => showToast('Chat cleared')), 'Clear'));
+      }
       return;
     }
     const sm = t.closest('[data-set-mascot]');
@@ -567,7 +685,19 @@ function bindEvents() {
     if (t.closest('#btnWatchConv')) { const c = $('btnWatchConv').dataset.conv; if (c) window.sidecar?.ui?.toggleConversation(c); return; }
     if (t.closest('#btnResetBot')) {
       const cur = getSelected();
-      if (cur?.type === 'bot') confirmAction('Reset chat?', 'Starts a fresh conversation. Memory and routines are kept.', () => api('/api/bots/reset', { botId: cur.item.id }).then(() => showToast('Chat reset')), 'Reset');
+      if (cur?.type === 'bot') {
+        api(`/api/bots/reset-preview?botId=${encodeURIComponent(cur.item.id)}`)
+          .then((res) => {
+            const p = res.preview || {};
+            confirmAction(
+              'Reset chat?',
+              `Starts a fresh session (clears ${p.messageCount || 0} message(s) across ${p.conversationCount || 0} session(s)). Keeps ${p.preservedMemories || 0} memories, ${p.preservedRoutines || 0} routine(s), and ${p.preservedSkills || 0} skill(s).`,
+              () => api('/api/bots/reset', { botId: cur.item.id }).then(() => showToast('Chat reset')),
+              'Reset'
+            );
+          })
+          .catch(() => confirmAction('Reset chat?', 'Starts a fresh conversation. Memory and routines are kept.', () => api('/api/bots/reset', { botId: cur.item.id }).then(() => showToast('Chat reset')), 'Reset'));
+      }
       return;
     }
     if (t.closest('#btnDeleteBot')) {
@@ -622,6 +752,8 @@ function bindEvents() {
     // Settings
     const appBtn = t.closest('[data-set-appearance]');
     if (appBtn) { api('/api/settings/update', { appearance: appBtn.dataset.setAppearance }); return; }
+    const ifBtn = t.closest('[data-set-ifmode]');
+    if (ifBtn) { api('/api/settings/update', { interfaceMode: ifBtn.dataset.setIfmode }).then(() => showToast(`Switched to ${ifBtn.dataset.setIfmode} mode`)); return; }
     if (t.closest('#btnToggleRules')) { ui.rulesExpanded = !ui.rulesExpanded; renderSettingsDlg(); return; }
     const delRule = t.closest('[data-del-rule]');
     if (delRule) { api('/api/rules/delete', { id: delRule.dataset.delRule }); return; }
@@ -782,6 +914,21 @@ function bindEvents() {
           .then(() => { if ($('newBotMemInput')) $('newBotMemInput').value = ''; showToast('Memory saved'); })
           .catch((err) => showToast(err.message));
       }
+    } else if (f.id === 'formAddSecMem') {
+      e.preventDefault();
+      const secId = f.dataset.secId;
+      const val = $('newSecMemInput')?.value.trim();
+      if (secId && val) {
+        api('/api/section-memory/upsert', { sectionId: secId, content: val, category: 'convention' })
+          .then(() => { if ($('newSecMemInput')) $('newSecMemInput').value = ''; showToast('Section memory saved'); })
+          .catch((err) => showToast(err.message));
+      }
+    } else if (f.id === 'formEveryBotRules') {
+      e.preventDefault();
+      const val = $('txtEveryBotRules')?.value ?? '';
+      api('/api/settings/update', { everyBotRules: val })
+        .then(() => showToast('Global Bot rules saved'))
+        .catch((err) => showToast(err.message));
     } else if (f.id === 'formAddSharedMem') {
       e.preventDefault();
       const val = $('newSharedMemInput')?.value.trim();
@@ -847,6 +994,31 @@ function bindEvents() {
       const cur = getSelected();
       if (cur?.type === 'bot') {
         api('/api/bots/upsert', { id: cur.item.id, sectionId: t.value || null }).then(() => showToast('Section updated'));
+      }
+    } else if (t.id === 'drawerBotModel') {
+      const cur = getSelected();
+      if (cur?.type === 'bot') {
+        api('/api/bots/upsert', { id: cur.item.id, model: t.value || 'auto' }).then(() => showToast('Default model updated'));
+      }
+    } else if (t.id === 'composerModelSelect') {
+      const cur = getSelected();
+      if (cur) {
+        ui.threadModel = ui.threadModel || {};
+        ui.threadModel[cur.item.id] = t.value;
+      }
+    } else if (t.dataset?.muteMem) {
+      const cur = getSelected();
+      if (cur?.type === 'bot') {
+        api('/api/memories/upsert', { botId: cur.item.id, memoryId: t.dataset.muteMem, enabled: t.checked });
+      }
+    } else if (t.dataset?.toggleBotSkill) {
+      const cur = getSelected();
+      if (cur?.type === 'bot') {
+        const slug = t.dataset.toggleBotSkill;
+        const nextSkills = t.checked
+          ? Array.from(new Set([...(cur.item.skills || []), slug]))
+          : (cur.item.skills || []).filter((s) => s !== slug);
+        api('/api/bots/upsert', { id: cur.item.id, skills: nextSkills }).then(() => showToast(t.checked ? `Assigned /${slug}` : `Unassigned /${slug}`));
       }
     } else if (t.id === 'drawerGroupName') {
       const cur = getSelected();

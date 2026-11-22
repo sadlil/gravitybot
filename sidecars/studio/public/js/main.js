@@ -12,6 +12,9 @@ const ui = {
   expandedAct: new Set(),
   lastTranscriptSig: '',
   replyToId: null,
+  skillSlug: null,
+  showAllLib: false,
+  showAllMem: false,
   renamingId: null,
   activeRoutineId: null,
   sending: false,
@@ -107,16 +110,19 @@ function renderFirstBotPickers() {
   $('emptyMascotPreview').innerHTML = mascotSvg(ui.firstMascot, ui.firstColor, 62);
   $('firstMascotRow').innerHTML = MASCOTS.map(
     (m) =>
-      `<button type="button" class="gb-mascot-choice ${m === ui.firstMascot ? 'active' : ''}" data-first-mascot="${m}" title="${MASCOT_LABELS[m] || m}" aria-label="${MASCOT_LABELS[m] || m}">${mascotSvg(m, ui.firstColor, 26)}</button>`
+      `<button type="button" class="gb-mascot-choice ${m === ui.firstMascot ? 'active' : ''}" data-first-mascot="${m}" title="${MASCOT_LABELS[m] || m}" aria-label="${MASCOT_LABELS[m] || m}" aria-pressed="${m === ui.firstMascot}">${mascotSvg(m, ui.firstColor, 26)}</button>`
   ).join('');
   $('firstColorRow').innerHTML = COLORS.map(
-    (c) => `<button type="button" class="gb-swatch ${c === ui.firstColor ? 'active' : ''}" style="background:${c}" data-first-color="${c}" aria-label="${c}"></button>`
+    (c) => `<button type="button" class="gb-swatch ${c === ui.firstColor ? 'active' : ''}" style="background:${c}" data-first-color="${c}" aria-label="${esc(COLOR_NAMES[c] || c)} color" aria-pressed="${c === ui.firstColor}"></button>`
   ).join('');
 }
 
 function selectThread(id) {
   ui.selectedId = id;
   ui.replyToId = null;
+  ui.skillSlug = null;
+  ui.showAllLib = false;
+  ui.showAllMem = false;
   ui.avatarPickerOpen = false;
   ui.mobileView = 'chat';
   savePref('selectedId', id);
@@ -157,9 +163,27 @@ function applySnapshot(next) {
   renderAll();
 }
 
+function hidePopoverEl(el) {
+  if (!el) return;
+  el.classList.remove('is-open');
+  if (typeof el.hidePopover === 'function') {
+    try { el.hidePopover(); } catch { /* already closed */ }
+  }
+}
+
+function positionNewMenuFallback() {
+  if ('anchorName' in document.documentElement.style) return;
+  const btn = $('btnPlus');
+  const menu = $('newMenu');
+  if (!btn || !menu) return;
+  const r = btn.getBoundingClientRect();
+  menu.style.top = `${Math.max(8, r.bottom + 4)}px`;
+  menu.style.left = `${Math.max(8, Math.min(r.right - 192, window.innerWidth - 200))}px`;
+}
+
 function closePopovers() {
-  $('newMenu').hidden = true;
-  $('contextMenu').hidden = true;
+  hidePopoverEl($('newMenu'));
+  hidePopoverEl($('contextMenu'));
   $('mentionPicker').hidden = true;
   ui.mentionItems = [];
 }
@@ -184,25 +208,46 @@ async function poll() {
 // ---------------------------------------------------------------------------
 
 function bindEvents() {
-  document.querySelectorAll('dialog.gb-dialog').forEach((d) => {
-    d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
-  });
+  if (!('closedBy' in HTMLDialogElement.prototype)) {
+    document.querySelectorAll('dialog.gb-dialog').forEach((d) => {
+      d.addEventListener('click', (e) => {
+        if (e.target !== d) return;
+        const rect = d.getBoundingClientRect();
+        const inside =
+          rect.top <= e.clientY &&
+          e.clientY <= rect.top + rect.height &&
+          rect.left <= e.clientX &&
+          e.clientX <= rect.left + rect.width;
+        if (!inside) d.close();
+      });
+    });
+  }
 
   document.addEventListener('click', (e) => {
     const t = e.target;
     const closeId = t.closest('[data-close-dlg]')?.dataset.closeDlg;
     if (closeId) { closeDlg(closeId); return; }
 
-    if (!t.closest('.gb-menu-anchor') && !t.closest('#contextMenu') && !t.closest('[data-quick-more]')) {
-      $('newMenu').hidden = true;
-      $('contextMenu').hidden = true;
+    if (!('popover' in HTMLElement.prototype)) {
+      if (!t.closest('.gb-menu-anchor') && !t.closest('#contextMenu') && !t.closest('[data-quick-more]')) {
+        hidePopoverEl($('newMenu'));
+        hidePopoverEl($('contextMenu'));
+      }
     }
 
     const ctxI = t.closest('[data-ctx-i]');
     if (ctxI) {
       const fn = $('contextMenu')._items?.[Number(ctxI.dataset.ctxI)]?.fn;
-      $('contextMenu').hidden = true;
+      hidePopoverEl($('contextMenu'));
       if (fn) Promise.resolve(fn()).catch((err) => showToast(err.message));
+      return;
+    }
+
+    // First-bot starter focus chips & pickers
+    const ff = t.closest('[data-first-focus]');
+    if (ff && $('firstBotPrompt')) {
+      $('firstBotPrompt').value = ff.dataset.firstFocus;
+      $('firstBotName')?.value ? $('firstBotPrompt').focus() : $('firstBotName')?.focus();
       return;
     }
 
@@ -241,6 +286,17 @@ function bindEvents() {
     if (togSec) {
       const sec = getSection(togSec.dataset.toggleSection);
       if (sec) api('/api/sections/upsert', { id: sec.id, collapsed: !sec.collapsed });
+      return;
+    }
+    const secMove = t.closest('[data-sec-move]');
+    if (secMove) {
+      const ids = getSections().map((s) => s.id);
+      const idx = ids.indexOf(secMove.dataset.secId);
+      const swap = secMove.dataset.secMove === 'up' ? idx - 1 : idx + 1;
+      if (idx >= 0 && swap >= 0 && swap < ids.length) {
+        [ids[idx], ids[swap]] = [ids[swap], ids[idx]];
+        api('/api/sections/reorder', { orderedIds: ids });
+      }
       return;
     }
     const secAdd = t.closest('[data-sec-add-bot]');
@@ -285,6 +341,8 @@ function bindEvents() {
     // Sidebar selection & unhide
     const unhide = t.closest('[data-unhide]');
     if (unhide) { api('/api/bots/upsert', { id: unhide.dataset.unhide, hidden: false }); return; }
+    const selBtn = t.closest('[data-select-thread]');
+    if (selBtn) { selectThread(selBtn.dataset.selectThread); return; }
     const row = t.closest('.gb-row[data-thread-id]');
     if (row && !t.closest('input') && !t.closest('[data-stop]')) { selectThread(row.dataset.threadId); return; }
 
@@ -314,16 +372,37 @@ function bindEvents() {
     }
     if (t.closest('[data-edit-rules]')) { openSettingsDlg({ expandRules: true }); return; }
 
-    // Handoff jump & message actions
+    // Handoff jump, reactions, skills & message actions
     const jump = t.closest('[data-jump-thread]');
     if (jump?.dataset.jumpThread) { selectThread(jump.dataset.jumpThread); return; }
+    const reactBtn = t.closest('[data-react-msg]');
+    if (reactBtn) {
+      const cur = getSelected();
+      if (cur) api('/api/messages/react', { threadId: cur.item.id, messageId: reactBtn.dataset.reactMsg, emoji: reactBtn.dataset.emoji });
+      return;
+    }
     const rep = t.closest('[data-reply-msg]');
     if (rep) { ui.replyToId = rep.dataset.replyMsg; renderComposerChips(); $('composerInput')?.focus(); return; }
     if (t.closest('[data-clear-reply]')) { ui.replyToId = null; renderComposerChips(); return; }
+    if (t.closest('[data-clear-skill]')) { ui.skillSlug = null; renderComposerChips(); return; }
+    const useSkill = t.closest('[data-use-skill]');
+    if (useSkill) {
+      ui.skillSlug = useSkill.dataset.useSkill;
+      renderComposerChips();
+      $('composerInput')?.focus();
+      showToast(`Skill /${ui.skillSlug} attached`);
+      return;
+    }
     const cpyMsg = t.closest('[data-copy-msg]');
     if (cpyMsg) { const m = getSelected()?.item.messages?.find((x) => x.id === cpyMsg.dataset.copyMsg); if (m) copyText(m.text); return; }
     const delMsg = t.closest('[data-del-msg]');
-    if (delMsg) { const cur = getSelected(); if (cur) api('/api/messages/delete', { threadId: cur.item.id, messageId: delMsg.dataset.delMsg }); return; }
+    if (delMsg) {
+      const cur = getSelected();
+      if (cur) {
+        confirmAction('Delete message?', 'Removes this message from the thread.', () => api('/api/messages/delete', { threadId: cur.item.id, messageId: delMsg.dataset.delMsg }));
+      }
+      return;
+    }
     const cpyCode = t.closest('[data-copy-code]');
     if (cpyCode) { copyText(cpyCode.parentElement?.querySelector('code')?.textContent || '', 'Code copied'); return; }
     const cpyVal = t.closest('[data-copy-val]');
@@ -348,6 +427,57 @@ function bindEvents() {
     if (t.closest('#btnDrawerEditBot')) {
       const cur = getSelected();
       if (cur?.type === 'bot') openEditBotDlg(cur.item.id);
+      return;
+    }
+    if (t.closest('#btnDrawerEditInstructions')) {
+      const cur = getSelected();
+      if (cur?.type === 'bot') openEditBotDlg(cur.item.id, { expandAdvanced: true });
+      return;
+    }
+    if (t.closest('#btnCloneBot')) {
+      const cur = getSelected();
+      if (cur?.type === 'bot') {
+        api('/api/bots/clone', { botId: cur.item.id }).then((res) => {
+          selectThread(res.bot.id);
+          showToast(`Duplicated ${res.bot.name}`);
+        });
+      }
+      return;
+    }
+    if (t.closest('#btnToggleAllLib')) { ui.showAllLib = !ui.showAllLib; renderDrawer(true); return; }
+    if (t.closest('#btnToggleAllMem')) { ui.showAllMem = !ui.showAllMem; renderDrawer(true); return; }
+    const pinLib = t.closest('[data-pin-lib]');
+    if (pinLib) {
+      const cur = getSelected();
+      if (cur?.type === 'bot') api('/api/library/pin', { botId: cur.item.id, itemId: pinLib.dataset.pinLib, pinned: pinLib.dataset.pinned !== '1' });
+      return;
+    }
+    const openFile = t.closest('[data-open-file]');
+    if (openFile?.dataset.openFile) {
+      const rawPath = openFile.dataset.openFile;
+      const fileUri = rawPath.startsWith('file://') ? rawPath : rawPath.startsWith('/') ? `file://${rawPath}` : '';
+      if (fileUri && window.sidecar?.ui?.toggleAuxPane) {
+        window.sidecar.ui.toggleAuxPane({ tabType: 'fileView', uri: fileUri });
+      } else {
+        copyText(rawPath, 'File path copied');
+      }
+      return;
+    }
+    const pinMem = t.closest('[data-pin-mem]');
+    if (pinMem) {
+      const cur = getSelected();
+      if (cur?.type === 'bot') api('/api/memories/upsert', { botId: cur.item.id, memoryId: pinMem.dataset.pinMem, pinned: pinMem.dataset.pinned !== '1' });
+      return;
+    }
+    const delMem = t.closest('[data-del-mem]');
+    if (delMem) {
+      const cur = getSelected();
+      if (cur?.type === 'bot') api('/api/memories/delete', { botId: cur.item.id, memoryId: delMem.dataset.delMem }).then(() => showToast('Memory removed'));
+      return;
+    }
+    if (t.closest('#btnClearBot')) {
+      const cur = getSelected();
+      if (cur?.type === 'bot') confirmAction('Clear messages?', 'Clears chat messages while keeping saved memory and routines.', () => api('/api/messages/clear', { threadId: cur.item.id }).then(() => showToast('Chat cleared')), 'Clear');
       return;
     }
     const sm = t.closest('[data-set-mascot]');
@@ -393,8 +523,21 @@ function bindEvents() {
       if (r) { closeDlg('dlgRoutine'); selectThread(r.botId); $('composerInput').value = `Change my "${r.name}" routine: `; autosize(); updateSendBtn(); $('composerInput').focus(); }
       return;
     }
+    const rtRotate = t.closest('[data-rt-rotate]');
+    if (rtRotate) {
+      api('/api/routines/rotate-key', { routineId: rtRotate.dataset.rtRotate }).then(() => showToast('Webhook key rotated'));
+      return;
+    }
     const rtDel = t.closest('[data-rt-del]');
-    if (rtDel) { closeDlg('dlgRoutine'); api('/api/routines/delete', { routineId: rtDel.dataset.rtDel }).then(() => showToast('Routine deleted')); return; }
+    if (rtDel) {
+      const rid = rtDel.dataset.rtDel;
+      const rt = (snapshot?.routines || []).find((x) => x.id === rid);
+      confirmAction(`Delete "${rt?.name || 'routine'}"?`, 'Removes this scheduled routine and its run history.', () => {
+        closeDlg('dlgRoutine');
+        return api('/api/routines/delete', { routineId: rid }).then(() => showToast('Routine deleted'));
+      });
+      return;
+    }
 
     // Settings
     const appBtn = t.closest('[data-set-appearance]');
@@ -402,6 +545,8 @@ function bindEvents() {
     if (t.closest('#btnToggleRules')) { ui.rulesExpanded = !ui.rulesExpanded; renderSettingsDlg(); return; }
     const delRule = t.closest('[data-del-rule]');
     if (delRule) { api('/api/rules/delete', { id: delRule.dataset.delRule }); return; }
+    const delShared = t.closest('[data-del-shared]');
+    if (delShared) { api('/api/shared-memory/delete', { id: delShared.dataset.delShared }); return; }
     if (t.closest('#btnOpenShortcuts')) { closeDlg('dlgSettings'); openShortcutsDlg(); return; }
 
     // Palette
@@ -415,19 +560,31 @@ function bindEvents() {
 
   // Top-level controls
   $('btnOpenPalette').addEventListener('click', openPalette);
-  $('btnPlus').addEventListener('click', (e) => {
-    e.stopPropagation();
-    const m = $('newMenu');
-    m.hidden = !m.hidden;
-    $('btnPlus').setAttribute('aria-expanded', String(!m.hidden));
+  $('newMenu').addEventListener('toggle', (e) => {
+    if (e.newState === 'open') positionNewMenuFallback();
   });
+  if (!('popover' in HTMLElement.prototype)) {
+    $('btnPlus').addEventListener('click', (e) => {
+      e.stopPropagation();
+      const m = $('newMenu');
+      const open = m.classList.toggle('is-open');
+      if (open) positionNewMenuFallback();
+    });
+  }
   $('newMenu').addEventListener('click', (e) => {
     const act = e.target.closest('[data-new-action]')?.dataset.newAction;
     if (!act) return;
-    $('newMenu').hidden = true;
+    hidePopoverEl($('newMenu'));
     if (act === 'bot') openCreateBotDlg();
     else if (act === 'section') openSectionDlg();
     else if (act === 'group') openNewGroupDlg();
+  });
+  $('btnStopTurn')?.addEventListener('click', () => {
+    const cur = getSelected();
+    if (!cur) return;
+    api('/api/chat/stop', { threadId: cur.item.id })
+      .then(() => showToast('Stopped current run'))
+      .catch((err) => showToast(err.message));
   });
   $('btnToggleHidden').addEventListener('click', () => { ui.hiddenOpen = !ui.hiddenOpen; renderSidebar(); });
   $('btnOpenSettings').addEventListener('click', () => openSettingsDlg());
@@ -476,9 +633,20 @@ function bindEvents() {
   };
   $('rosterList').addEventListener('keydown', (e) => {
     const inp = e.target.closest('.gb-rename-input');
-    if (!inp) return;
-    if (e.key === 'Enter') { e.preventDefault(); commitRename(inp); }
-    if (e.key === 'Escape') { ui.renamingId = null; renderSidebar(); }
+    if (inp) {
+      if (e.key === 'Enter') { e.preventDefault(); commitRename(inp); }
+      if (e.key === 'Escape') { ui.renamingId = null; renderSidebar(true); }
+      return;
+    }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      const rowBtns = [...$('rosterList').querySelectorAll('.gb-row-main[data-select-thread]')];
+      const curIdx = rowBtns.indexOf(document.activeElement);
+      if (curIdx >= 0 && rowBtns.length > 1) {
+        e.preventDefault();
+        const nextIdx = (curIdx + (e.key === 'ArrowDown' ? 1 : -1) + rowBtns.length) % rowBtns.length;
+        rowBtns[nextIdx]?.focus();
+      }
+    }
   });
   $('rosterList').addEventListener('focusout', (e) => {
     const inp = e.target.closest('.gb-rename-input');
@@ -491,22 +659,30 @@ function bindEvents() {
     if (f.id === 'formFirstBot') {
       e.preventDefault();
       const name = $('firstBotName').value.trim();
+      const initialPrompt = $('firstBotPrompt')?.value.trim() || '';
       if (!name) return;
       try {
         const res = await api('/api/bots/upsert', { name, mascot: ui.firstMascot, color: ui.firstColor });
         selectThread(res.bot.id);
+        if (initialPrompt) await sendText(initialPrompt);
       } catch (err) { showToast(err.message); }
     } else if (f.id === 'formBot') {
       e.preventDefault();
       const name = $('botDlgName').value.trim();
       if (!name) return;
+      const splitLines = (v) => String(v || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
       const payload = {
         name,
         label: $('botDlgLabel').value.trim(),
         mascot: ui.botDlg.mascot,
         color: ui.botDlg.color,
         sectionId: $('botDlgSection').value || null,
-        pinned: Boolean($('botDlgPinned').checked)
+        pinned: Boolean($('botDlgPinned').checked),
+        instructions: $('botDlgInstructions')?.value.trim() ?? '',
+        model: $('botDlgModel')?.value || 'auto',
+        antiJobs: splitLines($('botDlgAntiJobs')?.value),
+        approvalBoundaries: splitLines($('botDlgBoundaries')?.value),
+        notifications: $('botDlgNotifications') ? Boolean($('botDlgNotifications').checked) : true
       };
       if (ui.botDlg.id) payload.id = ui.botDlg.id;
       try {
@@ -515,6 +691,23 @@ function bindEvents() {
         if (!ui.botDlg.id) selectThread(res.bot.id);
         showToast(ui.botDlg.id ? `Updated ${res.bot.name}` : `Created ${res.bot.name}`);
       } catch (err) { showToast(err.message); }
+    } else if (f.id === 'formAddBotMem') {
+      e.preventDefault();
+      const cur = getSelected();
+      const val = $('newBotMemInput')?.value.trim();
+      if (cur?.type === 'bot' && val) {
+        api('/api/memories/upsert', { botId: cur.item.id, content: val, category: 'preference' })
+          .then(() => { if ($('newBotMemInput')) $('newBotMemInput').value = ''; showToast('Memory saved'); })
+          .catch((err) => showToast(err.message));
+      }
+    } else if (f.id === 'formAddSharedMem') {
+      e.preventDefault();
+      const val = $('newSharedMemInput')?.value.trim();
+      if (val) {
+        api('/api/shared-memory/upsert', { key: val.slice(0, 32), content: val, category: 'preference' })
+          .then(() => { if ($('newSharedMemInput')) $('newSharedMemInput').value = ''; showToast('Shared memory saved'); })
+          .catch((err) => showToast(err.message));
+      }
     } else if (f.id === 'formSection') {
       e.preventDefault();
       const name = $('sectionNameInput').value.trim();
@@ -558,6 +751,8 @@ function bindEvents() {
       renderNgMembers();
     } else if (t.id === 'chkAutoReview') {
       api('/api/settings/update', { autoReview: t.checked });
+    } else if (t.id === 'selTimezone') {
+      api('/api/settings/update', { timezone: t.value }).then(() => showToast('Time zone updated'));
     } else if (t.id === 'drawerBotName') {
       const cur = getSelected();
       if (cur?.type === 'bot' && t.value.trim()) api('/api/bots/upsert', { id: cur.item.id, name: t.value.trim() });

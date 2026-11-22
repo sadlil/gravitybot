@@ -154,6 +154,18 @@ code, pre, pre *, kbd, .gb-mono {
 [inert], [inert] * {
   user-select: none;
 }
+
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
 button, input, textarea, select { font-size: inherit; color: inherit; }
 button { cursor: pointer; }
 button:disabled { opacity: 0.4; cursor: not-allowed; }
@@ -222,6 +234,12 @@ kbd {
   gap: 6px;
   padding: 10px 10px 8px;
   flex-shrink: 0;
+}
+
+.gb-search-landmark {
+  flex: 1;
+  min-width: 0;
+  display: flex;
 }
 
 .gb-search-box {
@@ -349,23 +367,32 @@ kbd {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 7px 9px;
   border-radius: 10px;
   border: 1px solid transparent;
   min-width: 0;
   max-width: 100%;
   overflow: hidden;
-  cursor: pointer;
   transition: background 110ms, border-color 110ms, box-shadow 110ms;
   margin-bottom: 3px;
 }
 .gb-row:hover { background: var(--bg-hover); }
 .gb-row.active { background: var(--bg-active); }
+.gb-row-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 9px;
+  width: 100%;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  text-align: start;
+  color: inherit;
+}
+.gb-row-pinned .gb-row-main { padding: 9px 10px; }
 
 /* Highlighted Pinned Cards */
 .gb-row-pinned {
-  padding: 9px 10px;
   margin-bottom: 6px;
   border-radius: 12px;
   background: color-mix(in srgb, var(--av-color, #3B82F6) 10%, var(--bg-surface));
@@ -423,7 +450,8 @@ kbd {
   border: 1px solid var(--border);
   box-shadow: var(--shadow-sm);
 }
-.gb-row:hover .gb-row-quick { display: flex; }
+.gb-row:hover .gb-row-quick,
+.gb-row:focus-within .gb-row-quick { display: flex; }
 .gb-row-quick .gb-mini-btn.active { color: var(--av-color, #3B82F6); }
 
 .gb-mascot-wrap {
@@ -603,7 +631,7 @@ kbd {
   line-height: 1.5;
 }
 
-.gb-big-input, .gb-input, .gb-select {
+.gb-big-input, .gb-input, .gb-select, .gb-textarea {
   width: 100%;
   padding: 10px 12px;
   border-radius: 10px;
@@ -613,8 +641,40 @@ kbd {
   outline: none;
   font-size: 14px;
 }
-.gb-input, .gb-select { padding: 8px 11px; font-size: 13px; }
-.gb-big-input:focus, .gb-input:focus, .gb-select:focus { border-color: var(--text-2); }
+.gb-input, .gb-select, .gb-textarea { padding: 8px 11px; font-size: 13px; }
+.gb-textarea { resize: vertical; line-height: 1.45; }
+.gb-big-input:focus, .gb-input:focus, .gb-select:focus, .gb-textarea:focus { border-color: var(--text-2); }
+
+.gb-starter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+.gb-chip-btn {
+  padding: 4px 10px;
+  border-radius: 99px;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+.gb-chip-btn:hover { background: var(--bg-hover); color: var(--text-1); border-color: var(--border-strong); }
+
+.gb-details {
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+.gb-details > summary {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+  padding: 4px 0;
+  user-select: none;
+}
+.gb-details > summary:hover { color: var(--text-1); }
 
 .gb-field-row { display: flex; flex-direction: column; gap: 5px; text-align: left; }
 .gb-field-label { font-size: 12px; font-weight: 500; color: var(--text-2); }
@@ -915,7 +975,27 @@ kbd {
   box-shadow: var(--shadow-sm);
   z-index: 3;
 }
-.gb-msg:hover .gb-msg-actions { display: flex; }
+.gb-msg:hover .gb-msg-actions,
+.gb-msg:focus-within .gb-msg-actions { display: flex; }
+
+.gb-reactions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+.gb-react-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: 99px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  font-size: 11.5px;
+  color: var(--text-1);
+}
+.gb-react-pill:hover { background: var(--bg-hover); }
 .gb-ma-btn {
   display: inline-grid;
   place-items: center;
@@ -1084,6 +1164,11 @@ kbd {
 .gb-composer-input {
   flex: 1;
   min-width: 0;
+  width: 100%;
+  height: auto;
+  field-sizing: content;
+  min-block-size: 1.45lh;
+  max-block-size: 150px;
   border: none;
   background: transparent;
   resize: none;
@@ -1094,6 +1179,19 @@ kbd {
   color: var(--text-1);
 }
 .gb-composer-input::placeholder { color: var(--text-3); }
+
+.gb-stop-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 99px;
+  border: 1px solid var(--border-strong);
+  background: var(--danger-soft);
+  color: var(--danger);
+  flex-shrink: 0;
+}
+.gb-stop-btn:hover { background: var(--danger); color: #fff; border-color: transparent; }
 
 .gb-send-btn {
   display: inline-grid;
@@ -1333,20 +1431,40 @@ kbd {
 }
 .gb-seg button.active { background: var(--bg-surface); color: var(--text-1); box-shadow: var(--shadow-sm); }
 
+#btnPlus { anchor-name: --plus-anchor; }
 .gb-menu-anchor { position: relative; }
 .gb-popover {
-  position: absolute;
-  top: calc(100% + 4px);
-  left: 0;
+  position: fixed;
+  inset: auto;
+  margin: 0;
   min-width: 188px;
   padding: 4px;
   border-radius: 10px;
   border: 1px solid var(--border-strong);
   background: var(--bg-surface);
+  color: var(--text-1);
   box-shadow: var(--shadow-md);
-  z-index: 40;
+  z-index: 60;
 }
-.gb-popover-right { left: auto; right: 0; }
+.gb-popover[popover] {
+  display: none;
+}
+.gb-popover[popover]:is(:popover-open, .\:popover-open) {
+  display: block;
+}
+.gb-popover[popover].is-open {
+  display: block;
+}
+@supports (anchor-name: --plus-anchor) {
+  #newMenu {
+    position-anchor: --plus-anchor;
+    top: calc(anchor(bottom) + 4px);
+    right: anchor(right);
+    left: auto;
+    bottom: auto;
+    position-try-fallbacks: flip-block, flip-inline;
+  }
+}
 .gb-context-menu { position: fixed; z-index: 60; }
 .gb-menu-item {
   display: flex;
@@ -1377,7 +1495,7 @@ kbd {
   letter-spacing: 0.04em;
 }
 
-.gb-dialog { border: none; background: transparent; padding: 16px; color: var(--text-1); }
+.gb-dialog { border: none; background: transparent; padding: 0; border-radius: 14px; color: var(--text-1); }
 .gb-dialog::backdrop { background: rgba(0, 0, 0, 0.5); backdrop-filter: blur(3px); }
 .gb-dlg-card {
   width: min(460px, calc(100vw - 32px));

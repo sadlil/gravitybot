@@ -9,6 +9,16 @@ const MASCOT_LABELS = {
   hex: 'Hex Spark'
 };
 const COLORS = ['#3B82F6', '#8B5CF6', '#10B981', '#14B8A6', '#EC4899', '#F97316', '#EAB308', '#EF4444'];
+const COLOR_NAMES = {
+  '#3B82F6': 'Blue',
+  '#8B5CF6': 'Violet',
+  '#10B981': 'Emerald',
+  '#14B8A6': 'Teal',
+  '#EC4899': 'Pink',
+  '#F97316': 'Orange',
+  '#EAB308': 'Amber',
+  '#EF4444': 'Red'
+};
 const COLOR_GRADIENTS = {
   '#3b82f6': { a: '#2563EB', b: '#7C5CFF', c: '#22D3EE', dot: '#67E8F9' },
   '#8b5cf6': { a: '#6D28D9', b: '#A855F7', c: '#60A5FA', dot: '#C4B5FD' },
@@ -59,6 +69,16 @@ function iconSvg(name, size = 14) {
       return `<svg ${base}><circle cx="12" cy="12" r="9"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>`;
     case 'eyeOff':
       return `<svg ${base}><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="m1 1 22 22"/></svg>`;
+    case 'arrowUp':
+      return `<svg ${base}><path d="m18 15-6-6-6 6"/></svg>`;
+    case 'arrowDown':
+      return `<svg ${base}><path d="m6 9 6 6 6-6"/></svg>`;
+    case 'stop':
+      return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>`;
+    case 'smile':
+      return `<svg ${base}><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5s1.3 1.8 3.5 1.8 3.5-1.8 3.5-1.8"/><circle cx="9" cy="9.5" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="9.5" r="1" fill="currentColor" stroke="none"/></svg>`;
+    case 'refresh':
+      return `<svg ${base}><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>`;
     case 'dot':
       return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/></svg>`;
     default:

@@ -148,9 +148,27 @@ test('Studio HTTP API E2E: sections, pinned highlights, editing, chat onboarding
     });
     assert.equal(okWh.status, 200);
 
-    // 7. Rendered Studio HTML includes inline bundle and Google Sans
+    // 7. Memory, reactions, clone, webhook rotation, and modern HTML/CSS semantics
+    const { data: memRes } = await post('/api/memories/upsert', { botId: created.bot.id, content: 'Prefer concise diffs', pinned: true });
+    assert.equal(memRes.memory.pinned, true);
+
+    const { data: sharedRes } = await post('/api/shared-memory/upsert', { key: 'style', content: 'Always link file paths' });
+    assert.equal(sharedRes.sharedMemory.key, 'style');
+
+    const firstMsgId = edited.bot.messages[0].id;
+    const { data: reactRes } = await post('/api/messages/react', { threadId: created.bot.id, messageId: firstMsgId, emoji: '👍' });
+    assert.deepEqual(reactRes.message.reactions, ['👍']);
+
+    const { data: clonedRes } = await post('/api/bots/clone', { botId: created.bot.id, newName: 'Maya Clone' });
+    assert.equal(clonedRes.bot.name, 'Maya Clone');
+
+    // 8. Rendered Studio HTML includes inline bundle, Google Sans, Fira Code, closedby="any", and popover="auto"
     const pageHtml = await (await fetch(`${base}/?token=${token}`)).text();
     assert.match(pageHtml, /Google Sans/);
+    assert.match(pageHtml, /Fira Code/);
+    assert.match(pageHtml, /closedby="any"/);
+    assert.match(pageHtml, /popover="auto"/);
+    assert.match(pageHtml, /field-sizing:\s*content/);
     assert.match(pageHtml, /gravitybot-inline-app/);
   } finally {
     await studio.stop();

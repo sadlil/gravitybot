@@ -52,18 +52,24 @@ function renderDrawer(force = false) {
   const bot = cur.item;
   const routines = (snapshot.routines || []).filter((r) => r.botId === bot.id);
   const sections = getSections();
+  const botSkills = (snapshot.skills || []).filter((s) => (bot.skills || []).includes(s.slug) || !(s.assignedBots || []).length);
   const liveConv = bot.activeConversationId && !String(bot.activeConversationId).startsWith('dry_') ? bot.activeConversationId : null;
+  const sortedLib = [...(bot.library || [])].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
+  const shownLib = ui.showAllLib ? sortedLib : sortedLib.slice(0, 6);
+  const sortedMem = [...(bot.memories || [])].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
+  const shownMem = ui.showAllMem ? sortedMem : sortedMem.slice(0, 5);
+  const modelLabel = !bot.model || bot.model === 'auto' ? 'Auto (Pro)' : bot.model;
   $('drawerTitle').textContent = `${bot.name}'s workspace`;
 
   $('drawerBody').innerHTML = `
     <div class="gb-drawer-hero" style="--av-color:${esc(bot.color || '#3B82F6')}">
-      <button type="button" class="gb-hero-mascot-btn" id="btnToggleAvatarPick" title="Change icon">
+      <button type="button" class="gb-hero-mascot-btn" id="btnToggleAvatarPick" title="Change icon" aria-label="Change ${esc(bot.name)} icon" aria-expanded="${Boolean(ui.avatarPickerOpen)}">
         ${renderAvatar(bot, 'bot', 54)}
       </button>
       <input type="text" class="gb-hero-name" id="drawerBotName" value="${esc(bot.name)}" aria-label="Bot name" />
-      ${bot.label ? `<div class="gb-hero-job">${esc(bot.label)}</div>` : ''}
+      ${bot.label ? `<div class="gb-hero-job">${esc(bot.label)} · ${esc(modelLabel)}</div>` : `<div class="gb-hero-job">Model: ${esc(modelLabel)}</div>`}
       <div class="gb-hero-pills">
-        <button type="button" class="gb-pill-btn ${bot.pinned ? 'active' : ''}" id="btnDrawerPinBot">
+        <button type="button" class="gb-pill-btn ${bot.pinned ? 'active' : ''}" id="btnDrawerPinBot" aria-pressed="${Boolean(bot.pinned)}">
           ${iconSvg(bot.pinned ? 'pinFilled' : 'pin', 12)}
           <span>${bot.pinned ? 'Pinned' : 'Pin'}</span>
         </button>
@@ -71,25 +77,44 @@ function renderDrawer(force = false) {
           ${iconSvg('edit', 12)}
           <span>Edit</span>
         </button>
+        <button type="button" class="gb-pill-btn" id="btnCloneBot" title="Duplicate Bot">
+          ${iconSvg('copy', 12)}
+          <span>Duplicate</span>
+        </button>
       </div>
       ${
         ui.avatarPickerOpen
           ? `<div class="gb-style-pickers" style="margin-top:6px">
-              <div class="gb-mascot-row">${MASCOTS.map((m) => `<button type="button" class="gb-mascot-choice ${bot.mascot === m ? 'active' : ''}" data-set-mascot="${m}" title="${MASCOT_LABELS[m] || m}" aria-label="${MASCOT_LABELS[m] || m}">${mascotSvg(m, bot.color, 24)}</button>`).join('')}</div>
-              <div class="gb-color-row">${COLORS.map((c) => `<button type="button" class="gb-swatch ${bot.color === c ? 'active' : ''}" style="background:${c}" data-set-color="${c}"></button>`).join('')}</div>
+              <div class="gb-mascot-row">${MASCOTS.map((m) => `<button type="button" class="gb-mascot-choice ${bot.mascot === m ? 'active' : ''}" data-set-mascot="${m}" title="${MASCOT_LABELS[m] || m}" aria-label="${MASCOT_LABELS[m] || m}" aria-pressed="${bot.mascot === m}">${mascotSvg(m, bot.color, 24)}</button>`).join('')}</div>
+              <div class="gb-color-row">${COLORS.map((c) => `<button type="button" class="gb-swatch ${bot.color === c ? 'active' : ''}" style="background:${c}" data-set-color="${c}" aria-label="${esc(COLOR_NAMES[c] || c)} color" aria-pressed="${bot.color === c}"></button>`).join('')}</div>
             </div>`
           : ''
       }
     </div>
 
     <div class="gb-field-row">
-      <div class="gb-sec-title" style="margin-bottom:4px">Section</div>
+      <label for="drawerBotSection" class="gb-sec-title" style="margin-bottom:4px">Section</label>
       <div class="gb-select-row">
-        <select id="drawerBotSection" class="gb-select" aria-label="Bot section">
+        <select id="drawerBotSection" class="gb-select">
           <option value="">No section</option>
           ${sections.map((s) => `<option value="${esc(s.id)}" ${bot.sectionId === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}
         </select>
         <button type="button" class="gb-btn gb-btn-sm" id="btnDrawerNewSection" title="New section">New</button>
+      </div>
+    </div>
+
+    <div>
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:5px">
+        <span class="gb-sec-title" style="margin-bottom:0">Job &amp; boundaries</span>
+        <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnDrawerEditInstructions" style="height:22px;padding:0 6px">Edit</button>
+      </div>
+      <div class="gb-item-row" style="flex-direction:column;align-items:flex-start;gap:5px">
+        <div class="gb-item-sub" style="white-space:normal;color:var(--text-1)">${bot.instructions ? esc(bot.instructions.slice(0, 220)) + (bot.instructions.length > 220 ? '…' : '') : `Tell ${esc(bot.name)} its job in chat or click Edit.`}</div>
+        ${
+          (bot.antiJobs?.length || 0) + (bot.approvalBoundaries?.length || 0) > 0
+            ? `<div class="gb-item-sub">${bot.antiJobs?.length ? `${bot.antiJobs.length} Never-do` : ''}${bot.antiJobs?.length && bot.approvalBoundaries?.length ? ' · ' : ''}${bot.approvalBoundaries?.length ? `${bot.approvalBoundaries.length} Ask-first` : ''}</div>`
+            : ''
+        }
       </div>
     </div>
 
@@ -118,7 +143,7 @@ function renderDrawer(force = false) {
                     <div class="gb-item-title">${esc(r.name)}</div>
                     <div class="gb-item-sub">${esc(r.scheduleText)}</div>
                   </div>
-                  <label class="gb-switch" data-stop="1"><input type="checkbox" ${r.enabled ? 'checked' : ''} data-rt-toggle="${esc(r.id)}" data-on="${r.enabled ? '1' : '0'}" /><span class="gb-switch-track"></span></label>
+                  <label class="gb-switch" data-stop="1"><input type="checkbox" aria-label="Enable ${esc(r.name)}" ${r.enabled ? 'checked' : ''} data-rt-toggle="${esc(r.id)}" data-on="${r.enabled ? '1' : '0'}" /><span class="gb-switch-track"></span></label>
                 </div>`
               )
               .join('')}</div>`
@@ -127,15 +152,36 @@ function renderDrawer(force = false) {
     </div>
 
     ${
-      bot.library?.length
+      botSkills.length
         ? `<div>
-            <div class="gb-sec-title">Files &amp; links (${bot.library.length})</div>
-            <div class="gb-list-stack">${bot.library
-              .slice(0, 6)
+            <div class="gb-sec-title">Skills (${botSkills.length})</div>
+            <div class="gb-list-stack">${botSkills
+              .map(
+                (sk) => `<div class="gb-item-row">
+                  <div style="min-width:0;flex:1">
+                    <div class="gb-item-title">${esc(sk.title)}</div>
+                    <div class="gb-item-sub">/${esc(sk.slug)}</div>
+                  </div>
+                  <button type="button" class="gb-btn gb-btn-sm" data-use-skill="${esc(sk.slug)}">Use</button>
+                </div>`
+              )
+              .join('')}</div>
+          </div>`
+        : ''
+    }
+
+    ${
+      sortedLib.length
+        ? `<div>
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
+              <span class="gb-sec-title" style="margin-bottom:0">Files &amp; links (${sortedLib.length})</span>
+              ${sortedLib.length > 6 ? `<button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnToggleAllLib" style="height:22px;padding:0 6px">${ui.showAllLib ? 'Show less' : 'Show all'}</button>` : ''}
+            </div>
+            <div class="gb-list-stack">${shownLib
               .map((it) =>
                 it.url
-                  ? `<a class="gb-item-row click" href="${esc(it.url)}" target="_blank" rel="noopener noreferrer"><span class="gb-item-title">${esc(it.title)}</span></a>`
-                  : `<div class="gb-item-row"><span class="gb-item-title">${esc(it.title)}</span></div>`
+                  ? `<div class="gb-item-row"><a class="gb-item-title" style="flex:1" href="${esc(it.url)}" target="_blank" rel="noopener noreferrer">${esc(it.title)}</a><button type="button" class="gb-mini-btn ${it.pinned ? 'active' : ''}" data-pin-lib="${esc(it.id)}" data-pinned="${it.pinned ? '1' : '0'}" aria-label="${it.pinned ? 'Unpin' : 'Pin'} ${esc(it.title)}">${iconSvg(it.pinned ? 'pinFilled' : 'pin', 12)}</button></div>`
+                  : `<div class="gb-item-row"><button type="button" class="gb-btn-ghost" style="border:none;padding:0;text-align:start;flex:1;min-width:0" data-open-file="${esc(it.path || '')}" title="${esc(it.path || '')}"><span class="gb-item-title" style="display:block">${esc(it.title)}</span></button><button type="button" class="gb-mini-btn ${it.pinned ? 'active' : ''}" data-pin-lib="${esc(it.id)}" data-pinned="${it.pinned ? '1' : '0'}" aria-label="${it.pinned ? 'Unpin' : 'Pin'} ${esc(it.title)}">${iconSvg(it.pinned ? 'pinFilled' : 'pin', 12)}</button></div>`
               )
               .join('')}</div>
           </div>`
@@ -143,19 +189,54 @@ function renderDrawer(force = false) {
     }
 
     <div>
-      <div class="gb-sec-title">Memory (${bot.memories?.length || 0})</div>
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
+        <span class="gb-sec-title" style="margin-bottom:0">Memory (${sortedMem.length})</span>
+        ${sortedMem.length > 5 ? `<button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnToggleAllMem" style="height:22px;padding:0 6px">${ui.showAllMem ? 'Show less' : 'Show all'}</button>` : ''}
+      </div>
       ${
-        bot.memories?.length
-          ? `<div class="gb-list-stack">${bot.memories
-              .slice(0, 5)
-              .map((m) => `<div class="gb-item-row"><span class="gb-item-sub" style="white-space:normal;color:var(--text-1)">${esc(m.content)}</span></div>`)
+        shownMem.length
+          ? `<div class="gb-list-stack" style="margin-bottom:8px">${shownMem
+              .map(
+                (m) => `<div class="gb-item-row" style="align-items:flex-start">
+                  <span class="gb-item-sub" style="white-space:normal;color:var(--text-1);flex:1">${m.pinned ? '📌 ' : ''}${esc(m.content)}</span>
+                  <div style="display:flex;gap:2px;flex-shrink:0">
+                    <button type="button" class="gb-mini-btn ${m.pinned ? 'active' : ''}" data-pin-mem="${esc(m.id)}" data-pinned="${m.pinned ? '1' : '0'}" aria-label="${m.pinned ? 'Unpin' : 'Pin'} memory">${iconSvg(m.pinned ? 'pinFilled' : 'pin', 12)}</button>
+                    <button type="button" class="gb-mini-btn danger" data-del-mem="${esc(m.id)}" aria-label="Delete memory">${iconSvg('trash', 12)}</button>
+                  </div>
+                </div>`
+              )
               .join('')}</div>`
-          : `<p class="gb-muted-copy">Tell ${esc(bot.name)} your preferences in chat — it remembers automatically.</p>`
+          : `<p class="gb-muted-copy" style="margin-bottom:8px">Tell ${esc(bot.name)} your preferences in chat — or add one below.</p>`
       }
+      <form id="formAddBotMem" style="display:flex;gap:6px">
+        <label for="newBotMemInput" class="visually-hidden">Add memory for ${esc(bot.name)}</label>
+        <input type="text" id="newBotMemInput" class="gb-input" placeholder="Remember a rule or fact…" />
+        <button type="submit" class="gb-btn gb-btn-sm">Save</button>
+      </form>
     </div>
 
+    ${
+      bot.worklog?.length
+        ? `<details class="gb-details">
+            <summary>Recent work log (${bot.worklog.length})</summary>
+            <div class="gb-list-stack" style="margin-top:8px">${bot.worklog
+              .slice(0, 8)
+              .map(
+                (w) => `<div class="gb-item-row">
+                  <span class="gb-run-pill ${w.status === 'completed' ? 'succeeded' : w.status === 'blocked' ? 'failed' : 'running'}">${esc(w.status)}</span>
+                  <span class="gb-item-sub" style="flex:1">${esc(w.summary || w.title)}</span>
+                </div>`
+              )
+              .join('')}</div>
+          </details>`
+        : ''
+    }
+
     <div class="gb-drawer-foot">
-      <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnResetBot">Reset chat</button>
+      <div style="display:flex;gap:6px">
+        <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnClearBot">Clear</button>
+        <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnResetBot">Reset chat</button>
+      </div>
       <button type="button" class="gb-btn-danger-link" id="btnDeleteBot">Delete Bot</button>
     </div>
   `;

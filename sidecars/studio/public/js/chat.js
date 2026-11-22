@@ -53,8 +53,23 @@ function renderChatHead() {
     if (editBtn) editBtn.hidden = false;
   }
 
+  const hasSkills = (snapshot?.skills || []).length > 0;
   $('composerInput').placeholder =
-    type === 'group' ? `Message ${item.name}… (@mention a Bot)` : `Message ${item.name}…`;
+    type === 'group'
+      ? `Message ${item.name}… (@mention a Bot${hasSkills ? ', / for Skills' : ''})`
+      : `Message ${item.name}…${hasSkills ? ' (/ for Skills)' : ''}`;
+
+  const stopBtn = $('btnStopTurn');
+  if (stopBtn) {
+    const canStop =
+      type === 'group'
+        ? (item.memberIds || []).some((id) => {
+            const mb = getBot(id);
+            return mb && (mb.status === 'working' || pendingApprovalsForBot(id).length > 0);
+          })
+        : item.status === 'working' || pendingApprovalsForBot(item.id).length > 0;
+    stopBtn.hidden = !canStop;
+  }
 }
 
 function renderActivityRow(m) {
@@ -219,6 +234,7 @@ function renderTranscript(forceScroll = false) {
     const isUser = m.role === 'user';
     const sender = !isUser ? getBot(m.fromBotId) || (type === 'bot' ? item : null) : null;
     const quoted = m.replyToId ? msgs.find((x) => x.id === m.replyToId) : null;
+    const reactions = Array.isArray(m.reactions) ? m.reactions : [];
 
     html += `
       <div class="gb-msg ${isUser ? 'gb-msg-user' : 'gb-msg-bot'}" data-msg-id="${esc(m.id)}">
@@ -227,11 +243,22 @@ function renderTranscript(forceScroll = false) {
           ${!isUser && type === 'group' && sender ? `<div class="gb-msg-sender">${esc(sender.name)}</div>` : ''}
           ${quoted ? `<div class="gb-reply-quote">${esc(stripMd(quoted.text).slice(0, 80))}</div>` : ''}
           <div class="gb-bubble gb-md">${renderMd(m.text)}</div>
+          ${
+            reactions.length
+              ? `<div class="gb-reactions">${reactions
+                  .map(
+                    (em) =>
+                      `<button type="button" class="gb-react-pill" data-react-msg="${esc(m.id)}" data-emoji="${esc(em)}" aria-label="Toggle ${esc(em)} reaction">${esc(em)}</button>`
+                  )
+                  .join('')}</div>`
+              : ''
+          }
         </div>
         <div class="gb-msg-actions">
-          <button type="button" class="gb-ma-btn" data-reply-msg="${esc(m.id)}" title="Reply" aria-label="Reply">${iconSvg('reply', 13)}</button>
-          <button type="button" class="gb-ma-btn" data-copy-msg="${esc(m.id)}" title="Copy" aria-label="Copy">${iconSvg('copy', 13)}</button>
-          <button type="button" class="gb-ma-btn danger" data-del-msg="${esc(m.id)}" title="Delete" aria-label="Delete">${iconSvg('trash', 13)}</button>
+          <button type="button" class="gb-ma-btn" data-react-msg="${esc(m.id)}" data-emoji="👍" title="React 👍" aria-label="React thumbs up">👍</button>
+          <button type="button" class="gb-ma-btn" data-reply-msg="${esc(m.id)}" title="Reply" aria-label="Reply to message">${iconSvg('reply', 13)}</button>
+          <button type="button" class="gb-ma-btn" data-copy-msg="${esc(m.id)}" title="Copy" aria-label="Copy message">${iconSvg('copy', 13)}</button>
+          <button type="button" class="gb-ma-btn danger" data-del-msg="${esc(m.id)}" title="Delete" aria-label="Delete message">${iconSvg('trash', 13)}</button>
         </div>
       </div>
     `;
@@ -251,6 +278,12 @@ function renderTranscript(forceScroll = false) {
 function renderComposerChips() {
   const cur = getSelected();
   const chips = [];
+  if (ui.skillSlug) {
+    const sk = (snapshot?.skills || []).find((s) => s.slug === ui.skillSlug);
+    chips.push(
+      `<span class="gb-chip">Skill: ${esc(sk?.title || ui.skillSlug)} <button type="button" data-clear-skill="1" aria-label="Remove skill">${iconSvg('close', 12)}</button></span>`
+    );
+  }
   if (ui.replyToId && cur) {
     const q = (cur.item.messages || []).find((m) => m.id === ui.replyToId);
     if (q) {
@@ -265,6 +298,29 @@ function renderComposerChips() {
 function updateMentions() {
   const ta = $('composerInput');
   const before = ta.value.slice(0, ta.selectionStart ?? ta.value.length);
+
+  // Slash skill picker at start of message
+  const skMatch = /^\/([a-z0-9_-]*)$/i.exec(before);
+  if (skMatch && (snapshot?.skills || []).length) {
+    const sq = skMatch[1].toLowerCase();
+    const skills = (snapshot.skills || []).filter(
+      (s) => !sq || s.slug.toLowerCase().includes(sq) || s.title.toLowerCase().includes(sq)
+    );
+    if (skills.length) {
+      ui.mentionItems = skills.map((s) => ({ kind: 'skill', skill: s }));
+      ui.mentionIdx = 0;
+      const el = $('mentionPicker');
+      el.hidden = false;
+      el.innerHTML = skills
+        .map(
+          (s, i) =>
+            `<button type="button" class="gb-picker-item ${i === 0 ? 'selected' : ''}" data-mention-i="${i}"><span style="font-weight:600">/${esc(s.slug)}</span><span style="color:var(--text-2);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(s.title)}</span></button>`
+        )
+        .join('');
+      return;
+    }
+  }
+
   const m = /(?:^|\s)@([a-z0-9_-]*)$/i.exec(before);
   if (!m) { $('mentionPicker').hidden = true; ui.mentionItems = []; return; }
   const q = m[1].toLowerCase();
@@ -272,7 +328,7 @@ function updateMentions() {
   const list = (cur?.type === 'group' ? cur.item.memberIds.map(getBot).filter(Boolean) : getBots().filter((b) => !b.hidden && b.id !== cur?.item?.id))
     .filter((b) => !q || b.name.toLowerCase().includes(q));
   if (!list.length) { $('mentionPicker').hidden = true; ui.mentionItems = []; return; }
-  ui.mentionItems = list;
+  ui.mentionItems = list.map((b) => ({ kind: 'bot', bot: b }));
   ui.mentionIdx = 0;
   const el = $('mentionPicker');
   el.hidden = false;
@@ -280,9 +336,22 @@ function updateMentions() {
 }
 
 function insertMention(i) {
-  const b = ui.mentionItems[i];
-  if (!b) return;
+  const entry = ui.mentionItems[i];
+  if (!entry) return;
   const ta = $('composerInput');
+  if (entry.kind === 'skill') {
+    ui.skillSlug = entry.skill.slug;
+    ta.value = ta.value.replace(/^\/[a-z0-9_-]*\s*/i, '');
+    $('mentionPicker').hidden = true;
+    ui.mentionItems = [];
+    renderComposerChips();
+    autosize();
+    updateSendBtn();
+    ta.focus();
+    return;
+  }
+  const b = entry.bot;
+  if (!b) return;
   const pos = ta.selectionStart ?? ta.value.length;
   const before = ta.value.slice(0, pos).replace(/@[a-z0-9_-]*$/i, `@${b.name} `);
   ta.value = before + ta.value.slice(pos);
@@ -294,6 +363,7 @@ function insertMention(i) {
 }
 
 function autosize() {
+  if (window.CSS?.supports?.('field-sizing', 'content')) return;
   const ta = $('composerInput');
   ta.style.height = '24px';
   if (ta.value) ta.style.height = `${Math.min(150, ta.scrollHeight)}px`;
@@ -310,16 +380,20 @@ async function sendText(rawText) {
   if (!cur || !text || ui.sending) return;
   ui.sending = true;
   const replyToId = ui.replyToId;
+  const skillSlug = ui.skillSlug || null;
   ui.replyToId = null;
+  ui.skillSlug = null;
   $('composerInput').value = '';
   autosize();
   renderComposerChips();
   updateSendBtn();
   try {
-    await api('/api/chat/send', { threadId: cur.item.id, text, replyToId });
+    await api('/api/chat/send', { threadId: cur.item.id, text, replyToId, skillSlug });
     renderTranscript(true);
   } catch (err) {
     $('composerInput').value = text;
+    ui.skillSlug = skillSlug;
+    renderComposerChips();
     showToast(err.message);
   } finally {
     ui.sending = false;

@@ -36,11 +36,11 @@ function renderBotDlgPickers() {
   $('botDlgPreview').innerHTML = mascotSvg(ui.botDlg.mascot, ui.botDlg.color, 58);
   $('botDlgMascotRow').innerHTML = MASCOTS.map(
     (m) =>
-      `<button type="button" class="gb-mascot-choice ${m === ui.botDlg.mascot ? 'active' : ''}" data-dlg-mascot="${m}" title="${MASCOT_LABELS[m] || m}" aria-label="${MASCOT_LABELS[m] || m}">${mascotSvg(m, ui.botDlg.color, 26)}</button>`
+      `<button type="button" class="gb-mascot-choice ${m === ui.botDlg.mascot ? 'active' : ''}" data-dlg-mascot="${m}" title="${MASCOT_LABELS[m] || m}" aria-label="${MASCOT_LABELS[m] || m}" aria-pressed="${m === ui.botDlg.mascot}">${mascotSvg(m, ui.botDlg.color, 26)}</button>`
   ).join('');
   $('botDlgColorRow').innerHTML = COLORS.map(
     (c) =>
-      `<button type="button" class="gb-swatch ${c === ui.botDlg.color ? 'active' : ''}" style="background:${c}" data-dlg-color="${c}" aria-label="${c}"></button>`
+      `<button type="button" class="gb-swatch ${c === ui.botDlg.color ? 'active' : ''}" style="background:${c}" data-dlg-color="${c}" aria-label="${esc(COLOR_NAMES[c] || c)} color" aria-pressed="${c === ui.botDlg.color}"></button>`
   ).join('');
 }
 
@@ -57,13 +57,19 @@ function openCreateBotDlg({ sectionId = '' } = {}) {
   $('botDlgName').value = '';
   $('botDlgLabel').value = '';
   $('botDlgPinned').checked = false;
+  if ($('botDlgInstructions')) $('botDlgInstructions').value = '';
+  if ($('botDlgModel')) $('botDlgModel').value = 'auto';
+  if ($('botDlgAntiJobs')) $('botDlgAntiJobs').value = '';
+  if ($('botDlgBoundaries')) $('botDlgBoundaries').value = '';
+  if ($('botDlgNotifications')) $('botDlgNotifications').checked = true;
+  if ($('botDlgAdvanced')) $('botDlgAdvanced').open = false;
   populateBotSectionSelect(ui.botDlg.sectionId);
   renderBotDlgPickers();
   openDlg('dlgBot');
   $('botDlgName').focus();
 }
 
-function openEditBotDlg(botId) {
+function openEditBotDlg(botId, { expandAdvanced = false } = {}) {
   const bot = getBot(botId);
   if (!bot) return;
   ui.botDlg = {
@@ -77,11 +83,20 @@ function openEditBotDlg(botId) {
   $('botDlgName').value = bot.name || '';
   $('botDlgLabel').value = bot.label || '';
   $('botDlgPinned').checked = Boolean(bot.pinned);
+  if ($('botDlgInstructions')) $('botDlgInstructions').value = bot.instructions || '';
+  if ($('botDlgModel')) $('botDlgModel').value = ['auto', 'pro', 'flash', 'flash_lite'].includes(bot.model) ? bot.model : 'auto';
+  if ($('botDlgAntiJobs')) $('botDlgAntiJobs').value = (bot.antiJobs || []).join('\n');
+  if ($('botDlgBoundaries')) $('botDlgBoundaries').value = (bot.approvalBoundaries || []).join('\n');
+  if ($('botDlgNotifications')) $('botDlgNotifications').checked = bot.notifications !== false;
+  if ($('botDlgAdvanced')) $('botDlgAdvanced').open = Boolean(expandAdvanced);
   populateBotSectionSelect(ui.botDlg.sectionId);
   renderBotDlgPickers();
   openDlg('dlgBot');
-  $('botDlgName').focus();
-  $('botDlgName').select();
+  if (expandAdvanced && $('botDlgInstructions')) $('botDlgInstructions').focus();
+  else {
+    $('botDlgName').focus();
+    $('botDlgName').select();
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -146,8 +161,11 @@ function renderRoutineDlg() {
       ${
         r.triggerType === 'webhook'
           ? `<div class="gb-stack" style="gap:6px">
-              <div class="gb-copy-box" data-copy-val="${esc(webhookUrl)}"><span class="gb-copy-val">${esc(webhookUrl)}</span><span>Copy URL</span></div>
-              <div class="gb-copy-box" data-copy-val="${esc(r.webhookKey)}"><span class="gb-copy-val">Bearer ${esc(r.webhookKey)}</span><span>Copy key</span></div>
+              <div class="gb-copy-box" data-copy-val="${esc(webhookUrl)}"><span class="gb-copy-val gb-mono">${esc(webhookUrl)}</span><span>Copy URL</span></div>
+              <div style="display:flex;gap:6px;align-items:center">
+                <div class="gb-copy-box" style="flex:1" data-copy-val="${esc(r.webhookKey)}"><span class="gb-copy-val gb-mono">Bearer ${esc(r.webhookKey)}</span><span>Copy key</span></div>
+                <button type="button" class="gb-btn gb-btn-sm" data-rt-rotate="${esc(r.id)}" title="Rotate webhook key">${iconSvg('refresh', 12)}<span>Rotate</span></button>
+              </div>
             </div>`
           : ''
       }
@@ -182,29 +200,49 @@ function openSettingsDlg({ expandRules = false } = {}) {
 function renderSettingsDlg() {
   const s = snapshot?.settings || {};
   const rules = s.customRules || [];
+  const shared = snapshot?.sharedMemory || [];
+  const audit = snapshot?.auditLog || [];
+  const resolvedTz = snapshot?.timezoneResolved || 'UTC';
+  const curTz = s.timezone || 'auto';
+  const tzChoices = Array.from(
+    new Set(['auto', resolvedTz, 'UTC', 'America/Los_Angeles', 'America/New_York', 'Europe/London', 'Europe/Berlin', 'Asia/Tokyo', 'Asia/Singapore'])
+  );
+
   $('dlgSettingsBody').innerHTML = `
-    <div class="gb-stack" style="gap:4px">
+    <div class="gb-stack" style="gap:6px">
       <div class="gb-setting-row">
         <div>
           <div class="gb-setting-label">Appearance</div>
         </div>
         <div class="gb-seg">
           ${['system', 'light', 'dark']
-            .map((m) => `<button type="button" class="${(s.appearance || 'system') === m ? 'active' : ''}" data-set-appearance="${m}">${m[0].toUpperCase() + m.slice(1)}</button>`)
+            .map((m) => `<button type="button" class="${(s.appearance || 'system') === m ? 'active' : ''}" data-set-appearance="${m}" aria-pressed="${(s.appearance || 'system') === m}">${m[0].toUpperCase() + m.slice(1)}</button>`)
             .join('')}
         </div>
       </div>
 
       <div class="gb-setting-row">
         <div>
-          <div class="gb-setting-label">Ask before risky actions</div>
+          <label for="selTimezone" class="gb-setting-label">Time zone</label>
+          <div class="gb-setting-sub">Used for scheduled Bot routines</div>
+        </div>
+        <select id="selTimezone" class="gb-select" style="width:auto;max-width:190px">
+          ${tzChoices
+            .map((tz) => `<option value="${esc(tz)}" ${curTz === tz ? 'selected' : ''}>${tz === 'auto' ? `Auto (${esc(resolvedTz)})` : esc(tz)}</option>`)
+            .join('')}
+        </select>
+      </div>
+
+      <div class="gb-setting-row">
+        <div>
+          <label for="chkAutoReview" class="gb-setting-label">Ask before risky actions</label>
           <div class="gb-setting-sub">Pause deletes, pushes, deploys, and external sends.</div>
         </div>
         <label class="gb-switch"><input type="checkbox" id="chkAutoReview" ${s.autoReview !== false ? 'checked' : ''} /><span class="gb-switch-track"></span></label>
       </div>
 
-      <div style="padding-top:8px">
-        <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnToggleRules" style="padding-left:0">
+      <div style="padding-top:4px">
+        <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnToggleRules" style="padding-left:0" aria-expanded="${Boolean(ui.rulesExpanded)}">
           ${iconSvg(ui.rulesExpanded ? 'chevronDown' : 'chevronRight', 13)}
           <span>Custom rules (${rules.length})</span>
         </button>
@@ -214,17 +252,20 @@ function renderSettingsDlg() {
                 ${
                   rules.length
                     ? rules
-                        .map(
-                          (r) => `<div class="gb-item-row">
-                            <span class="gb-item-title">${esc(r.action === 'allow' ? 'Allow: ' : 'Ask: ')}${esc(r.description)}</span>
+                        .map((r) => {
+                          const scopedBot = r.botId ? getBot(r.botId) : null;
+                          return `<div class="gb-item-row">
+                            <span class="gb-item-title">${esc(r.action === 'allow' ? 'Allow: ' : 'Ask: ')}${esc(r.description)}${scopedBot ? ` (${esc(scopedBot.name)})` : ''}</span>
                             <button type="button" class="gb-btn-danger-link" data-del-rule="${esc(r.id)}">Remove</button>
-                          </div>`
-                        )
+                          </div>`;
+                        })
                         .join('')
                     : `<p class="gb-muted-copy">No custom rules yet — or just tell any Bot "always ask before X".</p>`
                 }
                 <form id="formAddRule" style="display:flex;gap:6px">
+                  <label for="newRuleDesc" class="visually-hidden">Rule description</label>
                   <input type="text" id="newRuleDesc" class="gb-input" placeholder="e.g. deploy, send email" required />
+                  <label for="newRuleAction" class="visually-hidden">Rule action</label>
                   <select id="newRuleAction" class="gb-select" style="width:auto">
                     <option value="ask">Ask</option>
                     <option value="allow">Allow</option>
@@ -236,7 +277,48 @@ function renderSettingsDlg() {
         }
       </div>
 
-      <div class="gb-setting-row" style="margin-top:6px;padding-bottom:0">
+      <details class="gb-details">
+        <summary>Shared memory across Bots (${shared.length})</summary>
+        <div class="gb-stack" style="margin-top:8px;gap:6px">
+          ${
+            shared.length
+              ? shared
+                  .map(
+                    (sm) => `<div class="gb-item-row">
+                      <span class="gb-item-sub" style="white-space:normal;color:var(--text-1);flex:1">${esc(sm.content)}</span>
+                      <button type="button" class="gb-btn-danger-link" data-del-shared="${esc(sm.id)}">Remove</button>
+                    </div>`
+                  )
+                  .join('')
+              : `<p class="gb-muted-copy">Facts saved here are remembered by every Bot.</p>`
+          }
+          <form id="formAddSharedMem" style="display:flex;gap:6px">
+            <label for="newSharedMemInput" class="visually-hidden">Shared fact</label>
+            <input type="text" id="newSharedMemInput" class="gb-input" placeholder="e.g. Prefer concise markdown summaries" required />
+            <button type="submit" class="gb-btn gb-btn-sm">Add</button>
+          </form>
+        </div>
+      </details>
+
+      ${
+        audit.length
+          ? `<details class="gb-details">
+              <summary>Recent Auto-Review audit (${audit.length})</summary>
+              <div class="gb-list-stack" style="margin-top:8px">${audit
+                .slice(0, 8)
+                .map((a) => {
+                  const ab = a.botId ? getBot(a.botId) : null;
+                  return `<div class="gb-item-row">
+                    <span class="gb-run-pill ${String(a.decision).startsWith('approved') ? 'succeeded' : a.decision === 'deny' || a.decision === 'denied' ? 'failed' : 'running'}">${esc(a.decision)}</span>
+                    <span class="gb-item-sub" style="flex:1">${esc(ab ? `${ab.name}: ` : '')}${esc(a.target || a.toolName)}</span>
+                  </div>`;
+                })
+                .join('')}</div>
+            </details>`
+          : ''
+      }
+
+      <div class="gb-setting-row" style="margin-top:4px;padding-bottom:0">
         <div>
           <div class="gb-setting-label">Project</div>
           <div class="gb-setting-sub">${esc(snapshot?.studioProject?.name || 'gravitybot/studio')}</div>
@@ -282,6 +364,24 @@ function buildPalette(raw) {
   for (const g of getGroups()) {
     if (!q || g.name.toLowerCase().includes(q)) {
       items.push({ title: g.name, sub: g.pinned ? 'Pinned · Group' : 'Group', fn: () => selectThread(g.id) });
+    }
+  }
+  for (const sk of snapshot?.skills || []) {
+    if (q && (sk.title.toLowerCase().includes(q) || sk.slug.toLowerCase().includes(q))) {
+      items.push({
+        title: `/${sk.slug} — ${sk.title}`,
+        sub: 'Skill',
+        fn: () => {
+          ui.skillSlug = sk.slug;
+          renderComposerChips();
+          $('composerInput')?.focus();
+        }
+      });
+    }
+  }
+  for (const rt of snapshot?.routines || []) {
+    if (q && rt.name.toLowerCase().includes(q)) {
+      items.push({ title: rt.name, sub: 'Routine', fn: () => openRoutineDlg(rt.id) });
     }
   }
   if (!q) {
@@ -332,11 +432,21 @@ function openCtxMenu(x, y, id, type) {
       fn: () => api('/api/bots/upsert', { id: b.id, pinned: !b.pinned })
     });
     items.push({ label: 'Edit Bot', icon: 'edit', fn: () => openEditBotDlg(b.id) });
-    items.push({ label: 'Rename', icon: 'edit', fn: () => { ui.renamingId = b.id; renderSidebar(); } });
+    items.push({
+      label: 'Duplicate',
+      icon: 'copy',
+      fn: () => api('/api/bots/clone', { botId: b.id }).then((res) => { selectThread(res.bot.id); showToast(`Duplicated ${res.bot.name}`); })
+    });
+    items.push({ label: 'Rename', icon: 'edit', fn: () => { ui.renamingId = b.id; renderSidebar(true); } });
     items.push({
       label: b.unreadCount > 0 ? 'Mark as read' : 'Mark as unread',
       icon: 'check',
       fn: () => api(b.unreadCount > 0 ? '/api/threads/mark-read' : '/api/threads/mark-unread', { threadId: b.id })
+    });
+    items.push({
+      label: 'Clear messages',
+      icon: 'refresh',
+      fn: () => confirmAction(`Clear ${b.name}'s chat?`, 'Clears message history while keeping saved memories and routines.', () => api('/api/messages/clear', { threadId: b.id }).then(() => showToast('Messages cleared')), 'Clear')
     });
     items.push({ sep: true });
     items.push({ heading: 'Section' });
@@ -401,7 +511,11 @@ function openCtxMenu(x, y, id, type) {
     })
     .join('');
   menu._items = items;
-  menu.hidden = false;
+  if (typeof menu.showPopover === 'function') {
+    try { menu.showPopover(); } catch { menu.classList.add('is-open'); }
+  } else {
+    menu.classList.add('is-open');
+  }
   const rect = menu.getBoundingClientRect();
   menu.style.left = `${Math.max(8, Math.min(x, window.innerWidth - rect.width - 8))}px`;
   menu.style.top = `${Math.max(8, Math.min(y, window.innerHeight - rect.height - 8))}px`;

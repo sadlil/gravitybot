@@ -34,37 +34,48 @@ function renderRosterRow({ type, item, highlighted = false }) {
   const quickActions =
     type === 'bot'
       ? `<div class="gb-row-quick" data-stop="1">
-          <button type="button" class="gb-mini-btn ${item.pinned ? 'active' : ''}" data-quick-pin="${esc(item.id)}" title="${item.pinned ? 'Unpin' : 'Pin & highlight'}" aria-label="${item.pinned ? 'Unpin' : 'Pin'}">${iconSvg(item.pinned ? 'pinFilled' : 'pin', 13)}</button>
-          <button type="button" class="gb-mini-btn" data-quick-edit="${esc(item.id)}" title="Edit Bot" aria-label="Edit Bot">${iconSvg('edit', 13)}</button>
-          <button type="button" class="gb-mini-btn" data-quick-more="${esc(item.id)}" data-quick-type="bot" title="More" aria-label="More options">${iconSvg('more', 13)}</button>
+          <button type="button" class="gb-mini-btn ${item.pinned ? 'active' : ''}" data-quick-pin="${esc(item.id)}" title="${item.pinned ? 'Unpin' : 'Pin & highlight'}" aria-label="${item.pinned ? 'Unpin' : 'Pin'} ${esc(item.name)}">${iconSvg(item.pinned ? 'pinFilled' : 'pin', 13)}</button>
+          <button type="button" class="gb-mini-btn" data-quick-edit="${esc(item.id)}" title="Edit Bot" aria-label="Edit ${esc(item.name)}">${iconSvg('edit', 13)}</button>
+          <button type="button" class="gb-mini-btn" data-quick-more="${esc(item.id)}" data-quick-type="bot" title="More" aria-label="More options for ${esc(item.name)}">${iconSvg('more', 13)}</button>
         </div>`
       : `<div class="gb-row-quick" data-stop="1">
-          <button type="button" class="gb-mini-btn ${item.pinned ? 'active' : ''}" data-quick-pin-grp="${esc(item.id)}" title="${item.pinned ? 'Unpin' : 'Pin & highlight'}" aria-label="${item.pinned ? 'Unpin' : 'Pin'}">${iconSvg(item.pinned ? 'pinFilled' : 'pin', 13)}</button>
-          <button type="button" class="gb-mini-btn" data-quick-more="${esc(item.id)}" data-quick-type="group" title="More" aria-label="More options">${iconSvg('more', 13)}</button>
+          <button type="button" class="gb-mini-btn ${item.pinned ? 'active' : ''}" data-quick-pin-grp="${esc(item.id)}" title="${item.pinned ? 'Unpin' : 'Pin & highlight'}" aria-label="${item.pinned ? 'Unpin' : 'Pin'} ${esc(item.name)}">${iconSvg(item.pinned ? 'pinFilled' : 'pin', 13)}</button>
+          <button type="button" class="gb-mini-btn" data-quick-more="${esc(item.id)}" data-quick-type="group" title="More" aria-label="More options for ${esc(item.name)}">${iconSvg('more', 13)}</button>
         </div>`;
 
-  return `
-    <div class="gb-row ${highlighted ? 'gb-row-pinned' : ''} ${active ? 'active' : ''}" style="--av-color:${esc(accent)}" role="option" aria-selected="${active}" data-thread-id="${esc(item.id)}" data-thread-type="${type}">
-      ${renderAvatar(item, type, highlighted ? 36 : 32)}
-      <div class="gb-row-body">
-        <div class="gb-row-top">
-          <div class="gb-row-name-wrap">
-            ${
-              renaming
-                ? `<input type="text" class="gb-rename-input" data-rename-id="${esc(item.id)}" data-rename-type="${type}" value="${esc(item.name)}" />`
-                : `<span class="gb-row-name">${esc(item.name)}</span>`
-            }
-            ${highlighted && !renaming ? `<span class="gb-pin-badge" title="Pinned">${iconSvg('pinFilled', 11)}</span>` : ''}
+  if (renaming) {
+    return `
+      <div class="gb-row ${highlighted ? 'gb-row-pinned' : ''} ${active ? 'active' : ''}" style="--av-color:${esc(accent)}" data-thread-id="${esc(item.id)}" data-thread-type="${type}">
+        <div class="gb-row-main">
+          ${renderAvatar(item, type, highlighted ? 36 : 32)}
+          <div class="gb-row-body">
+            <input type="text" class="gb-rename-input" aria-label="Rename ${esc(item.name)}" data-rename-id="${esc(item.id)}" data-rename-type="${type}" value="${esc(item.name)}" />
           </div>
-          ${!renaming ? `<span class="gb-row-time">${esc(relTime(item.lastMessageAt))}</span>` : ''}
-        </div>
-        <div class="gb-row-sub">
-          <span class="gb-row-preview ${pv.cls}">${esc(pv.text)}</span>
-          ${highlighted && section ? `<span class="gb-sec-tag">${esc(section.name)}</span>` : ''}
-          ${unread > 0 ? `<span class="gb-unread">${unread}</span>` : ''}
         </div>
       </div>
-      ${!renaming ? quickActions : ''}
+    `;
+  }
+
+  return `
+    <div class="gb-row ${highlighted ? 'gb-row-pinned' : ''} ${active ? 'active' : ''}" style="--av-color:${esc(accent)}" data-thread-id="${esc(item.id)}" data-thread-type="${type}">
+      <button type="button" class="gb-row-main" aria-current="${active ? 'true' : 'false'}" data-select-thread="${esc(item.id)}">
+        ${renderAvatar(item, type, highlighted ? 36 : 32)}
+        <div class="gb-row-body">
+          <div class="gb-row-top">
+            <div class="gb-row-name-wrap">
+              <span class="gb-row-name">${esc(item.name)}</span>
+              ${highlighted ? `<span class="gb-pin-badge" title="Pinned">${iconSvg('pinFilled', 11)}</span>` : ''}
+            </div>
+            <span class="gb-row-time">${esc(relTime(item.lastMessageAt))}</span>
+          </div>
+          <div class="gb-row-sub">
+            <span class="gb-row-preview ${pv.cls}">${esc(pv.text)}</span>
+            ${highlighted && section ? `<span class="gb-sec-tag">${esc(section.name)}</span>` : ''}
+            ${unread > 0 ? `<span class="gb-unread">${unread}</span>` : ''}
+          </div>
+        </div>
+      </button>
+      ${quickActions}
     </div>
   `;
 }
@@ -93,7 +104,7 @@ function renderSidebar(force = false) {
   // 1. Highlighted Pinned Section
   if (pinnedEntries.length) {
     chunks.push(`
-      <section class="gb-sec-group gb-sec-pinned" aria-label="Pinned">
+      <div class="gb-sec-group gb-sec-pinned">
         <div class="gb-sec-head">
           <span class="gb-sec-toggle gb-sec-toggle-pinned">
             ${iconSvg('pinFilled', 12)}
@@ -102,16 +113,16 @@ function renderSidebar(force = false) {
           </span>
         </div>
         <div>${pinnedEntries.map((e) => renderRosterRow({ ...e, highlighted: true })).join('')}</div>
-      </section>
+      </div>
     `);
   }
 
   // 2. User-Defined Collapsible Sections
-  for (const sec of sections) {
+  sections.forEach((sec, secIdx) => {
     const secBots = unpinnedBots.filter((b) => b.sectionId === sec.id);
     const totalInSec = visibleBots.filter((b) => b.sectionId === sec.id).length;
     chunks.push(`
-      <section class="gb-sec-group" data-section-id="${esc(sec.id)}" aria-label="${esc(sec.name)}">
+      <div class="gb-sec-group" data-section-id="${esc(sec.id)}">
         <div class="gb-sec-head">
           <button type="button" class="gb-sec-toggle" data-toggle-section="${esc(sec.id)}" aria-expanded="${!sec.collapsed}">
             ${iconSvg(sec.collapsed ? 'chevronRight' : 'chevronDown', 13)}
@@ -119,9 +130,11 @@ function renderSidebar(force = false) {
             <span class="gb-sec-count">${totalInSec}</span>
           </button>
           <div class="gb-sec-actions">
-            <button type="button" class="gb-mini-btn" data-sec-add-bot="${esc(sec.id)}" title="New Bot in ${esc(sec.name)}" aria-label="New Bot in section">${iconSvg('plus', 13)}</button>
-            <button type="button" class="gb-mini-btn" data-sec-rename="${esc(sec.id)}" title="Rename section" aria-label="Rename section">${iconSvg('edit', 12)}</button>
-            <button type="button" class="gb-mini-btn danger" data-sec-delete="${esc(sec.id)}" title="Delete section" aria-label="Delete section">${iconSvg('trash', 12)}</button>
+            ${secIdx > 0 ? `<button type="button" class="gb-mini-btn" data-sec-move="up" data-sec-id="${esc(sec.id)}" title="Move section up" aria-label="Move ${esc(sec.name)} up">${iconSvg('arrowUp', 12)}</button>` : ''}
+            ${secIdx < sections.length - 1 ? `<button type="button" class="gb-mini-btn" data-sec-move="down" data-sec-id="${esc(sec.id)}" title="Move section down" aria-label="Move ${esc(sec.name)} down">${iconSvg('arrowDown', 12)}</button>` : ''}
+            <button type="button" class="gb-mini-btn" data-sec-add-bot="${esc(sec.id)}" title="New Bot in ${esc(sec.name)}" aria-label="New Bot in ${esc(sec.name)}">${iconSvg('plus', 13)}</button>
+            <button type="button" class="gb-mini-btn" data-sec-rename="${esc(sec.id)}" title="Rename section" aria-label="Rename ${esc(sec.name)}">${iconSvg('edit', 12)}</button>
+            <button type="button" class="gb-mini-btn danger" data-sec-delete="${esc(sec.id)}" title="Delete section" aria-label="Delete ${esc(sec.name)}">${iconSvg('trash', 12)}</button>
           </div>
         </div>
         ${
@@ -131,33 +144,33 @@ function renderSidebar(force = false) {
               ? `<div>${secBots.map((item) => renderRosterRow({ type: 'bot', item })).join('')}</div>`
               : `<div class="gb-sec-empty">${totalInSec > 0 ? 'Pinned above' : 'No Bots yet'}</div>`
         }
-      </section>
+      </div>
     `);
-  }
+  });
 
   // 3. Unsectioned Bots
   const looseBots = unpinnedBots.filter((b) => !b.sectionId);
   if (looseBots.length) {
     const showBotsHeader = sections.length > 0 || pinnedEntries.length > 0;
     chunks.push(`
-      <section class="gb-sec-group" aria-label="Bots">
+      <div class="gb-sec-group">
         ${
           showBotsHeader
             ? `<div class="gb-sec-head"><span class="gb-sec-toggle"><span class="gb-sec-name">Bots</span><span class="gb-sec-count">${looseBots.length}</span></span></div>`
             : ''
         }
         <div>${looseBots.map((item) => renderRosterRow({ type: 'bot', item })).join('')}</div>
-      </section>
+      </div>
     `);
   }
 
   // 4. Groups
   if (unpinnedGroups.length) {
     chunks.push(`
-      <section class="gb-sec-group" aria-label="Groups">
+      <div class="gb-sec-group">
         <div class="gb-sec-head"><span class="gb-sec-toggle"><span class="gb-sec-name">Groups</span><span class="gb-sec-count">${unpinnedGroups.length}</span></span></div>
         <div>${unpinnedGroups.map((item) => renderRosterRow({ type: 'group', item })).join('')}</div>
-      </section>
+      </div>
     `);
   }
 

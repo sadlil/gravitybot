@@ -18,35 +18,37 @@
       <!-- LEFT SIDEBAR: PINNED HIGHLIGHTS + SECTIONS + ROSTER -->
       <aside class="gb-sidebar" id="gbSidebar" aria-label="Bots">
         <header class="gb-sidebar-head">
-          <button type="button" class="gb-search-box" id="btnOpenPalette" title="Search (⌘K)">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <circle cx="11" cy="11" r="7" />
-              <path d="m20 20-3.6-3.6" />
-            </svg>
-            <span>Search</span>
-          </button>
+          <search class="gb-search-landmark">
+            <button type="button" class="gb-search-box" id="btnOpenPalette" title="Search (⌘K)" aria-label="Search Bots, sections, groups, and messages">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="7" />
+                <path d="m20 20-3.6-3.6" />
+              </svg>
+              <span>Search</span>
+            </button>
+          </search>
 
           <div class="gb-menu-anchor">
-            <button type="button" class="gb-icon-btn" id="btnPlus" title="Create (⌘N)" aria-label="Create Bot, section, or group" aria-expanded="false">
+            <button type="button" class="gb-icon-btn" id="btnPlus" popovertarget="newMenu" title="Create (⌘N)" aria-label="Create Bot, section, or group">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true">
                 <path d="M12 5v14M5 12h14" />
               </svg>
             </button>
-            <div class="gb-popover gb-popover-right" id="newMenu" hidden role="menu">
-              <button type="button" class="gb-menu-item" data-new-action="bot" role="menuitem">
+            <div class="gb-popover gb-popover-right" id="newMenu" popover="auto">
+              <button type="button" class="gb-menu-item" data-new-action="bot">
                 <span class="gb-menu-label">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
                   <span>New Bot</span>
                 </span>
                 <kbd>⌘N</kbd>
               </button>
-              <button type="button" class="gb-menu-item" data-new-action="section" role="menuitem">
+              <button type="button" class="gb-menu-item" data-new-action="section">
                 <span class="gb-menu-label">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" /></svg>
                   <span>New section</span>
                 </span>
               </button>
-              <button type="button" class="gb-menu-item" data-new-action="group" id="menuNewGroup" role="menuitem">
+              <button type="button" class="gb-menu-item" data-new-action="group" id="menuNewGroup">
                 <span class="gb-menu-label">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="3.5" /><path d="M22 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a3.5 3.5 0 0 1 0 6.75" /></svg>
                   <span>New group</span>
@@ -57,9 +59,9 @@
           </div>
         </header>
 
-        <div class="gb-roster-scroll" id="rosterScroll">
-          <div id="rosterList" role="listbox" aria-label="Conversations"></div>
-        </div>
+        <nav class="gb-roster-scroll" id="rosterScroll" aria-label="Conversations">
+          <div id="rosterList"></div>
+        </nav>
 
         <footer class="gb-sidebar-foot">
           <div id="hiddenWrap" hidden>
@@ -86,14 +88,22 @@
       </aside>
 
       <!-- CENTER: EMPTY WELCOME OR ACTIVE CONVERSATION -->
-      <main class="gb-main" id="gbMain">
+      <main class="gb-main" id="gbMain" tabindex="-1">
         <section class="gb-empty-screen" id="emptyScreen" hidden>
           <div class="gb-empty-card">
             <div class="gb-empty-mascot" id="emptyMascotPreview"></div>
             <h1>Create your first Bot</h1>
-            <p>Name a Bot, then tell it its job in chat. It remembers how you work and asks before anything risky.</p>
+            <p>Name a Bot and optionally describe its job. It remembers how you work and asks before anything risky.</p>
             <form id="formFirstBot" class="gb-stack">
-              <input type="text" id="firstBotName" class="gb-big-input" placeholder="Bot name (e.g. Atlas, Scout, Maya)" maxlength="36" required autocomplete="off" />
+              <label for="firstBotName" class="visually-hidden">Bot name</label>
+              <input type="text" id="firstBotName" class="gb-big-input" placeholder="Bot name (e.g. Atlas, Scout, Maya)" maxlength="36" required />
+              <label for="firstBotPrompt" class="visually-hidden">Starting job or focus (optional)</label>
+              <input type="text" id="firstBotPrompt" class="gb-input" placeholder="What should it help with? (optional, e.g. Coding &amp; PR reviews)" maxlength="240" />
+              <div class="gb-starter-chips" aria-label="Quick focus ideas">
+                <button type="button" class="gb-chip-btn" data-first-focus="Mostly help me with work &amp; projects.">Work &amp; projects</button>
+                <button type="button" class="gb-chip-btn" data-first-focus="Mostly help me with coding &amp; reviews.">Coding &amp; reviews</button>
+                <button type="button" class="gb-chip-btn" data-first-focus="Mostly help me with writing &amp; research.">Writing &amp; research</button>
+              </div>
               <div class="gb-style-pickers">
                 <div class="gb-mascot-row" id="firstMascotRow"></div>
                 <div class="gb-color-row" id="firstColorRow"></div>
@@ -155,10 +165,14 @@
 
           <footer class="gb-composer-wrap">
             <div class="gb-composer-inner">
-              <div class="gb-picker" id="mentionPicker" hidden role="listbox"></div>
+              <div class="gb-picker" id="mentionPicker" hidden></div>
               <div class="gb-composer-chips" id="composerChips" hidden></div>
               <form class="gb-composer" id="composerForm">
-                <textarea id="composerInput" class="gb-composer-input" rows="1" placeholder="Message…" aria-label="Message input"></textarea>
+                <label for="composerInput" class="visually-hidden">Message</label>
+                <textarea id="composerInput" class="gb-composer-input" rows="1" placeholder="Message… (type @ for Bots, / for Skills)"></textarea>
+                <button type="button" class="gb-stop-btn" id="btnStopTurn" title="Stop current run" aria-label="Stop current run" hidden>
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5" /></svg>
+                </button>
                 <button type="submit" class="gb-send-btn" id="btnSend" title="Send" aria-label="Send message" disabled>
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="M12 19V5" />
@@ -188,13 +202,13 @@
     </div>
 
     <!-- CONTEXT MENU -->
-    <div class="gb-popover gb-context-menu" id="contextMenu" hidden role="menu"></div>
+    <div class="gb-popover gb-context-menu" id="contextMenu" popover="auto"></div>
 
     <!-- TOAST -->
     <div class="gb-toast" id="gbToast" role="status" aria-live="polite" hidden></div>
 
     <!-- DIALOG: CREATE / EDIT BOT -->
-    <dialog class="gb-dialog" id="dlgBot" aria-labelledby="dlgBotTitle">
+    <dialog class="gb-dialog" id="dlgBot" closedby="any" aria-labelledby="dlgBotTitle">
       <div class="gb-dlg-card gb-dlg-sm">
         <header class="gb-dlg-head">
           <h2 id="dlgBotTitle">New Bot</h2>
@@ -205,8 +219,10 @@
         <div class="gb-dlg-body">
           <form id="formBot" class="gb-stack">
             <div class="gb-new-bot-preview" id="botDlgPreview"></div>
-            <input type="text" id="botDlgName" class="gb-big-input" placeholder="Bot name" maxlength="36" required autocomplete="off" />
-            <input type="text" id="botDlgLabel" class="gb-input" placeholder="Short role (optional, e.g. Coding &amp; reviews)" maxlength="48" autocomplete="off" />
+            <label for="botDlgName" class="visually-hidden">Bot name</label>
+            <input type="text" id="botDlgName" class="gb-big-input" placeholder="Bot name" maxlength="36" required />
+            <label for="botDlgLabel" class="visually-hidden">Short role</label>
+            <input type="text" id="botDlgLabel" class="gb-input" placeholder="Short role (optional, e.g. Coding &amp; reviews)" maxlength="48" />
             <div class="gb-style-pickers">
               <div class="gb-mascot-row" id="botDlgMascotRow"></div>
               <div class="gb-color-row" id="botDlgColorRow"></div>
@@ -220,7 +236,7 @@
             </div>
             <div class="gb-setting-row" style="padding: 4px 0 0; border-bottom: none">
               <div>
-                <div class="gb-setting-label">Pin &amp; highlight</div>
+                <label for="botDlgPinned" class="gb-setting-label">Pin &amp; highlight</label>
                 <div class="gb-setting-sub">Keep highlighted at the top of the sidebar</div>
               </div>
               <label class="gb-switch">
@@ -228,6 +244,39 @@
                 <span class="gb-switch-track"></span>
               </label>
             </div>
+            <details class="gb-details" id="botDlgAdvanced">
+              <summary>Instructions, model &amp; safety boundaries</summary>
+              <div class="gb-stack" style="margin-top: 10px">
+                <div class="gb-field-row">
+                  <label for="botDlgInstructions" class="gb-field-label">Job instructions</label>
+                  <textarea id="botDlgInstructions" class="gb-textarea" rows="3" placeholder="Describe what this Bot owns and how it should work…"></textarea>
+                </div>
+                <div class="gb-field-row">
+                  <label for="botDlgModel" class="gb-field-label">Model tier</label>
+                  <select id="botDlgModel" class="gb-select">
+                    <option value="auto">Auto (Scaled Pro)</option>
+                    <option value="pro">Pro</option>
+                    <option value="flash">Flash</option>
+                    <option value="flash_lite">Flash Lite</option>
+                  </select>
+                </div>
+                <div class="gb-field-row">
+                  <label for="botDlgAntiJobs" class="gb-field-label">Never do (one per line)</label>
+                  <textarea id="botDlgAntiJobs" class="gb-textarea" rows="2" placeholder="e.g. Never modify billing-prod"></textarea>
+                </div>
+                <div class="gb-field-row">
+                  <label for="botDlgBoundaries" class="gb-field-label">Ask first before (one per line)</label>
+                  <textarea id="botDlgBoundaries" class="gb-textarea" rows="2" placeholder="e.g. send external emails"></textarea>
+                </div>
+                <div class="gb-setting-row" style="padding: 2px 0 0; border-bottom: none">
+                  <label for="botDlgNotifications" class="gb-setting-label">Notifications</label>
+                  <label class="gb-switch">
+                    <input type="checkbox" id="botDlgNotifications" checked />
+                    <span class="gb-switch-track"></span>
+                  </label>
+                </div>
+              </div>
+            </details>
             <footer class="gb-dlg-foot">
               <button type="button" class="gb-btn gb-btn-ghost" data-close-dlg="dlgBot">Cancel</button>
               <button type="submit" class="gb-btn gb-btn-primary" id="botDlgSubmit">Create</button>
@@ -238,7 +287,7 @@
     </dialog>
 
     <!-- DIALOG: CREATE / RENAME SECTION -->
-    <dialog class="gb-dialog" id="dlgSection" aria-labelledby="dlgSectionTitle">
+    <dialog class="gb-dialog" id="dlgSection" closedby="any" aria-labelledby="dlgSectionTitle">
       <div class="gb-dlg-card gb-dlg-xs">
         <header class="gb-dlg-head">
           <h2 id="dlgSectionTitle">New section</h2>
@@ -248,7 +297,8 @@
         </header>
         <div class="gb-dlg-body">
           <form id="formSection" class="gb-stack">
-            <input type="text" id="sectionNameInput" class="gb-big-input" placeholder="Section name (e.g. Engineering, Ops)" maxlength="40" required autocomplete="off" />
+            <label for="sectionNameInput" class="visually-hidden">Section name</label>
+            <input type="text" id="sectionNameInput" class="gb-big-input" placeholder="Section name (e.g. Engineering, Ops)" maxlength="40" required />
             <footer class="gb-dlg-foot">
               <button type="button" class="gb-btn gb-btn-ghost" data-close-dlg="dlgSection">Cancel</button>
               <button type="submit" class="gb-btn gb-btn-primary" id="sectionSubmitBtn">Create</button>
@@ -259,7 +309,7 @@
     </dialog>
 
     <!-- DIALOG: NEW GROUP -->
-    <dialog class="gb-dialog" id="dlgNewGroup" aria-labelledby="dlgNewGroupTitle">
+    <dialog class="gb-dialog" id="dlgNewGroup" closedby="any" aria-labelledby="dlgNewGroupTitle">
       <div class="gb-dlg-card gb-dlg-sm">
         <header class="gb-dlg-head">
           <h2 id="dlgNewGroupTitle">New group</h2>
@@ -270,6 +320,7 @@
         <div class="gb-dlg-body">
           <form id="formNewGroup" class="gb-stack">
             <div class="gb-member-list" id="ngMemberList"></div>
+            <label for="ngName" class="visually-hidden">Group name</label>
             <input type="text" id="ngName" class="gb-input" placeholder="Group name (optional)" maxlength="50" />
             <footer class="gb-dlg-foot">
               <button type="button" class="gb-btn gb-btn-ghost" data-close-dlg="dlgNewGroup">Cancel</button>
@@ -281,7 +332,7 @@
     </dialog>
 
     <!-- DIALOG: ROUTINE VIEWER -->
-    <dialog class="gb-dialog" id="dlgRoutine" aria-labelledby="dlgRoutineTitle">
+    <dialog class="gb-dialog" id="dlgRoutine" closedby="any" aria-labelledby="dlgRoutineTitle">
       <div class="gb-dlg-card">
         <header class="gb-dlg-head">
           <h2 id="dlgRoutineTitle">Routine</h2>
@@ -294,7 +345,7 @@
     </dialog>
 
     <!-- DIALOG: LIGHTWEIGHT SETTINGS -->
-    <dialog class="gb-dialog" id="dlgSettings" aria-labelledby="dlgSettingsTitle">
+    <dialog class="gb-dialog" id="dlgSettings" closedby="any" aria-labelledby="dlgSettingsTitle">
       <div class="gb-dlg-card gb-dlg-sm">
         <header class="gb-dlg-head">
           <h2 id="dlgSettingsTitle">Settings</h2>
@@ -307,22 +358,23 @@
     </dialog>
 
     <!-- DIALOG: COMMAND PALETTE (⌘K) -->
-    <dialog class="gb-dialog gb-dialog-palette" id="dlgPalette" aria-label="Search">
+    <dialog class="gb-dialog gb-dialog-palette" id="dlgPalette" closedby="any" aria-label="Search">
       <div class="gb-palette-card">
         <div class="gb-palette-input-row">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
             <circle cx="11" cy="11" r="7" />
             <path d="m20 20-3.6-3.6" />
           </svg>
-          <input type="text" id="paletteInput" placeholder="Jump to a Bot, section, group, or message…" autocomplete="off" />
+          <label for="paletteInput" class="visually-hidden">Search</label>
+          <input type="text" id="paletteInput" placeholder="Jump to a Bot, section, group, skill, or message…" />
           <kbd>Esc</kbd>
         </div>
-        <div class="gb-palette-list" id="paletteList" role="listbox"></div>
+        <div class="gb-palette-list" id="paletteList"></div>
       </div>
     </dialog>
 
     <!-- DIALOG: SHORTCUTS (⌘/) -->
-    <dialog class="gb-dialog" id="dlgShortcuts" aria-labelledby="dlgShortcutsTitle">
+    <dialog class="gb-dialog" id="dlgShortcuts" closedby="any" aria-labelledby="dlgShortcutsTitle">
       <div class="gb-dlg-card gb-dlg-sm">
         <header class="gb-dlg-head">
           <h2 id="dlgShortcutsTitle">Shortcuts</h2>
@@ -335,7 +387,7 @@
     </dialog>
 
     <!-- DIALOG: CONFIRM -->
-    <dialog class="gb-dialog" id="dlgConfirm" aria-labelledby="dlgConfirmTitle">
+    <dialog class="gb-dialog" id="dlgConfirm" closedby="any" aria-labelledby="dlgConfirmTitle">
       <div class="gb-dlg-card gb-dlg-xs">
         <header class="gb-dlg-head">
           <h2 id="dlgConfirmTitle">Confirm</h2>

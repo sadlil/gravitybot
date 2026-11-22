@@ -1,0 +1,615 @@
+// Application state, snapshot sync, event delegation, shortcuts, and bootstrap.
+
+let snapshot = window.__INITIAL_BOOTSTRAP__ || null;
+
+const ui = {
+  selectedId: loadPref('selectedId', null),
+  drawerOpen: false,
+  mobileView: 'chat',
+  avatarPickerOpen: false,
+  hiddenOpen: false,
+  rulesExpanded: false,
+  expandedAct: new Set(),
+  replyToId: null,
+  renamingId: null,
+  activeRoutineId: null,
+  sending: false,
+  firstMascot: 'gemini',
+  firstColor: COLORS[0],
+  botDlg: { id: null, mascot: 'gemini', color: COLORS[0], sectionId: '' },
+  sectionDlg: { id: null, onSaved: null },
+  ngSelected: new Set(),
+  mentionItems: [],
+  mentionIdx: 0,
+  paletteItems: [],
+  paletteIdx: 0,
+  sidebarOrder: []
+};
+
+const mediaDark = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+let confirmCb = null;
+let pollBusy = false;
+
+// ---------------------------------------------------------------------------
+// State selectors
+// ---------------------------------------------------------------------------
+
+function getBots() { return snapshot?.bots || []; }
+function getGroups() { return snapshot?.groups || []; }
+function getSections() { return snapshot?.sections || []; }
+function getBot(id) { return getBots().find((b) => b.id === id) || null; }
+function getGroup(id) { return getGroups().find((g) => g.id === id) || null; }
+function getSection(id) { return getSections().find((s) => s.id === id) || null; }
+function pendingApprovalsForBot(botId) { return (snapshot?.approvals || []).filter((a) => a.botId === botId && a.status === 'pending'); }
+
+function getSelected() {
+  const g = getGroup(ui.selectedId);
+  if (g) return { type: 'group', item: g };
+  const b = getBot(ui.selectedId);
+  if (b) return { type: 'bot', item: b };
+  const first = getBots().find((x) => !x.hidden && x.pinned) || getBots().find((x) => !x.hidden) || getBots()[0] || getGroups()[0] || null;
+  if (!first) return null;
+  ui.selectedId = first.id;
+  return { type: getGroup(first.id) ? 'group' : 'bot', item: first };
+}
+
+function applyTheme() {
+  const pref = snapshot?.settings?.appearance || 'system';
+  const resolved = pref === 'system' ? (mediaDark?.matches ? 'dark' : 'light') : pref;
+  document.documentElement.dataset.theme = resolved;
+  if (document.body) {
+    document.body.style.color = 'var(--text-1)';
+    document.body.style.background = 'var(--bg-app)';
+    document.body.style.fontFamily = 'var(--font-family)';
+  }
+}
+
+function syncShell() {
+  const app = $('gbApp');
+  const hasThreads = getBots().length > 0 || getGroups().length > 0;
+  const showDrawer = Boolean(ui.drawerOpen && hasThreads);
+  app.classList.toggle('drawer-open', showDrawer);
+  app.dataset.view = hasThreads ? ui.mobileView : 'chat';
+  $('gbDrawer').hidden = !showDrawer;
+  $('drawerScrim').hidden = !(showDrawer && window.innerWidth <= 760);
+  $('btnToggleComputer')?.classList.toggle('active', showDrawer);
+  $('emptyScreen').hidden = hasThreads;
+  $('chatShell').hidden = !hasThreads;
+  $('menuNewGroup').hidden = getBots().length < 2;
+}
+
+function renderFirstBotPickers() {
+  $('emptyMascotPreview').innerHTML = mascotSvg(ui.firstMascot, ui.firstColor, 62);
+  $('firstMascotRow').innerHTML = MASCOTS.map(
+    (m) =>
+      `<button type="button" class="gb-mascot-choice ${m === ui.firstMascot ? 'active' : ''}" data-first-mascot="${m}" title="${MASCOT_LABELS[m] || m}" aria-label="${MASCOT_LABELS[m] || m}">${mascotSvg(m, ui.firstColor, 26)}</button>`
+  ).join('');
+  $('firstColorRow').innerHTML = COLORS.map(
+    (c) => `<button type="button" class="gb-swatch ${c === ui.firstColor ? 'active' : ''}" style="background:${c}" data-first-color="${c}" aria-label="${c}"></button>`
+  ).join('');
+}
+
+function selectThread(id) {
+  ui.selectedId = id;
+  ui.replyToId = null;
+  ui.avatarPickerOpen = false;
+  ui.mobileView = 'chat';
+  savePref('selectedId', id);
+  const cur = getSelected();
+  if (cur && Number(cur.item.unreadCount) > 0) {
+    cur.item.unreadCount = 0;
+    api('/api/threads/mark-read', { threadId: id }).catch(() => {});
+  }
+  renderAll(true);
+  $('composerInput')?.focus();
+}
+
+function renderAll(forceScroll = false) {
+  if (!snapshot) return;
+  applyTheme();
+  syncShell();
+  renderSidebar();
+  if (getBots().length === 0 && getGroups().length === 0) {
+    renderFirstBotPickers();
+    return;
+  }
+  renderChatHead();
+  renderTranscript(forceScroll);
+  renderComposerChips();
+  renderDrawer();
+  if ($('dlgRoutine')?.open) renderRoutineDlg();
+  if ($('dlgSettings')?.open) renderSettingsDlg();
+}
+
+function applySnapshot(next) {
+  if (!next) return;
+  snapshot = next;
+  const cur = getSelected();
+  if (cur && Number(cur.item.unreadCount) > 0 && document.visibilityState !== 'hidden') {
+    cur.item.unreadCount = 0;
+    api('/api/threads/mark-read', { threadId: cur.item.id }).catch(() => {});
+  }
+  renderAll();
+}
+
+function closePopovers() {
+  $('newMenu').hidden = true;
+  $('contextMenu').hidden = true;
+  $('mentionPicker').hidden = true;
+  ui.mentionItems = [];
+}
+
+async function poll() {
+  if (pollBusy || document.hidden) return;
+  pollBusy = true;
+  try {
+    const v = await api('/api/version');
+    if (!snapshot || v.version !== snapshot.version || v.bootId !== snapshot.bootId) {
+      applySnapshot(await api('/api/bootstrap'));
+    }
+  } catch {
+    // retry next tick
+  } finally {
+    pollBusy = false;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Events & Keyboard Shortcuts
+// ---------------------------------------------------------------------------
+
+function bindEvents() {
+  document.querySelectorAll('dialog.gb-dialog').forEach((d) => {
+    d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
+  });
+
+  document.addEventListener('click', (e) => {
+    const t = e.target;
+    const closeId = t.closest('[data-close-dlg]')?.dataset.closeDlg;
+    if (closeId) { closeDlg(closeId); return; }
+
+    if (!t.closest('.gb-menu-anchor') && !t.closest('#contextMenu') && !t.closest('[data-quick-more]')) {
+      $('newMenu').hidden = true;
+      $('contextMenu').hidden = true;
+    }
+
+    const ctxI = t.closest('[data-ctx-i]');
+    if (ctxI) {
+      const fn = $('contextMenu')._items?.[Number(ctxI.dataset.ctxI)]?.fn;
+      $('contextMenu').hidden = true;
+      if (fn) Promise.resolve(fn()).catch((err) => showToast(err.message));
+      return;
+    }
+
+    // First-bot & Bot dialog icon/color pickers
+    const fm = t.closest('[data-first-mascot]');
+    if (fm) { ui.firstMascot = fm.dataset.firstMascot; renderFirstBotPickers(); return; }
+    const fc = t.closest('[data-first-color]');
+    if (fc) { ui.firstColor = fc.dataset.firstColor; renderFirstBotPickers(); return; }
+    const dm = t.closest('[data-dlg-mascot]');
+    if (dm) { ui.botDlg.mascot = dm.dataset.dlgMascot; renderBotDlgPickers(); return; }
+    const dc = t.closest('[data-dlg-color]');
+    if (dc) { ui.botDlg.color = dc.dataset.dlgColor; renderBotDlgPickers(); return; }
+
+    // Inline new section from Bot dialog or Drawer
+    if (t.closest('#btnInlineNewSection')) {
+      openSectionDlg({
+        onSaved: (sec) => {
+          ui.botDlg.sectionId = sec.id;
+          populateBotSectionSelect(sec.id);
+        }
+      });
+      return;
+    }
+    if (t.closest('#btnDrawerNewSection')) {
+      const cur = getSelected();
+      openSectionDlg({
+        onSaved: (sec) => {
+          if (cur?.type === 'bot') api('/api/bots/upsert', { id: cur.item.id, sectionId: sec.id }).then(() => showToast(`Moved to ${sec.name}`));
+        }
+      });
+      return;
+    }
+
+    // Section actions
+    const togSec = t.closest('[data-toggle-section]');
+    if (togSec) {
+      const sec = getSection(togSec.dataset.toggleSection);
+      if (sec) api('/api/sections/upsert', { id: sec.id, collapsed: !sec.collapsed });
+      return;
+    }
+    const secAdd = t.closest('[data-sec-add-bot]');
+    if (secAdd) { openCreateBotDlg({ sectionId: secAdd.dataset.secAddBot }); return; }
+    const secRen = t.closest('[data-sec-rename]');
+    if (secRen) { openSectionDlg({ id: secRen.dataset.secRename }); return; }
+    const secDel = t.closest('[data-sec-delete]');
+    if (secDel) {
+      const sec = getSection(secDel.dataset.secDelete);
+      if (sec) {
+        confirmAction(
+          `Delete "${sec.name}"?`,
+          'Bots in this section are kept and moved to unsectioned.',
+          () => api('/api/sections/delete', { sectionId: sec.id }).then(() => showToast('Section deleted'))
+        );
+      }
+      return;
+    }
+
+    // Row quick actions (pin, edit, more)
+    const qPin = t.closest('[data-quick-pin]');
+    if (qPin) {
+      const b = getBot(qPin.dataset.quickPin);
+      if (b) api('/api/bots/upsert', { id: b.id, pinned: !b.pinned }).then(() => showToast(b.pinned ? 'Unpinned' : 'Pinned & highlighted'));
+      return;
+    }
+    const qPinGrp = t.closest('[data-quick-pin-grp]');
+    if (qPinGrp) {
+      const g = getGroup(qPinGrp.dataset.quickPinGrp);
+      if (g) api('/api/groups/upsert', { id: g.id, pinned: !g.pinned }).then(() => showToast(g.pinned ? 'Unpinned' : 'Pinned & highlighted'));
+      return;
+    }
+    const qEdit = t.closest('[data-quick-edit]');
+    if (qEdit) { openEditBotDlg(qEdit.dataset.quickEdit); return; }
+    const qMore = t.closest('[data-quick-more]');
+    if (qMore) {
+      const r = qMore.getBoundingClientRect();
+      openCtxMenu(r.right, r.bottom + 4, qMore.dataset.quickMore, qMore.dataset.quickType);
+      return;
+    }
+
+    // Sidebar selection & unhide
+    const unhide = t.closest('[data-unhide]');
+    if (unhide) { api('/api/bots/upsert', { id: unhide.dataset.unhide, hidden: false }); return; }
+    const row = t.closest('.gb-row[data-thread-id]');
+    if (row && !t.closest('input') && !t.closest('[data-stop]')) { selectThread(row.dataset.threadId); return; }
+
+    // Onboarding job card
+    const jobOpt = t.closest('[data-job-prompt]');
+    if (jobOpt) { sendText(jobOpt.dataset.jobPrompt); return; }
+    const dismissJob = t.closest('[data-dismiss-job]');
+    if (dismissJob) { api('/api/bots/upsert', { id: dismissJob.dataset.dismissJob, onboardingDismissed: true }); return; }
+
+    // Activity toggle
+    const togAct = t.closest('[data-toggle-act]');
+    if (togAct) {
+      const id = togAct.dataset.toggleAct;
+      if (ui.expandedAct.has(id)) ui.expandedAct.delete(id); else ui.expandedAct.add(id);
+      renderTranscript();
+      return;
+    }
+
+    // Approvals
+    const apr = t.closest('[data-apr]');
+    if (apr) {
+      apr.disabled = true;
+      api('/api/approvals/decide', { approvalId: apr.dataset.apr, decision: apr.dataset.choice })
+        .then(() => showToast(apr.dataset.choice === 'deny' ? 'Denied' : apr.dataset.choice === 'always' ? 'Allowed & rule saved' : 'Allowed once'))
+        .catch((err) => showToast(err.message));
+      return;
+    }
+    if (t.closest('[data-edit-rules]')) { openSettingsDlg({ expandRules: true }); return; }
+
+    // Handoff jump & message actions
+    const jump = t.closest('[data-jump-thread]');
+    if (jump?.dataset.jumpThread) { selectThread(jump.dataset.jumpThread); return; }
+    const rep = t.closest('[data-reply-msg]');
+    if (rep) { ui.replyToId = rep.dataset.replyMsg; renderComposerChips(); $('composerInput')?.focus(); return; }
+    if (t.closest('[data-clear-reply]')) { ui.replyToId = null; renderComposerChips(); return; }
+    const cpyMsg = t.closest('[data-copy-msg]');
+    if (cpyMsg) { const m = getSelected()?.item.messages?.find((x) => x.id === cpyMsg.dataset.copyMsg); if (m) copyText(m.text); return; }
+    const delMsg = t.closest('[data-del-msg]');
+    if (delMsg) { const cur = getSelected(); if (cur) api('/api/messages/delete', { threadId: cur.item.id, messageId: delMsg.dataset.delMsg }); return; }
+    const cpyCode = t.closest('[data-copy-code]');
+    if (cpyCode) { copyText(cpyCode.parentElement?.querySelector('code')?.textContent || '', 'Code copied'); return; }
+    const cpyVal = t.closest('[data-copy-val]');
+    if (cpyVal) { copyText(cpyVal.dataset.copyVal); return; }
+
+    // Mention picker
+    const mItem = t.closest('[data-mention-i]');
+    if (mItem) { insertMention(Number(mItem.dataset.mentionI)); return; }
+
+    // Drawer interactions
+    if (t.closest('#btnToggleAvatarPick')) { ui.avatarPickerOpen = !ui.avatarPickerOpen; renderDrawer(true); return; }
+    if (t.closest('#btnDrawerPinBot')) {
+      const cur = getSelected();
+      if (cur?.type === 'bot') api('/api/bots/upsert', { id: cur.item.id, pinned: !cur.item.pinned }).then(() => showToast(cur.item.pinned ? 'Unpinned' : 'Pinned & highlighted'));
+      return;
+    }
+    if (t.closest('#btnDrawerPinGroup')) {
+      const cur = getSelected();
+      if (cur?.type === 'group') api('/api/groups/upsert', { id: cur.item.id, pinned: !cur.item.pinned });
+      return;
+    }
+    if (t.closest('#btnDrawerEditBot')) {
+      const cur = getSelected();
+      if (cur?.type === 'bot') openEditBotDlg(cur.item.id);
+      return;
+    }
+    const sm = t.closest('[data-set-mascot]');
+    if (sm) { const cur = getSelected(); if (cur?.type === 'bot') api('/api/bots/upsert', { id: cur.item.id, mascot: sm.dataset.setMascot }); return; }
+    const sc = t.closest('[data-set-color]');
+    if (sc) { const cur = getSelected(); if (cur?.type === 'bot') api('/api/bots/upsert', { id: cur.item.id, color: sc.dataset.setColor }); return; }
+    if (t.closest('#btnWatchConv')) { const c = $('btnWatchConv').dataset.conv; if (c) window.sidecar?.ui?.toggleConversation(c); return; }
+    if (t.closest('#btnResetBot')) {
+      const cur = getSelected();
+      if (cur?.type === 'bot') confirmAction('Reset chat?', 'Starts a fresh conversation. Memory and routines are kept.', () => api('/api/bots/reset', { botId: cur.item.id }).then(() => showToast('Chat reset')), 'Reset');
+      return;
+    }
+    if (t.closest('#btnDeleteBot')) {
+      const cur = getSelected();
+      if (cur?.type === 'bot') confirmAction(`Delete ${cur.item.name}?`, 'Erases its chat, memory, and routines.', () => { ui.drawerOpen = false; return api('/api/bots/delete', { botId: cur.item.id }); });
+      return;
+    }
+    if (t.closest('#btnDelGroup')) {
+      const cur = getSelected();
+      if (cur?.type === 'group') confirmAction(`Delete "${cur.item.name}"?`, 'The Bots themselves stay untouched.', () => { ui.drawerOpen = false; return api('/api/groups/delete', { groupId: cur.item.id }); });
+      return;
+    }
+    const gAdd = t.closest('[data-grp-add]');
+    if (gAdd) { const cur = getSelected(); if (cur?.type === 'group') api('/api/groups/upsert', { id: cur.item.id, memberIds: [...cur.item.memberIds, gAdd.dataset.grpAdd] }); return; }
+    const gRem = t.closest('[data-grp-rem]');
+    if (gRem) { const cur = getSelected(); if (cur?.type === 'group') api('/api/groups/upsert', { id: cur.item.id, memberIds: cur.item.memberIds.filter((x) => x !== gRem.dataset.grpRem) }); return; }
+
+    // Routines
+    if (t.closest('[data-stop]')) return;
+    const openRt = t.closest('[data-open-rt]');
+    if (openRt) { openRoutineDlg(openRt.dataset.openRt); return; }
+    const rtTog = t.closest('[data-rt-toggle]');
+    if (rtTog) { api('/api/routines/toggle', { routineId: rtTog.dataset.rtToggle, enabled: rtTog.dataset.on !== '1' }); return; }
+    const rtTest = t.closest('[data-rt-test]');
+    if (rtTest) {
+      rtTest.disabled = true; rtTest.textContent = 'Running…';
+      api('/api/routines/test', { routineId: rtTest.dataset.rtTest }).then(() => showToast('Test run started')).finally(() => { rtTest.disabled = false; rtTest.textContent = 'Test'; });
+      return;
+    }
+    const rtChat = t.closest('[data-rt-chat]');
+    if (rtChat) {
+      const r = (snapshot?.routines || []).find((x) => x.id === rtChat.dataset.rtChat);
+      if (r) { closeDlg('dlgRoutine'); selectThread(r.botId); $('composerInput').value = `Change my "${r.name}" routine: `; autosize(); updateSendBtn(); $('composerInput').focus(); }
+      return;
+    }
+    const rtDel = t.closest('[data-rt-del]');
+    if (rtDel) { closeDlg('dlgRoutine'); api('/api/routines/delete', { routineId: rtDel.dataset.rtDel }).then(() => showToast('Routine deleted')); return; }
+
+    // Settings
+    const appBtn = t.closest('[data-set-appearance]');
+    if (appBtn) { api('/api/settings/update', { appearance: appBtn.dataset.setAppearance }); return; }
+    if (t.closest('#btnToggleRules')) { ui.rulesExpanded = !ui.rulesExpanded; renderSettingsDlg(); return; }
+    const delRule = t.closest('[data-del-rule]');
+    if (delRule) { api('/api/rules/delete', { id: delRule.dataset.delRule }); return; }
+    if (t.closest('#btnOpenShortcuts')) { closeDlg('dlgSettings'); openShortcutsDlg(); return; }
+
+    // Palette
+    const palItem = t.closest('[data-pal-idx]');
+    if (palItem) {
+      const it = ui.paletteItems[Number(palItem.dataset.palIdx)];
+      closeDlg('dlgPalette');
+      if (it?.fn) it.fn();
+    }
+  });
+
+  // Top-level controls
+  $('btnOpenPalette').addEventListener('click', openPalette);
+  $('btnPlus').addEventListener('click', (e) => {
+    e.stopPropagation();
+    const m = $('newMenu');
+    m.hidden = !m.hidden;
+    $('btnPlus').setAttribute('aria-expanded', String(!m.hidden));
+  });
+  $('newMenu').addEventListener('click', (e) => {
+    const act = e.target.closest('[data-new-action]')?.dataset.newAction;
+    if (!act) return;
+    $('newMenu').hidden = true;
+    if (act === 'bot') openCreateBotDlg();
+    else if (act === 'section') openSectionDlg();
+    else if (act === 'group') openNewGroupDlg();
+  });
+  $('btnToggleHidden').addEventListener('click', () => { ui.hiddenOpen = !ui.hiddenOpen; renderSidebar(); });
+  $('btnOpenSettings').addEventListener('click', () => openSettingsDlg());
+  $('btnMobileBack').addEventListener('click', () => { ui.mobileView = 'list'; syncShell(); });
+  $('btnHeadPin').addEventListener('click', () => {
+    const cur = getSelected();
+    if (!cur) return;
+    const ep = cur.type === 'group' ? '/api/groups/upsert' : '/api/bots/upsert';
+    api(ep, { id: cur.item.id, pinned: !cur.item.pinned }).then(() => showToast(cur.item.pinned ? 'Unpinned' : 'Pinned & highlighted'));
+  });
+  $('btnHeadEdit').addEventListener('click', () => {
+    const cur = getSelected();
+    if (cur?.type === 'bot') openEditBotDlg(cur.item.id);
+  });
+  $('btnToggleDrawer').addEventListener('click', () => { ui.drawerOpen = !ui.drawerOpen; renderAll(); });
+  $('btnToggleComputer').addEventListener('click', () => { ui.drawerOpen = !ui.drawerOpen; renderAll(); });
+  $('btnCloseDrawer').addEventListener('click', () => { ui.drawerOpen = false; syncShell(); });
+  $('drawerScrim').addEventListener('click', () => { ui.drawerOpen = false; syncShell(); });
+  $('btnJumpLatest').addEventListener('click', () => {
+    const s = $('transcriptScroll');
+    s.scrollTop = s.scrollHeight;
+    $('btnJumpLatest').hidden = true;
+  });
+  $('transcriptScroll').addEventListener('scroll', () => {
+    const s = $('transcriptScroll');
+    $('btnJumpLatest').hidden = s.scrollHeight - s.scrollTop - s.clientHeight < 120;
+  });
+
+  // Right-click context menu on sidebar rows
+  $('rosterList').addEventListener('contextmenu', (e) => {
+    const row = e.target.closest('.gb-row[data-thread-id]');
+    if (!row) return;
+    e.preventDefault();
+    openCtxMenu(e.clientX, e.clientY, row.dataset.threadId, row.dataset.threadType);
+  });
+
+  // Inline rename commit
+  const commitRename = (inp) => {
+    if (!inp?.dataset.renameId) return;
+    const id = inp.dataset.renameId;
+    const type = inp.dataset.renameType;
+    const val = inp.value.trim();
+    ui.renamingId = null;
+    if (val) api(type === 'group' ? '/api/groups/upsert' : '/api/bots/upsert', { id, name: val }).catch((err) => showToast(err.message));
+    else renderSidebar();
+  };
+  $('rosterList').addEventListener('keydown', (e) => {
+    const inp = e.target.closest('.gb-rename-input');
+    if (!inp) return;
+    if (e.key === 'Enter') { e.preventDefault(); commitRename(inp); }
+    if (e.key === 'Escape') { ui.renamingId = null; renderSidebar(); }
+  });
+  $('rosterList').addEventListener('focusout', (e) => {
+    const inp = e.target.closest('.gb-rename-input');
+    if (inp) commitRename(inp);
+  });
+
+  // Forms
+  document.addEventListener('submit', async (e) => {
+    const f = e.target;
+    if (f.id === 'formFirstBot') {
+      e.preventDefault();
+      const name = $('firstBotName').value.trim();
+      if (!name) return;
+      try {
+        const res = await api('/api/bots/upsert', { name, mascot: ui.firstMascot, color: ui.firstColor });
+        selectThread(res.bot.id);
+      } catch (err) { showToast(err.message); }
+    } else if (f.id === 'formBot') {
+      e.preventDefault();
+      const name = $('botDlgName').value.trim();
+      if (!name) return;
+      const payload = {
+        name,
+        label: $('botDlgLabel').value.trim(),
+        mascot: ui.botDlg.mascot,
+        color: ui.botDlg.color,
+        sectionId: $('botDlgSection').value || null,
+        pinned: Boolean($('botDlgPinned').checked)
+      };
+      if (ui.botDlg.id) payload.id = ui.botDlg.id;
+      try {
+        const res = await api('/api/bots/upsert', payload);
+        closeDlg('dlgBot');
+        if (!ui.botDlg.id) selectThread(res.bot.id);
+        showToast(ui.botDlg.id ? `Updated ${res.bot.name}` : `Created ${res.bot.name}`);
+      } catch (err) { showToast(err.message); }
+    } else if (f.id === 'formSection') {
+      e.preventDefault();
+      const name = $('sectionNameInput').value.trim();
+      if (!name) return;
+      const payload = ui.sectionDlg.id ? { id: ui.sectionDlg.id, name } : { name };
+      try {
+        const res = await api('/api/sections/upsert', payload);
+        const cb = ui.sectionDlg.onSaved;
+        closeDlg('dlgSection');
+        showToast(ui.sectionDlg.id ? `Renamed section to ${res.section.name}` : `Created section ${res.section.name}`);
+        if (cb) await cb(res.section);
+      } catch (err) { showToast(err.message); }
+    } else if (f.id === 'formNewGroup') {
+      e.preventDefault();
+      try {
+        const res = await api('/api/groups/upsert', { name: $('ngName').value.trim(), memberIds: [...ui.ngSelected] });
+        closeDlg('dlgNewGroup');
+        selectThread(res.group.id);
+      } catch (err) { showToast(err.message); }
+    } else if (f.id === 'composerForm') {
+      e.preventDefault();
+      sendText($('composerInput').value);
+    } else if (f.id === 'inlineJobForm') {
+      e.preventDefault();
+      sendText($('inlineJobInput').value);
+    } else if (f.id === 'formAddRule') {
+      e.preventDefault();
+      const desc = $('newRuleDesc').value.trim();
+      if (!desc) return;
+      api('/api/rules/upsert', { description: desc, action: $('newRuleAction').value })
+        .then(() => { $('newRuleDesc').value = ''; showToast('Rule saved'); })
+        .catch((err) => showToast(err.message));
+    }
+  });
+
+  // Change handlers (group checkboxes, auto-review switch, drawer inline name & section)
+  document.addEventListener('change', (e) => {
+    const t = e.target;
+    if (t.dataset?.ngBot) {
+      if (t.checked) ui.ngSelected.add(t.dataset.ngBot); else ui.ngSelected.delete(t.dataset.ngBot);
+      renderNgMembers();
+    } else if (t.id === 'chkAutoReview') {
+      api('/api/settings/update', { autoReview: t.checked });
+    } else if (t.id === 'drawerBotName') {
+      const cur = getSelected();
+      if (cur?.type === 'bot' && t.value.trim()) api('/api/bots/upsert', { id: cur.item.id, name: t.value.trim() });
+    } else if (t.id === 'drawerBotSection') {
+      const cur = getSelected();
+      if (cur?.type === 'bot') {
+        api('/api/bots/upsert', { id: cur.item.id, sectionId: t.value || null }).then(() => showToast('Section updated'));
+      }
+    } else if (t.id === 'drawerGroupName') {
+      const cur = getSelected();
+      if (cur?.type === 'group' && t.value.trim()) api('/api/groups/upsert', { id: cur.item.id, name: t.value.trim() });
+    }
+  });
+
+  $('dlgConfirmOk').addEventListener('click', () => {
+    const cb = confirmCb;
+    confirmCb = null;
+    closeDlg('dlgConfirm');
+    if (cb) Promise.resolve(cb()).catch((err) => showToast(err.message));
+  });
+
+  // Composer input
+  const ta = $('composerInput');
+  ta.addEventListener('input', () => { autosize(); updateSendBtn(); updateMentions(); });
+  ta.addEventListener('keydown', (e) => {
+    if (!$('mentionPicker').hidden && ui.mentionItems.length) {
+      if (e.key === 'ArrowDown') { e.preventDefault(); ui.mentionIdx = (ui.mentionIdx + 1) % ui.mentionItems.length; $('mentionPicker').querySelectorAll('.gb-picker-item').forEach((el, i) => el.classList.toggle('selected', i === ui.mentionIdx)); return; }
+      if (e.key === 'ArrowUp') { e.preventDefault(); ui.mentionIdx = (ui.mentionIdx - 1 + ui.mentionItems.length) % ui.mentionItems.length; $('mentionPicker').querySelectorAll('.gb-picker-item').forEach((el, i) => el.classList.toggle('selected', i === ui.mentionIdx)); return; }
+      if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); insertMention(ui.mentionIdx); return; }
+      if (e.key === 'Escape') { e.preventDefault(); $('mentionPicker').hidden = true; return; }
+    }
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      if (ta.value.trim()) sendText(ta.value);
+    }
+  });
+
+  // Palette input
+  $('paletteInput').addEventListener('input', (e) => buildPalette(e.target.value));
+  $('paletteInput').addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' && ui.paletteItems.length) { e.preventDefault(); ui.paletteIdx = (ui.paletteIdx + 1) % ui.paletteItems.length; paintPalette(); }
+    else if (e.key === 'ArrowUp' && ui.paletteItems.length) { e.preventDefault(); ui.paletteIdx = (ui.paletteIdx - 1 + ui.paletteItems.length) % ui.paletteItems.length; paintPalette(); }
+    else if (e.key === 'Enter' && ui.paletteItems[ui.paletteIdx]) { e.preventDefault(); const fn = ui.paletteItems[ui.paletteIdx].fn; closeDlg('dlgPalette'); fn(); }
+  });
+
+  // Global keyboard shortcuts
+  document.addEventListener('keydown', (e) => {
+    const meta = e.metaKey || e.ctrlKey;
+    const k = e.key.toLowerCase();
+    if (e.key === 'Escape') { closePopovers(); return; }
+    if (!meta) return;
+    if (k === 'k') { e.preventDefault(); openPalette(); }
+    else if (k === 'n' && e.shiftKey) { e.preventDefault(); openNewGroupDlg(); }
+    else if (k === 'n') { e.preventDefault(); openCreateBotDlg(); }
+    else if (k === ',') { e.preventDefault(); openSettingsDlg(); }
+    else if (k === 'i' && e.shiftKey) { e.preventDefault(); ui.drawerOpen = !ui.drawerOpen; renderAll(); }
+    else if (k === '/') { e.preventDefault(); openShortcutsDlg(); }
+    else if ((k === '[' || k === ']') && ui.sidebarOrder.length > 1) {
+      e.preventDefault();
+      const idx = Math.max(0, ui.sidebarOrder.indexOf(ui.selectedId));
+      const next = ui.sidebarOrder[(idx + (k === ']' ? 1 : -1) + ui.sidebarOrder.length) % ui.sidebarOrder.length];
+      if (next) selectThread(next);
+    }
+  });
+
+  mediaDark?.addEventListener?.('change', applyTheme);
+  window.addEventListener('resize', syncShell);
+}
+
+// ---------------------------------------------------------------------------
+// Bootstrap
+// ---------------------------------------------------------------------------
+
+bindEvents();
+if (snapshot) {
+  renderAll(true);
+} else {
+  api('/api/bootstrap').then((s) => applySnapshot(s)).catch((err) => showToast(err.message));
+}
+setInterval(poll, 1500);

@@ -1,0 +1,74 @@
+// DOM helpers, local preferences, clipboard, toast, and token-aware API client.
+
+let toastTimer = null;
+
+function $(id) {
+  return document.getElementById(id);
+}
+
+function loadPref(k, fallback) {
+  try {
+    const v = localStorage.getItem(`gb4:${k}`);
+    return v === null ? fallback : JSON.parse(v);
+  } catch {
+    return fallback;
+  }
+}
+
+function savePref(k, v) {
+  try {
+    localStorage.setItem(`gb4:${k}`, JSON.stringify(v));
+  } catch {
+    // ignore storage limits
+  }
+}
+
+function showToast(msg) {
+  const el = $('gbToast');
+  if (!el) return;
+  el.textContent = String(msg || '');
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.hidden = true; }, 2400);
+}
+
+function fallbackCopy(text, label) {
+  const ta = document.createElement('textarea');
+  ta.value = String(text || '');
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.select();
+  try { document.execCommand('copy'); showToast(label); } catch { showToast('Could not copy'); }
+  ta.remove();
+}
+
+function copyText(text, label = 'Copied') {
+  if (navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(String(text || '')).then(() => showToast(label), () => fallbackCopy(text, label));
+  } else {
+    fallbackCopy(text, label);
+  }
+}
+
+function withTokenUrl(path) {
+  const token = window.__SIDECAR_TOKEN__ || '';
+  if (!token || path.includes('token=')) return path;
+  return `${path}${path.includes('?') ? '&' : '?'}token=${encodeURIComponent(token)}`;
+}
+
+async function api(path, body = null) {
+  const method = body === null ? 'GET' : 'POST';
+  const fetcher = window.sidecar?.fetch || window.fetch.bind(window);
+  const opts = { method, headers: {} };
+  if (window.__SIDECAR_TOKEN__) opts.headers['X-Sidecar-Token'] = window.__SIDECAR_TOKEN__;
+  if (body !== null) {
+    opts.headers['Content-Type'] = 'application/json';
+    opts.body = JSON.stringify(body);
+  }
+  const res = await fetcher(withTokenUrl(path), opts);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.error) throw new Error(data.error || `Request failed (${res.status})`);
+  if (data.snapshot) applySnapshot(data.snapshot);
+  return data;
+}

@@ -1,0 +1,304 @@
+// Active conversation header, transcript rendering, onboarding card, approvals, and composer.
+
+const JOB_OPTIONS = [
+  { key: 'A', label: 'Work & projects', prompt: 'Mostly help me with work & projects.' },
+  { key: 'B', label: 'Writing & research', prompt: 'Mostly help me with writing & research.' },
+  { key: 'C', label: 'Coding & reviews', prompt: 'Mostly help me with coding & reviews.' },
+  { key: 'D', label: 'Life admin & follow-ups', prompt: 'Mostly help me with life admin & follow-ups.' }
+];
+
+function renderChatHead() {
+  const cur = getSelected();
+  if (!cur) return;
+  const { type, item } = cur;
+  $('chatHeadAvatar').innerHTML = renderAvatar(item, type, 32);
+  $('chatHeadName').textContent = item.name;
+  const subEl = $('chatHeadSub');
+  subEl.className = 'gb-head-sub';
+
+  const pinBtn = $('btnHeadPin');
+  const editBtn = $('btnHeadEdit');
+
+  if (type === 'group') {
+    const names = (item.memberIds || []).map((id) => getBot(id)?.name).filter(Boolean);
+    subEl.textContent = names.join(', ');
+    if (pinBtn) {
+      pinBtn.hidden = false;
+      pinBtn.classList.toggle('pinned-on', Boolean(item.pinned));
+      pinBtn.title = item.pinned ? 'Unpin group' : 'Pin & highlight group';
+      pinBtn.innerHTML = iconSvg(item.pinned ? 'pinFilled' : 'pin', 16);
+    }
+    if (editBtn) editBtn.hidden = true;
+  } else {
+    const pending = pendingApprovalsForBot(item.id).length;
+    const sec = item.sectionId ? getSection(item.sectionId) : null;
+    if (pending) {
+      subEl.textContent = 'Needs your OK';
+      subEl.classList.add('attention');
+    } else if (item.status === 'working') {
+      subEl.textContent = item.statusText || 'Working…';
+      subEl.classList.add('working');
+    } else {
+      const parts = [item.label || (item.instructions ? 'Ready' : 'New Bot')];
+      if (sec) parts.push(sec.name);
+      subEl.textContent = parts.join(' · ');
+    }
+    if (pinBtn) {
+      pinBtn.hidden = false;
+      pinBtn.style.setProperty('--av-color', item.color || '#3B82F6');
+      pinBtn.classList.toggle('pinned-on', Boolean(item.pinned));
+      pinBtn.title = item.pinned ? 'Unpin Bot' : 'Pin & highlight Bot';
+      pinBtn.innerHTML = iconSvg(item.pinned ? 'pinFilled' : 'pin', 16);
+    }
+    if (editBtn) editBtn.hidden = false;
+  }
+
+  $('composerInput').placeholder =
+    type === 'group' ? `Message ${item.name}… (@mention a Bot)` : `Message ${item.name}…`;
+}
+
+function renderActivityRow(m) {
+  const act = m.activity || {};
+  const working = act.state === 'working';
+  const failed = act.state === 'failed';
+  const steps = act.steps || [];
+  const open = ui.expandedAct.has(m.id);
+  const label = working
+    ? 'Working…'
+    : failed
+      ? 'Stopped'
+      : `Worked for ${durationText(act.startedAt || m.timestamp, act.finishedAt)}`;
+  const latest = steps.length ? steps[steps.length - 1].label : '';
+  return `
+    <div class="gb-activity-card">
+      <button type="button" class="gb-act-head" data-toggle-act="${esc(m.id)}" aria-expanded="${open}">
+        <span class="gb-act-left">
+          ${working ? '<span class="gb-spinner"></span>' : iconSvg(failed ? 'alert' : 'check', 13)}
+          <span class="gb-act-summary">${esc(label)}</span>
+          ${latest ? `<span class="gb-act-latest">${esc(latest)}</span>` : ''}
+        </span>
+        <span>${iconSvg(open ? 'chevronDown' : 'chevronRight', 13)}</span>
+      </button>
+      ${
+        open
+          ? `<div class="gb-act-steps">${
+              steps.length
+                ? steps.map((s) => `<div class="gb-act-step">${iconSvg('dot', 10)}<span>${esc(s.label)}</span></div>`).join('')
+                : `<div class="gb-act-step"><span>${working ? 'Starting…' : 'No tool steps recorded.'}</span></div>`
+            }</div>`
+          : ''
+      }
+    </div>
+  `;
+}
+
+function renderApprovalCard(m) {
+  const a = (snapshot?.approvals || []).find((x) => x.id === m.approvalId);
+  if (!a) return '';
+  const pending = a.status === 'pending';
+  const statusText = pending
+    ? 'Needs your OK'
+    : a.status === 'allowed'
+      ? a.decision === 'always' ? 'Always allowed' : 'Allowed'
+      : a.status === 'denied' ? 'Denied' : 'Expired';
+
+  return `
+    <div class="gb-approval-card ${a.status}">
+      <div class="gb-apr-head">
+        <span class="gb-apr-title">${iconSvg('shield', 14)}<span>${esc(a.title)}</span></span>
+        <span class="gb-apr-status ${a.status}">${esc(statusText)}</span>
+      </div>
+      <div class="gb-apr-body">
+        ${a.warnings?.length ? `<div class="gb-apr-warnings">${a.warnings.map((w) => `<span class="gb-apr-warn">${esc(w)}</span>`).join('')}</div>` : ''}
+        ${a.target ? `<div class="gb-apr-target">${esc(a.target)}</div>` : ''}
+        ${a.reason ? `<div class="gb-apr-reason">${esc(a.reason)}</div>` : ''}
+        ${
+          pending
+            ? `<div class="gb-apr-actions">
+                <button type="button" class="gb-btn gb-btn-primary gb-btn-sm" data-apr="${esc(a.id)}" data-choice="once">Allow once</button>
+                ${a.canAlwaysAllow ? `<button type="button" class="gb-btn gb-btn-sm" data-apr="${esc(a.id)}" data-choice="always">Always allow</button>` : ''}
+                <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-apr="${esc(a.id)}" data-choice="deny">Deny</button>
+              </div>`
+            : a.status === 'expired' && a.canAlwaysAllow && !a.savedRuleId
+              ? `<div class="gb-apr-actions"><button type="button" class="gb-btn gb-btn-sm" data-apr="${esc(a.id)}" data-choice="always">Always allow next time</button></div>`
+              : a.savedRuleId
+                ? `<div class="gb-apr-reason">Rule saved — <a href="#" data-edit-rules="1">manage in Settings</a></div>`
+                : ''
+        }
+      </div>
+    </div>
+  `;
+}
+
+function renderJobOnboardingCard(bot) {
+  return `
+    <div class="gb-job-card">
+      <div class="gb-job-head">
+        <div>
+          <h3>What should ${esc(bot.name)} help with?</h3>
+          <p>Pick a starting focus or just describe the job below.</p>
+        </div>
+        <button type="button" class="gb-icon-btn" data-dismiss-job="${esc(bot.id)}" title="Dismiss" aria-label="Dismiss">${iconSvg('close', 14)}</button>
+      </div>
+      <div class="gb-job-options">
+        ${JOB_OPTIONS.map(
+          (o) => `<button type="button" class="gb-job-opt" data-job-prompt="${esc(o.prompt)}"><span class="gb-job-key">${o.key}</span><span>${esc(o.label)}</span></button>`
+        ).join('')}
+      </div>
+      <form class="gb-composer" id="inlineJobForm" style="border-radius:12px">
+        <input type="text" id="inlineJobInput" class="gb-composer-input" placeholder="Or describe ${esc(bot.name)}'s job in your own words…" autocomplete="off" />
+        <button type="submit" class="gb-send-btn" title="Send" aria-label="Send">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5" /><path d="m5 12 7-7 7 7" /></svg>
+        </button>
+      </form>
+    </div>
+  `;
+}
+
+function renderTranscript(forceScroll = false) {
+  const cur = getSelected();
+  if (!cur) return;
+  const scrollEl = $('transcriptScroll');
+  const nearBottom = forceScroll || scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight < 90;
+  const { type, item } = cur;
+  const msgs = item.messages || [];
+
+  let html = '';
+  let lastDay = '';
+
+  for (const m of msgs) {
+    const dk = m.timestamp ? new Date(m.timestamp).toDateString() : '';
+    if (dk && dk !== lastDay) {
+      html += `<div class="gb-date-divider">${esc(dayLabel(m.timestamp))}</div>`;
+      lastDay = dk;
+    }
+
+    if (m.role === 'activity') { html += renderActivityRow(m); continue; }
+    if (m.role === 'approval') { html += renderApprovalCard(m); continue; }
+    if (m.role === 'handoff') {
+      const from = getBot(m.fromBotId);
+      const to = getBot(m.toBotId);
+      const jumpId = m.direction === 'outgoing' ? to?.id : from?.id;
+      html += `
+        <div class="gb-handoff-card" data-jump-thread="${esc(jumpId || '')}">
+          <div class="gb-ho-head">${esc(from?.name || 'Bot')} → ${esc(to?.name || 'Bot')}</div>
+          <div class="gb-ho-text">${esc(stripMd(m.text).slice(0, 220))}</div>
+        </div>`;
+      continue;
+    }
+    if (m.role === 'event') {
+      html += `<div class="gb-event-pill ${m.kind === 'error' ? 'error' : ''}">${esc(m.text)}</div>`;
+      continue;
+    }
+
+    const isUser = m.role === 'user';
+    const sender = !isUser ? getBot(m.fromBotId) || (type === 'bot' ? item : null) : null;
+    const quoted = m.replyToId ? msgs.find((x) => x.id === m.replyToId) : null;
+
+    html += `
+      <div class="gb-msg ${isUser ? 'gb-msg-user' : 'gb-msg-bot'}" data-msg-id="${esc(m.id)}">
+        ${!isUser && type === 'group' && sender ? renderAvatar(sender, 'bot', 26) : ''}
+        <div class="gb-msg-col">
+          ${!isUser && type === 'group' && sender ? `<div class="gb-msg-sender">${esc(sender.name)}</div>` : ''}
+          ${quoted ? `<div class="gb-reply-quote">${esc(stripMd(quoted.text).slice(0, 80))}</div>` : ''}
+          <div class="gb-bubble gb-md">${renderMd(m.text)}</div>
+        </div>
+        <div class="gb-msg-actions">
+          <button type="button" class="gb-ma-btn" data-reply-msg="${esc(m.id)}" title="Reply" aria-label="Reply">${iconSvg('reply', 13)}</button>
+          <button type="button" class="gb-ma-btn" data-copy-msg="${esc(m.id)}" title="Copy" aria-label="Copy">${iconSvg('copy', 13)}</button>
+          <button type="button" class="gb-ma-btn danger" data-del-msg="${esc(m.id)}" title="Delete" aria-label="Delete">${iconSvg('trash', 13)}</button>
+        </div>
+      </div>
+    `;
+  }
+
+  if (type === 'bot' && !item.onboardingDismissed && !item.instructions && !msgs.some((m) => m.role === 'user')) {
+    html += renderJobOnboardingCard(item);
+  }
+
+  $('transcriptInner').innerHTML = html;
+  if (nearBottom) {
+    scrollEl.scrollTop = scrollEl.scrollHeight;
+    $('btnJumpLatest').hidden = true;
+  }
+}
+
+function renderComposerChips() {
+  const cur = getSelected();
+  const chips = [];
+  if (ui.replyToId && cur) {
+    const q = (cur.item.messages || []).find((m) => m.id === ui.replyToId);
+    if (q) {
+      chips.push(`<span class="gb-chip">Replying: ${esc(stripMd(q.text).slice(0, 36))} <button type="button" data-clear-reply="1" aria-label="Clear reply">${iconSvg('close', 12)}</button></span>`);
+    }
+  }
+  const el = $('composerChips');
+  el.innerHTML = chips.join('');
+  el.hidden = chips.length === 0;
+}
+
+function updateMentions() {
+  const ta = $('composerInput');
+  const before = ta.value.slice(0, ta.selectionStart ?? ta.value.length);
+  const m = /(?:^|\s)@([a-z0-9_-]*)$/i.exec(before);
+  if (!m) { $('mentionPicker').hidden = true; ui.mentionItems = []; return; }
+  const q = m[1].toLowerCase();
+  const cur = getSelected();
+  const list = (cur?.type === 'group' ? cur.item.memberIds.map(getBot).filter(Boolean) : getBots().filter((b) => !b.hidden && b.id !== cur?.item?.id))
+    .filter((b) => !q || b.name.toLowerCase().includes(q));
+  if (!list.length) { $('mentionPicker').hidden = true; ui.mentionItems = []; return; }
+  ui.mentionItems = list;
+  ui.mentionIdx = 0;
+  const el = $('mentionPicker');
+  el.hidden = false;
+  el.innerHTML = list.map((b, i) => `<button type="button" class="gb-picker-item ${i === 0 ? 'selected' : ''}" data-mention-i="${i}">${mascotSvg(b.mascot, b.color, 18)}<span>@${esc(b.name)}</span></button>`).join('');
+}
+
+function insertMention(i) {
+  const b = ui.mentionItems[i];
+  if (!b) return;
+  const ta = $('composerInput');
+  const pos = ta.selectionStart ?? ta.value.length;
+  const before = ta.value.slice(0, pos).replace(/@[a-z0-9_-]*$/i, `@${b.name} `);
+  ta.value = before + ta.value.slice(pos);
+  ta.setSelectionRange(before.length, before.length);
+  $('mentionPicker').hidden = true;
+  ui.mentionItems = [];
+  updateSendBtn();
+  ta.focus();
+}
+
+function autosize() {
+  const ta = $('composerInput');
+  ta.style.height = '24px';
+  if (ta.value) ta.style.height = `${Math.min(150, ta.scrollHeight)}px`;
+}
+
+function updateSendBtn() {
+  const ta = $('composerInput');
+  if (ta) $('btnSend').disabled = ui.sending || !ta.value.trim();
+}
+
+async function sendText(rawText) {
+  const cur = getSelected();
+  const text = String(rawText || '').trim();
+  if (!cur || !text || ui.sending) return;
+  ui.sending = true;
+  const replyToId = ui.replyToId;
+  ui.replyToId = null;
+  $('composerInput').value = '';
+  autosize();
+  renderComposerChips();
+  updateSendBtn();
+  try {
+    await api('/api/chat/send', { threadId: cur.item.id, text, replyToId });
+    renderTranscript(true);
+  } catch (err) {
+    $('composerInput').value = text;
+    showToast(err.message);
+  } finally {
+    ui.sending = false;
+    updateSendBtn();
+    $('composerInput')?.focus();
+  }
+}

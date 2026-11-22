@@ -4,54 +4,91 @@
 
 Create a Bot, tell it its job in plain language, and collaborate with it over time inside a calm, focused Studio — without forms, templates, or configuration clutter.
 
-## Product Philosophy
+## Key Capabilities
 
-- **Conversational configuration:** Instead of burying settings behind multi-tab forms, GravityBot runs on Antigravity's scaled model tier (`pro` by default) so each Bot maintains its own role, memory, custom approval rules, skills, and schedules directly from chat.
-- **Clean start, organized roster:** Starts completely clean with zero pre-created Bots or pre-built skills. Group Bots into **collapsible sections**, **pin & highlight** key teammates at the top of the sidebar, and edit or update any Bot in one click.
-- **Native Gemini visual identity:** Crisp vector iconography, Google Sans typography throughout, and five Gemini-inspired Bot avatars (`gemini`, `twin`, `nova`, `bloom`, `hex`).
-- **Strictly scoped to `gravitybot/studio`:** Every Bot conversation runs inside Antigravity's dedicated `gravitybot/studio` project — one persistent conversation per Bot, cleanly reused across turns, alongside titled Group and Routine threads.
-- **Auto-Review safety:** Destructive commands, pushes, deploys, credential edits, and external sends pause automatically with inline **Allow once / Always allow / Deny** approval cards.
-- **Workspace & computer-ready:** Every Bot includes an on-demand Workspace drawer to watch live sessions, inspect routines, library items, and saved memory, with schema support ready for dedicated per-Bot computer control.
+- **Conversational configuration + transparent inspection:** Bots run on Antigravity's scaled `pro` tier by default and maintain their own role, memory, custom approval rules, skills, and schedules directly from chat — while every instruction, model tier, boundary, memory, skill, worklog entry, and audit event stays inspectable and editable in Studio.
+- **Organized roster:** Starts clean with zero pre-created Bots. Group teammates into **collapsible, reorderable sections**, **pin & highlight** priority Bots and Group chats (2–6 members), and search across Bots, skills, routines, and messages via `⌘K`.
+- **Native Gemini visual identity:** Crisp vector iconography, **Google Sans** UI typography paired with **Fira Code** for code blocks and command targets, and five Gemini-inspired Bot avatars (`gemini`, `twin`, `nova`, `bloom`, `hex`).
+- **Scoped to `gravitybot/studio` & persisted in `PLUGIN_DATA`:** Every Bot conversation runs inside Antigravity's dedicated `gravitybot/studio` project, while runtime state (`gravitybot_state.json`) and user-taught skills persist safely in Antigravity's `${PLUGIN_DATA}` directory across plugin updates.
+- **Auto-Review safety:** Destructive commands, force pushes, deploys, credential edits, external sends, and rule-relaxing actions pause automatically with inline **Allow once / Always allow / Deny** approval cards in both 1:1 and Group chats.
+- **Cron & Webhook routines:** Schedule recurring tasks (`>= 5m` cadence, DST-safe IANA timezones) or trigger Bots from external webhooks with `Bearer` token authentication and key rotation.
+
+## Installation & Usage
+
+Link or install the plugin into your global Antigravity plugins directory:
+
+```bash
+ln -s /path/to/gravitybot ~/.gemini/config/plugins/gravitybot
+```
+
+Antigravity automatically discovers `plugin.json`, `mcp_config.json`, `hooks.json`, `rules/AGENTS.md`, `skills/gravitybot/SKILL.md`, and `sidecars/studio/sidecar.json` without a restart.
+
+Open Studio from:
+- **Chat pill:** `[Open GravityBot Studio](sidecar://gravitybot/studio/)`
+- **Aux Pane (`+` menu):** **GravityBot** (`/`)
+- **Left Sidebar:** **GravityBot** (`/sidebar`)
 
 ## Modular Architecture
 
 ```text
 gravitybot/
-├── plugin.json                # Antigravity plugin manifest
-├── mcp_config.json            # MCP server registration
+├── plugin.json                # Antigravity plugin manifest & starter prompts
+├── mcp_config.json            # MCP stdio server registration
 ├── hooks.json                 # Lifecycle hooks (SessionStart, PreInvocation, PreToolUse, Stop)
-├── rules/AGENTS.md            # Antigravity agent rules for GravityBot
+├── rules/AGENTS.md            # Concise always-on Antigravity directives
+├── skills/gravitybot/SKILL.md # On-demand orchestration & troubleshooting guide
 ├── assets/                    # App logo (logo.svg, logo.png)
 ├── bin/gravitybot.mjs         # Maintenance CLI (sync-agents, status)
 ├── hooks/                     # Fail-safe hook runner & entrypoint
 ├── mcp/server.mjs             # MCP stdio entrypoint
 ├── src/
-│   ├── core/                  # Constants, paths, project scoping, utilities
+│   ├── core/                  # Constants, PLUGIN_DATA paths, project scoping, utilities
 │   ├── store/                 # Atomic persistence, Bots, Sections, Groups, Messages, Memory, Skills, Prompts
-│   ├── routines/              # Cron parser, interval guard, routine CRUD, background scheduler
+│   ├── routines/              # DST-safe cron parser, interval guard, routine CRUD, scheduler
 │   ├── approvals/             # Auto-Review risk policy & approval card service
-│   ├── runtime/               # Antigravity executor, transcript parser, agent sync, dry-run engine
-│   ├── hooks/                 # Lifecycle hook logic
-│   ├── mcp/                   # MCP tool definitions & JSON-RPC dispatcher
-│   └── studio/                # Studio HTTP server, API routes, frontend asset bundler
+│   ├── runtime/               # Antigravity executor, cached transcript parser, agent sync, dry-run engine
+│   ├── hooks/                 # Lifecycle hook logic & dynamic persona refresh
+│   ├── mcp/                   # 20 MCP tool definitions & JSON-RPC dispatcher
+│   └── studio/                # Authenticated HTTP server, API routes, inline asset bundler
 ├── sidecars/studio/
-│   ├── sidecar.json           # Antigravity sidecar manifest
+│   ├── sidecar.json           # Antigravity sidecar manifest (Aux Pane & Sidebar)
 │   ├── server.mjs             # Sidecar server entrypoint
-│   └── public/                # HTML shell, Google Sans stylesheet, and modular JS (js/*.js)
-└── test/                      # Modular unit & end-to-end test suite
+│   └── public/                # Accessible HTML shell, Google Sans + Fira Code CSS, modular JS (js/*.js)
+├── docs/                      # Deep-dive Architecture & API/Webhook references
+└── test/                      # Hermetic unit & end-to-end test suite
 ```
 
-## Development & Verification
+See [ARCHITECTURE.md](docs/ARCHITECTURE.md) for data flow, storage, transcript sync, and Auto-Review precedence, and [API_AND_WEBHOOKS.md](docs/API_AND_WEBHOOKS.md) for MCP tools, HTTP endpoints, and webhook integration.
 
-Zero external npm dependencies (Node ESM only):
+## CLI & Development
+
+Zero external npm dependencies (Node.js ESM only):
 
 ```bash
 # Run the full unit and end-to-end test suite
 npm test
 
-# Sync user Bot profiles into agents/
+# Inspect resolved PLUGIN_DATA paths, Studio project ID, and roster counts
+npm run status
+
+# Sync user Bot profiles into agents/bot-*.md
 npm run sync-agents
 
 # Preview GravityBot Studio locally in isolated dry-run mode
 GRAVITYBOT_DRY_RUN=1 GRAVITYBOT_DATA_DIR=/tmp/gb-dev ANTIGRAVITY_SIDECAR_WEB_PORT=4517 node sidecars/studio/server.mjs
 ```
+
+## Environment Variables
+
+| Variable | Default | Purpose |
+| :--- | :--- | :--- |
+| `PLUGIN_DATA` | `~/.gemini/<product>/plugin_data/gravitybot` | Persistent directory for `gravitybot_state.json` and user `skills/` |
+| `GRAVITYBOT_DATA_DIR` | `${PLUGIN_DATA}` | Explicit override for state directory (tests & isolated dev) |
+| `GRAVITYBOT_SKILLS_DIR` | `${GRAVITYBOT_DATA_DIR}/skills` | Explicit override for user-taught `SKILL.md` files |
+| `GRAVITYBOT_AGENTS_DIR` | `<pluginRoot>/agents` | Output directory for synced `bot-*.md` subagent profiles |
+| `GRAVITYBOT_BRAIN_DIR` | `~/.gemini/<product>/brain` | Override for Antigravity conversation transcript directory |
+| `GRAVITYBOT_PROJECT_ID` | Auto-resolved `gravitybot/studio` | Explicit Antigravity project ID lock |
+| `GRAVITYBOT_DEFAULT_MODEL` | `pro` | Default model tier when a Bot is set to `auto` |
+| `GRAVITYBOT_APPROVAL_TTL_MS` | `1740000` (29m) | Expiration window for pending Auto-Review approval cards |
+| `GRAVITYBOT_APPROVAL_WAIT_MS` | `1740000` (29m) | Max synchronous hook wait time in `PreToolUse` |
+| `GRAVITYBOT_DRY_RUN` | `0` | Simulate Bot turns locally without invoking `agentapi` |

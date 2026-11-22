@@ -1,0 +1,35 @@
+# GravityBot Architecture
+
+GravityBot integrates across five native Antigravity surfaces while keeping zero external runtime dependencies.
+
+## 1. Storage & Persistence (`src/core/paths.mjs`, `src/store/persistence.mjs`)
+
+- **Data Root (`PLUGIN_DATA`):** Runtime state lives at `${PLUGIN_DATA}/gravitybot_state.json` and user-created skills at `${PLUGIN_DATA}/skills/<slug>/SKILL.md` (resolving automatically across `antigravity`, `antigravity-ide`, and `antigravity-cli`). Legacy state in `<pluginRoot>/data/gravitybot_state.json` migrates automatically on first read.
+- **Atomic Cross-Process Writes:** State mutations acquire a directory lock (`gravitybot_state.json.lock`), normalize against `SCHEMA_VERSION = 4`, increment `state.version`, and write via temporary file + atomic `renameSync`.
+- **Bounded Collections:** Messages (250/thread), memories (200/Bot), worklogs (150/Bot), library items (300/Bot), audit events (200), conversation bindings (150), and turns per binding (40) are automatically bounded.
+
+## 2. Conversation Execution & Context Sync (`src/runtime/`)
+
+- **Project Isolation:** `execAgentApi` resolves the `gravitybot/studio` project ID and sets `ANTIGRAVITY_PROJECT_ID` on every `agentapi` call.
+- **Thread Reuse & Dynamic Persona Refresh:** Direct Bot chats reuse `bot.activeConversationId` (`send-message`) until reset. A SHA-1 `personaDigest` tracks changes to instructions, boundaries, skills, and memories; whenever edited, the next turn injects a `[GravityBot Context Refresh]` delta automatically.
+- **Group Chats (2–6 Bots):** Each member maintains a per-group conversation in `group.conversations[botId]`. Intermediate replies from peer Bots are injected via `lastSeenAtByBot` deltas, and `@Bot` mentions chain up to `MAX_GROUP_HOPS = 4`.
+- **Transcript Caching:** `parseTranscriptTurns` reads compact `transcript.jsonl` first, hydrates only truncated steps (`truncated_fields`) from `transcript_full.jsonl`, caches parsed output by `mtimeMs:size`, and captures surface-specific `transcriptPath` values directly from lifecycle hooks.
+
+## 3. Auto-Review Safety Policy (`src/approvals/`, `src/hooks/lifecycle.mjs`)
+
+Every bound `PreToolUse` event is evaluated in strict precedence order:
+
+1. **Internal Read/Config Safe Tools** -> `allow` (note: `bot_delete`, `bot_rule_delete`, `bot_rule_upsert` with `action: "allow"`, and removing existing `antiJobs` require explicit approval).
+2. **Bot `antiJobs` ("Never do")** -> `deny` immediately and log to `auditLog`.
+3. **Custom `"ask"` Rules** -> `ask` (`canAlwaysAllow: false`).
+4. **Always-Require Built-in Checks** (`rm -rf` / `find -delete`, `git push --force` / `+branch`, `.env` / SSH keys, SQL `DROP` / `TRUNCATE`) -> `ask` (`canAlwaysAllow: false`).
+5. **Custom `"allow"` Rules** (including saved `"Always allow"` decisions) -> `allow`.
+6. **Bot `approvalBoundaries` ("Ask first")** -> `ask` (`canAlwaysAllow: true`).
+7. **Standard Built-in Auto-Review Checks** (`git push`, `git reset --hard`, `gh pr merge`, `deploy` / `publish`, external sends / `curl -X POST`) -> `ask` when `settings.autoReview` is enabled.
+
+In Studio-managed turns, `ask` posts an inline Approval Card (to both the Bot's 1:1 thread and active Group thread) and waits synchronously via `Atomics.wait` until the user clicks **Allow once**, **Always allow**, **Deny**, or **Stop**.
+
+## 4. Studio Sidecar Server & UI (`src/studio/`, `sidecars/studio/public/`)
+
+- **Security:** Binds strictly to `127.0.0.1`, validates `X-Sidecar-Token` / `?token=` with `timingSafeEqual` on all `/api/*` and `/_sidecar/*` routes, enforces loopback-only CORS, and restricts `/_sidecar/*` bridge calls to bound conversations.
+- **Frontend:** Single-request inline bundle combining accessible landmarks (`<search>`, `<nav>`, `<main>`, `<aside>`, `<dialog closedby="any">`, `popover="auto"`), container queries (`@container studio`), **Google Sans** UI typography, and **Fira Code** code/command blocks.

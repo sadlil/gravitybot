@@ -5,11 +5,12 @@ let snapshot = window.__INITIAL_BOOTSTRAP__ || null;
 const ui = {
   selectedId: loadPref('selectedId', null),
   drawerOpen: false,
-  mobileView: 'chat',
+  mobileView: window.location.pathname === '/sidebar' ? 'list' : 'chat',
   avatarPickerOpen: false,
   hiddenOpen: false,
   rulesExpanded: false,
   expandedAct: new Set(),
+  lastTranscriptSig: '',
   replyToId: null,
   renamingId: null,
   activeRoutineId: null,
@@ -64,18 +65,42 @@ function applyTheme() {
   }
 }
 
+function hasActiveInputInside(root) {
+  const el = document.activeElement;
+  return Boolean(root && el && root.contains(el) && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+}
+
+function syncMobileBackBadge() {
+  const badge = $('mobileBackBadge');
+  if (!badge) return;
+  const otherBots = getBots().filter((b) => !b.hidden && b.id !== ui.selectedId);
+  const otherGroups = getGroups().filter((g) => g.id !== ui.selectedId);
+  const otherPending = otherBots.reduce((acc, b) => acc + pendingApprovalsForBot(b.id).length, 0);
+  const otherUnread =
+    otherBots.reduce((acc, b) => acc + (Number(b.unreadCount) || 0), 0) +
+    otherGroups.reduce((acc, g) => acc + (Number(g.unreadCount) || 0), 0);
+  const show = otherPending > 0 || otherUnread > 0;
+  badge.hidden = !show;
+  badge.classList.toggle('attention', otherPending > 0);
+}
+
 function syncShell() {
   const app = $('gbApp');
+  const vpWidth = $('gbViewport')?.clientWidth || window.innerWidth || 1024;
   const hasThreads = getBots().length > 0 || getGroups().length > 0;
   const showDrawer = Boolean(ui.drawerOpen && hasThreads);
+  const overlayDrawer = showDrawer && vpWidth <= 1020;
   app.classList.toggle('drawer-open', showDrawer);
   app.dataset.view = hasThreads ? ui.mobileView : 'chat';
   $('gbDrawer').hidden = !showDrawer;
-  $('drawerScrim').hidden = !(showDrawer && window.innerWidth <= 760);
+  $('drawerScrim').hidden = !overlayDrawer;
+  if ($('gbSidebar')) $('gbSidebar').inert = overlayDrawer;
+  if ($('gbMain')) $('gbMain').inert = overlayDrawer;
   $('btnToggleComputer')?.classList.toggle('active', showDrawer);
   $('emptyScreen').hidden = hasThreads;
   $('chatShell').hidden = !hasThreads;
   $('menuNewGroup').hidden = getBots().length < 2;
+  syncMobileBackBadge();
 }
 
 function renderFirstBotPickers() {
@@ -108,7 +133,7 @@ function renderAll(forceScroll = false) {
   if (!snapshot) return;
   applyTheme();
   syncShell();
-  renderSidebar();
+  renderSidebar(forceScroll);
   if (getBots().length === 0 && getGroups().length === 0) {
     renderFirstBotPickers();
     return;
@@ -118,7 +143,7 @@ function renderAll(forceScroll = false) {
   renderComposerChips();
   renderDrawer();
   if ($('dlgRoutine')?.open) renderRoutineDlg();
-  if ($('dlgSettings')?.open) renderSettingsDlg();
+  if ($('dlgSettings')?.open && !hasActiveInputInside($('dlgSettings'))) renderSettingsDlg();
 }
 
 function applySnapshot(next) {

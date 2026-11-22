@@ -158,10 +158,35 @@ function renderJobOnboardingCard(bot) {
 function renderTranscript(forceScroll = false) {
   const cur = getSelected();
   if (!cur) return;
+  const innerEl = $('transcriptInner');
   const scrollEl = $('transcriptScroll');
+  if (!forceScroll && innerEl) {
+    const activeEl = document.activeElement;
+    if (activeEl && innerEl.contains(activeEl) && /^(INPUT|TEXTAREA|SELECT)$/.test(activeEl.tagName)) {
+      return;
+    }
+    const sel = window.getSelection ? window.getSelection() : null;
+    if (sel && !sel.isCollapsed && sel.anchorNode && innerEl.contains(sel.anchorNode)) {
+      return;
+    }
+  }
   const nearBottom = forceScroll || scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight < 90;
   const { type, item } = cur;
   const msgs = item.messages || [];
+
+  const aprSnap = (snapshot?.approvals || []).filter((a) => a.botId === item.id || a.threadId === item.id);
+  const sig = JSON.stringify([
+    item.id,
+    msgs,
+    aprSnap.map((a) => [a.id, a.status, a.decision, a.savedRuleId]),
+    [...ui.expandedAct],
+    Boolean(item.onboardingDismissed),
+    Boolean(item.instructions)
+  ]);
+  if (!forceScroll && ui.lastTranscriptSig === sig) {
+    return;
+  }
+  ui.lastTranscriptSig = sig;
 
   let html = '';
   let lastDay = '';

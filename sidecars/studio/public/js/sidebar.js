@@ -69,7 +69,11 @@ function renderRosterRow({ type, item, highlighted = false }) {
   `;
 }
 
-function renderSidebar() {
+function renderSidebar(force = false) {
+  const rosterEl = $('rosterList');
+  if (!force && ui.renamingId && rosterEl?.querySelector('.gb-rename-input') === document.activeElement) {
+    return;
+  }
   ui.sidebarOrder = [];
   const visibleBots = getBots().filter((b) => !b.hidden);
   const hiddenBots = getBots().filter((b) => b.hidden);

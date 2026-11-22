@@ -57,7 +57,7 @@ function renderMd(raw) {
   const blocks = [];
   const text = escaped.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_m, lang, code) => {
     const idx = blocks.length;
-    blocks.push(`<pre data-lang="${lang}"><button type="button" class="gb-code-copy" data-copy-code="${idx}">Copy</button><code>${code.replace(/\n$/, '')}</code></pre>`);
+    blocks.push(`<pre tabindex="0" data-lang="${lang}"><button type="button" class="gb-code-copy" data-copy-code="${idx}">Copy</button><code>${code.replace(/\n$/, '')}</code></pre>`);
     return `\u0000B${idx}\u0000`;
   });
 
@@ -68,12 +68,20 @@ function renderMd(raw) {
       codes.push(`<code>${c}</code>`);
       return `\u0001C${i}\u0001`;
     });
-    s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+    s = s.replace(/\[([^\]]+)\]\(((?:https?|sidecar):\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
     s = s.replace(/(^|[\s(>])(https?:\/\/[^\s<)"]+)/g, '$1<a href="$2" target="_blank" rel="noopener noreferrer">$2</a>');
     s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    s = s.replace(/~~([^~]+)~~/g, '<del>$1</del>');
     s = s.replace(/(^|[^*])\*([^*]+)\*(?!\*)/g, '$1<em>$2</em>');
     return s.replace(/\u0001C(\d+)\u0001/g, (_m, i) => codes[Number(i)]);
   };
+
+  const splitTableRow = (row) =>
+    row
+      .trim()
+      .replace(/^\||\|$/g, '')
+      .split('|')
+      .map((cell) => cell.trim());
 
   const lines = text.split('\n');
   const out = [];
@@ -83,8 +91,37 @@ function renderMd(raw) {
     const b = /^\u0000B(\d+)\u0000$/.exec(line.trim());
     if (b) { out.push(blocks[Number(b[1])]); i++; continue; }
     if (!line.trim()) { i++; continue; }
-    const h = /^(#{1,3})\s+(.+)$/.exec(line);
+    if (/^\s*(?:---|\*\*\*|___)\s*$/.test(line)) { out.push('<hr/>'); i++; continue; }
+    const h = /^(#{1,4})\s+(.+)$/.exec(line);
     if (h) { out.push(`<h${h[1].length}>${inline(h[2])}</h${h[1].length}>`); i++; continue; }
+    if (/^\s*&gt;\s?/.test(line)) {
+      const qLines = [];
+      while (i < lines.length && /^\s*&gt;\s?/.test(lines[i])) {
+        qLines.push(inline(lines[i].replace(/^\s*&gt;\s?/, '')));
+        i++;
+      }
+      out.push(`<blockquote>${qLines.join('<br/>')}</blockquote>`);
+      continue;
+    }
+    if (
+      line.includes('|') &&
+      i + 1 < lines.length &&
+      /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1])
+    ) {
+      const headers = splitTableRow(line);
+      i += 2;
+      const bodyRows = [];
+      while (i < lines.length && lines[i].includes('|') && lines[i].trim()) {
+        bodyRows.push(splitTableRow(lines[i]));
+        i++;
+      }
+      const headHtml = `<thead><tr>${headers.map((c) => `<th scope="col">${inline(c)}</th>`).join('')}</tr></thead>`;
+      const bodyHtml = bodyRows.length
+        ? `<tbody>${bodyRows.map((r) => `<tr>${headers.map((_, idx) => `<td>${inline(r[idx] || '')}</td>`).join('')}</tr>`).join('')}</tbody>`
+        : '';
+      out.push(`<table>${headHtml}${bodyHtml}</table>`);
+      continue;
+    }
     if (/^\s*[-*]\s+/.test(line)) {
       const items = [];
       while (i < lines.length && /^\s*[-*]\s+/.test(lines[i])) {
@@ -104,7 +141,11 @@ function renderMd(raw) {
       continue;
     }
     const para = [];
-    while (i < lines.length && lines[i].trim() && !/^(#{1,3}\s+|\s*[-*]\s+|\s*\d+\.\s+|\u0000B\d+\u0000$)/.test(lines[i])) {
+    while (
+      i < lines.length &&
+      lines[i].trim() &&
+      !/^(#{1,4}\s+|\s*[-*]\s+|\s*\d+\.\s+|\s*&gt;\s?|\s*(?:---|\*\*\*|___)\s*$|\u0000B\d+\u0000$)/.test(lines[i])
+    ) {
       para.push(inline(lines[i]));
       i++;
     }

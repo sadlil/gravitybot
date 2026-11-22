@@ -11,14 +11,16 @@ test.after(() => env.cleanup());
 const { createStudioServer } = await import('../src/studio/server.mjs');
 const { bundleStudioJs, readStudioCss } = await import('../src/studio/assets.mjs');
 
-test('Google Sans only typography & clean GravityBot brand identity across codebase', () => {
+test('Google Sans UI + Fira Code block typography & clean GravityBot brand identity across codebase', () => {
   const css = readStudioCss();
   assert.match(css, /'Google Sans'/);
-  // Ensure no competing font families remain in Studio styles
+  assert.match(css, /'Fira Code'/);
+  // Ensure no competing legacy font families remain in Studio styles
   assert.doesNotMatch(css, /\b(Inter|SF Pro|SF Mono|Segoe UI|Roboto|Menlo|Consolas|JetBrains Mono|ui-monospace|-apple-system|BlinkMacSystemFont)\b/i);
 
   const html = readFileSync(join(process.cwd(), 'sidecars', 'studio', 'public', 'index.html'), 'utf-8');
-  assert.match(html, /fonts\.googleapis\.com\/css2\?family=Google\+Sans/);
+  assert.match(html, /family=Fira\+Code/);
+  assert.match(html, /family=Google\+Sans/);
 
   // Ensure bundled JS compiles cleanly
   const js = bundleStudioJs();

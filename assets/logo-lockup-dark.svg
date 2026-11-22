@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 580 124" width="580" height="124" fill="none">
+  <svg x="4" y="6" width="112" height="112" viewBox="0 0 512 512">
+    
+  <defs>
+    <linearGradient id="gbl-dark-bg" x1="120" y1="36" x2="392" y2="476" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#111827"/>
+      <stop offset="100%" stop-color="#070A12"/>
+    </linearGradient>
+    <radialGradient id="gbl-dark-glow" cx="256" cy="244" r="196" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3B82F6" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#070A12" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="gbl-dark-rim" x1="84" y1="40" x2="428" y2="472" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#93C5FD" stop-opacity="0.44"/>
+      <stop offset="50%" stop-color="#3B82F6" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#1D4ED8" stop-opacity="0.24"/>
+    </linearGradient>
+    <clipPath id="gbl-dark-sq-clip">
+      <path d="M 132.88 28 L 379.12 28 C 462.34 28 484 49.66 484 132.88 L 484 379.12 C 484 462.34 462.34 484 379.12 484 L 132.88 484 C 49.66 484 28 462.34 28 379.12 L 28 132.88 C 28 49.66 49.66 28 132.88 28 Z"/>
+    </clipPath>
+    <linearGradient id="gbl-dark-star" x1="128" y1="108" x2="384" y2="404" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7DD3FC"/>
+      <stop offset="48%" stop-color="#3B82F6"/>
+      <stop offset="100%" stop-color="#2563EB"/>
+    </linearGradient>
+    <linearGradient id="gbl-dark-star-rim" x1="140" y1="90" x2="372" y2="420" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E0F2FE" stop-opacity="0.72"/>
+      <stop offset="55%" stop-color="#93C5FD" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#1D4ED8" stop-opacity="0.35"/>
+    </linearGradient>
+    <clipPath id="gbl-dark-star-clip">
+      <path d="M 248.27 74.43 A 7.89 7.89 0 0 1 263.73 74.43 C 283.77 172.93 339.07 228.23 437.57 248.27 A 7.89 7.89 0 0 1 437.57 263.73 C 339.07 283.77 283.77 339.07 263.73 437.57 A 7.89 7.89 0 0 1 248.27 437.57 C 228.23 339.07 172.93 283.77 74.43 263.73 A 7.89 7.89 0 0 1 74.43 248.27 C 172.93 228.23 228.23 172.93 248.27 74.43 Z"/>
+    </clipPath>
+    <linearGradient id="gbl-dark-visor" x1="192.67" y1="221.17" x2="319.33" y2="290.83" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#060912"/>
+    </linearGradient>
+    <filter id="gbl-dark-shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="8" stdDeviation="12" flood-color="#02050B" flood-opacity="0.52"/>
+    </filter>
+  </defs>
+  <path d="M 132.88 28 L 379.12 28 C 462.34 28 484 49.66 484 132.88 L 484 379.12 C 484 462.34 462.34 484 379.12 484 L 132.88 484 C 49.66 484 28 462.34 28 379.12 L 28 132.88 C 28 49.66 49.66 28 132.88 28 Z" fill="url(#gbl-dark-bg)"/>
+  <path d="M 132.88 28 L 379.12 28 C 462.34 28 484 49.66 484 132.88 L 484 379.12 C 484 462.34 462.34 484 379.12 484 L 132.88 484 C 49.66 484 28 462.34 28 379.12 L 28 132.88 C 28 49.66 49.66 28 132.88 28 Z" fill="url(#gbl-dark-glow)"/>
+  <path d="M 132.88 28 L 379.12 28 C 462.34 28 484 49.66 484 132.88 L 484 379.12 C 484 462.34 462.34 484 379.12 484 L 132.88 484 C 49.66 484 28 462.34 28 379.12 L 28 132.88 C 28 49.66 49.66 28 132.88 28 Z" clip-path="url(#gbl-dark-sq-clip)" stroke="url(#gbl-dark-rim)" stroke-width="4"/>
+  <g filter="url(#gbl-dark-shadow)">
+    <path d="M 248.27 74.43 A 7.89 7.89 0 0 1 263.73 74.43 C 283.77 172.93 339.07 228.23 437.57 248.27 A 7.89 7.89 0 0 1 437.57 263.73 C 339.07 283.77 283.77 339.07 263.73 437.57 A 7.89 7.89 0 0 1 248.27 437.57 C 228.23 339.07 172.93 283.77 74.43 263.73 A 7.89 7.89 0 0 1 74.43 248.27 C 172.93 228.23 228.23 172.93 248.27 74.43 Z" fill="url(#gbl-dark-star)"/>
+    <path d="M 248.27 74.43 A 7.89 7.89 0 0 1 263.73 74.43 C 283.77 172.93 339.07 228.23 437.57 248.27 A 7.89 7.89 0 0 1 437.57 263.73 C 339.07 283.77 283.77 339.07 263.73 437.57 A 7.89 7.89 0 0 1 248.27 437.57 C 228.23 339.07 172.93 283.77 74.43 263.73 A 7.89 7.89 0 0 1 74.43 248.27 C 172.93 228.23 228.23 172.93 248.27 74.43 Z" clip-path="url(#gbl-dark-star-clip)" stroke="url(#gbl-dark-star-rim)" stroke-width="3.2"/>
+    <rect x="192.67" y="221.17" width="126.67" height="69.67" rx="34.83" fill="url(#gbl-dark-visor)" stroke="#BAE6FD" stroke-opacity="0.32" stroke-width="2.11"/>
+    <rect x="222.49" y="239.64" width="17.42" height="32.72" rx="8.71" fill="#FFFFFF"/>
+    <rect x="272.1" y="239.64" width="17.42" height="32.72" rx="8.71" fill="#FFFFFF"/>
+  </g>
+
+  </svg>
+  <g transform="translate(132, 0)">
+    <text x="0" y="63" fill="#F8FAFC" font-family="'Google Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="42" font-weight="700" letter-spacing="-1">Gravity<tspan fill="#3B82F6">Bot</tspan></text>
+    <text x="2" y="92" fill="#94A3B8" font-family="'Google Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="15.5" font-weight="500">Persistent AI teammates, built natively for Antigravity</text>
+  </g>
+</svg>

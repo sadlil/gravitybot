@@ -4,9 +4,9 @@ const MASCOTS = ['gemini', 'twin', 'nova', 'bloom', 'hex'];
 const MASCOT_LABELS = {
   gemini: 'Gemini Bot',
   twin: 'Twin Spark',
-  nova: 'Nova Star',
-  bloom: 'Bloom Star',
-  hex: 'Hex Spark'
+  nova: 'Nova Bot',
+  bloom: 'Bloom Bot',
+  hex: 'Hex Bot'
 };
 const COLORS = ['#3B82F6', '#8B5CF6', '#10B981', '#14B8A6', '#EC4899', '#F97316', '#EAB308', '#EF4444'];
 const COLOR_NAMES = {
@@ -20,15 +20,16 @@ const COLOR_NAMES = {
   '#EF4444': 'Red'
 };
 const COLOR_GRADIENTS = {
-  '#3b82f6': { a: '#2563EB', b: '#7C5CFF', c: '#22D3EE', dot: '#67E8F9' },
-  '#8b5cf6': { a: '#6D28D9', b: '#A855F7', c: '#60A5FA', dot: '#C4B5FD' },
-  '#10b981': { a: '#059669', b: '#10B981', c: '#22D3EE', dot: '#6EE7B7' },
-  '#14b8a6': { a: '#0D9488', b: '#2DD4BF', c: '#38BDF8', dot: '#99F6E4' },
-  '#ec4899': { a: '#DB2777', b: '#EC4899', c: '#A855F7', dot: '#F9A8D4' },
-  '#f97316': { a: '#EA580C', b: '#F97316', c: '#FACC15', dot: '#FDE047' },
-  '#ea580c': { a: '#EA580C', b: '#F97316', c: '#FACC15', dot: '#FDE047' },
-  '#eab308': { a: '#B45309', b: '#EAB308', c: '#FDE047', dot: '#FEF08A' },
-  '#ef4444': { a: '#DC2626', b: '#F43F5E', c: '#FB923C', dot: '#FDA4AF' }
+  '#3b82f6': { a: '#7DD3FC', b: '#3B82F6', c: '#2563EB', dot: '#BAE6FD' },
+  '#2563eb': { a: '#7DD3FC', b: '#3B82F6', c: '#1D4ED8', dot: '#BAE6FD' },
+  '#8b5cf6': { a: '#C4B5FD', b: '#8B5CF6', c: '#6D28D9', dot: '#DDD6FE' },
+  '#10b981': { a: '#6EE7B7', b: '#10B981', c: '#059669', dot: '#A7F3D0' },
+  '#14b8a6': { a: '#5EEAD4', b: '#14B8A6', c: '#0D9488', dot: '#99F6E4' },
+  '#ec4899': { a: '#F9A8D4', b: '#EC4899', c: '#DB2777', dot: '#FBCFE8' },
+  '#f97316': { a: '#FDBA74', b: '#F97316', c: '#EA580C', dot: '#FED7AA' },
+  '#ea580c': { a: '#FDBA74', b: '#F97316', c: '#C2410C', dot: '#FED7AA' },
+  '#eab308': { a: '#FDE047', b: '#EAB308', c: '#CA8A04', dot: '#FEF08A' },
+  '#ef4444': { a: '#FCA5A5', b: '#EF4444', c: '#DC2626', dot: '#FECACA' }
 };
 
 let svgSeq = 0;
@@ -88,31 +89,37 @@ function iconSvg(name, size = 14) {
 
 function geminiPalette(color) {
   const key = String(color || '#3B82F6').trim().toLowerCase();
-  return COLOR_GRADIENTS[key] || { a: color || '#3B82F6', b: color || '#7C5CFF', c: '#38BDF8', dot: '#E0F7FF' };
+  return COLOR_GRADIENTS[key] || { a: color || '#60A5FA', b: color || '#3B82F6', c: color || '#2563EB', dot: '#E0F2FE' };
 }
 
 function geminiStarPath(cx, cy, r, plump = false) {
   const f = (v) => Number(v.toFixed(2));
-  const a = r * (plump ? 0.085 : 0.045);
-  const b = r * (plump ? 0.125 : 0.068);
-  const c = r * (plump ? 0.155 : 0.086);
-  const e = r * (plump ? 0.78 : 0.823);
-  const w = r * (plump ? 0.285 : 0.165);
-  const k = r * (plump ? 0.46 : 0.355);
+  const rt = r * (plump ? 0.085 : 0.044);
+  const d = r - rt;
+  const a = ((plump ? 18 : 11.5) * Math.PI) / 180;
+  const ca = Math.cos(a);
+  const sa = Math.sin(a);
+  const L = r * (plump ? 0.44 : 0.53);
+
+  const TL = [cx - rt * ca, cy - d - rt * sa];
+  const TR = [cx + rt * ca, cy - d - rt * sa];
+  const RU = [cx + d + rt * sa, cy - rt * ca];
+  const RL = [cx + d + rt * sa, cy + rt * ca];
+  const BR = [cx + rt * ca, cy + d + rt * sa];
+  const BL = [cx - rt * ca, cy + d + rt * sa];
+  const LL = [cx - d - rt * sa, cy + rt * ca];
+  const LU = [cx - d - rt * sa, cy - rt * ca];
+
   return [
-    `M ${f(cx)} ${f(cy - r)}`,
-    `C ${f(cx + a)} ${f(cy - r)} ${f(cx + b)} ${f(cy - r + r * 0.055)} ${f(cx + c)} ${f(cy - e)}`,
-    `C ${f(cx + w)} ${f(cy - k)} ${f(cx + k)} ${f(cy - w)} ${f(cx + e)} ${f(cy - c)}`,
-    `C ${f(cx + r - r * 0.055)} ${f(cy - b)} ${f(cx + r)} ${f(cy - a)} ${f(cx + r)} ${f(cy)}`,
-    `C ${f(cx + r)} ${f(cy + a)} ${f(cx + r - r * 0.055)} ${f(cy + b)} ${f(cx + e)} ${f(cy + c)}`,
-    `C ${f(cx + k)} ${f(cy + w)} ${f(cx + w)} ${f(cy + k)} ${f(cx + c)} ${f(cy + e)}`,
-    `C ${f(cx + b)} ${f(cy + r - r * 0.055)} ${f(cx + a)} ${f(cy + r)} ${f(cx)} ${f(cy + r)}`,
-    `C ${f(cx - a)} ${f(cy + r)} ${f(cx - b)} ${f(cy + r - r * 0.055)} ${f(cx - c)} ${f(cy + e)}`,
-    `C ${f(cx - w)} ${f(cy + k)} ${f(cx - k)} ${f(cy + w)} ${f(cx - e)} ${f(cy + c)}`,
-    `C ${f(cx - r + r * 0.055)} ${f(cy + b)} ${f(cx - r)} ${f(cy + a)} ${f(cx - r)} ${f(cy)}`,
-    `C ${f(cx - r)} ${f(cy - a)} ${f(cx - r + r * 0.055)} ${f(cy - b)} ${f(cx - e)} ${f(cy - c)}`,
-    `C ${f(cx - k)} ${f(cy - w)} ${f(cx - w)} ${f(cy - k)} ${f(cx - c)} ${f(cy - e)}`,
-    `C ${f(cx - b)} ${f(cy - r + r * 0.055)} ${f(cx - a)} ${f(cy - r)} ${f(cx)} ${f(cy - r)} Z`
+    `M ${f(TL[0])} ${f(TL[1])}`,
+    `A ${f(rt)} ${f(rt)} 0 0 1 ${f(TR[0])} ${f(TR[1])}`,
+    `C ${f(TR[0] + L * sa)} ${f(TR[1] + L * ca)} ${f(RU[0] - L * ca)} ${f(RU[1] - L * sa)} ${f(RU[0])} ${f(RU[1])}`,
+    `A ${f(rt)} ${f(rt)} 0 0 1 ${f(RL[0])} ${f(RL[1])}`,
+    `C ${f(RL[0] - L * ca)} ${f(RL[1] + L * sa)} ${f(BR[0] + L * sa)} ${f(BR[1] - L * ca)} ${f(BR[0])} ${f(BR[1])}`,
+    `A ${f(rt)} ${f(rt)} 0 0 1 ${f(BL[0])} ${f(BL[1])}`,
+    `C ${f(BL[0] - L * sa)} ${f(BL[1] - L * ca)} ${f(LL[0] + L * ca)} ${f(LL[1] + L * sa)} ${f(LL[0])} ${f(LL[1])}`,
+    `A ${f(rt)} ${f(rt)} 0 0 1 ${f(LU[0])} ${f(LU[1])}`,
+    `C ${f(LU[0] + L * ca)} ${f(LU[1] - L * sa)} ${f(TL[0] - L * sa)} ${f(TL[1] + L * ca)} ${f(TL[0])} ${f(TL[1])} Z`
   ].join(' ');
 }
 
@@ -125,8 +132,8 @@ function geminiHexPath(cx, cy, r) {
     const aNext = (-30 + i * 60) * (Math.PI / 180);
     const p0x = cx + r * Math.cos(a0);
     const p0y = cy + r * Math.sin(a0);
-    const vx = cx + r * 0.56 * Math.cos(aMid);
-    const vy = cy + r * 0.56 * Math.sin(aMid);
+    const vx = cx + r * 0.62 * Math.cos(aMid);
+    const vy = cy + r * 0.62 * Math.sin(aMid);
     const p1x = cx + r * Math.cos(aNext);
     const p1y = cy + r * Math.sin(aNext);
     if (i === 0) pts.push(`M ${f(p0x)} ${f(p0y)}`);
@@ -136,16 +143,22 @@ function geminiHexPath(cx, cy, r) {
   return pts.join(' ');
 }
 
-function geminiPillEyes(cx, cy, scale = 1) {
+function geminiVisorFace(cx, cy, scale = 1) {
   const f = (v) => Number(v.toFixed(2));
-  const w = 2.15 * scale;
-  const h = 4.9 * scale;
-  const rx = w / 2;
-  const gap = 2.55 * scale;
-  const y = cy - h / 2;
+  const vw = 10.6 * scale;
+  const vh = 5.9 * scale;
+  const vx = cx - vw / 2;
+  const vy = cy - vh / 2;
+  const vrx = vh / 2;
+  const ew = 1.55 * scale;
+  const eh = 2.85 * scale;
+  const erx = ew / 2;
+  const gap = 2.1 * scale;
+  const ey = cy - eh / 2;
   return `
-    <rect x="${f(cx - gap - w / 2)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" rx="${f(rx)}" fill="#FFFFFF"/>
-    <rect x="${f(cx + gap - w / 2)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" rx="${f(rx)}" fill="#FFFFFF"/>
+    <rect x="${f(vx)}" y="${f(vy)}" width="${f(vw)}" height="${f(vh)}" rx="${f(vrx)}" fill="#090D18" stroke="#FFFFFF" stroke-opacity="0.32" stroke-width="${f(0.32 * scale)}"/>
+    <rect x="${f(cx - gap - ew / 2)}" y="${f(ey)}" width="${f(ew)}" height="${f(eh)}" rx="${f(erx)}" fill="#FFFFFF"/>
+    <rect x="${f(cx + gap - ew / 2)}" y="${f(ey)}" width="${f(ew)}" height="${f(eh)}" rx="${f(erx)}" fill="#FFFFFF"/>
   `;
 }
 
@@ -158,68 +171,59 @@ function mascotSvg(shape = 'gemini', color = '#3B82F6', size = 34) {
   const c = esc(p.c);
   const dot = esc(p.dot);
   const defs = `<defs>
-    <linearGradient id="${uid}-st" x1="4" y1="12" x2="32" y2="24" gradientUnits="userSpaceOnUse">
+    <linearGradient id="${uid}-st" x1="7" y1="6" x2="29" y2="30" gradientUnits="userSpaceOnUse">
       <stop offset="0%" stop-color="${a}"/>
-      <stop offset="46%" stop-color="${b}"/>
+      <stop offset="48%" stop-color="${b}"/>
       <stop offset="100%" stop-color="${c}"/>
     </linearGradient>
-    <radialGradient id="${uid}-sh" cx="22" cy="12" r="14" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.28"/>
-      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="${uid}-sp" x1="20" y1="4" x2="32" y2="15" gradientUnits="userSpaceOnUse">
+    <linearGradient id="${uid}-sp" x1="21" y1="4" x2="32" y2="14" gradientUnits="userSpaceOnUse">
       <stop offset="0%" stop-color="${dot}"/>
-      <stop offset="100%" stop-color="${c}"/>
+      <stop offset="100%" stop-color="${b}"/>
     </linearGradient>
   </defs>`;
 
   if (shape === 'twin') {
-    const mainStar = geminiStarPath(15, 20, 12.6);
-    const miniStar = geminiStarPath(27.2, 8.6, 5.4);
+    const mainStar = geminiStarPath(15.2, 19.8, 13.4);
+    const miniStar = geminiStarPath(27.8, 8.4, 5.1);
     return `<svg width="${s}" height="${s}" viewBox="0 0 36 36" fill="none" aria-hidden="true">${defs}
       <path d="${mainStar}" fill="url(#${uid}-st)"/>
-      <path d="${mainStar}" fill="url(#${uid}-sh)"/>
       <path d="${miniStar}" fill="url(#${uid}-sp)"/>
-      ${geminiPillEyes(15, 20, 0.88)}
+      ${geminiVisorFace(15.2, 19.8, 0.88)}
     </svg>`;
   }
 
   if (shape === 'nova') {
-    const primary = geminiStarPath(18, 18, 14.6);
-    const diag = geminiStarPath(18, 18, 11.6);
+    const primary = geminiStarPath(18, 18, 15.2);
+    const diag = geminiStarPath(18, 18, 11.4);
     return `<svg width="${s}" height="${s}" viewBox="0 0 36 36" fill="none" aria-hidden="true">${defs}
       <g transform="rotate(45 18 18)">
-        <path d="${diag}" fill="url(#${uid}-st)" fill-opacity="0.64"/>
+        <path d="${diag}" fill="url(#${uid}-st)" fill-opacity="0.58"/>
       </g>
       <path d="${primary}" fill="url(#${uid}-st)"/>
-      <path d="${primary}" fill="url(#${uid}-sh)"/>
-      ${geminiPillEyes(18, 18, 0.96)}
+      ${geminiVisorFace(18, 18, 0.96)}
     </svg>`;
   }
 
   if (shape === 'bloom') {
-    const star = geminiStarPath(18, 18, 14.4, true);
+    const star = geminiStarPath(18, 18, 14.8, true);
     return `<svg width="${s}" height="${s}" viewBox="0 0 36 36" fill="none" aria-hidden="true">${defs}
       <path d="${star}" fill="url(#${uid}-st)"/>
-      <path d="${star}" fill="url(#${uid}-sh)"/>
-      ${geminiPillEyes(18, 18, 1.02)}
+      ${geminiVisorFace(18, 18, 1.04)}
     </svg>`;
   }
 
   if (shape === 'hex') {
-    const hex = geminiHexPath(18, 18, 14.5);
+    const hex = geminiHexPath(18, 18, 14.6);
     return `<svg width="${s}" height="${s}" viewBox="0 0 36 36" fill="none" aria-hidden="true">${defs}
       <path d="${hex}" fill="url(#${uid}-st)"/>
-      <path d="${hex}" fill="url(#${uid}-sh)"/>
-      ${geminiPillEyes(18, 18, 0.96)}
+      ${geminiVisorFace(18, 18, 1.02)}
     </svg>`;
   }
 
-  const star = geminiStarPath(18, 18, 14.8);
+  const star = geminiStarPath(18, 18, 15.4);
   return `<svg width="${s}" height="${s}" viewBox="0 0 36 36" fill="none" aria-hidden="true">${defs}
     <path d="${star}" fill="url(#${uid}-st)"/>
-    <path d="${star}" fill="url(#${uid}-sh)"/>
-    ${geminiPillEyes(18, 18, 1)}
+    ${geminiVisorFace(18, 18, 1)}
   </svg>`;
 }
 

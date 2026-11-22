@@ -1,3 +1,10 @@
+<p align="left">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-lockup-dark.svg" />
+    <img src="assets/logo-lockup.svg" alt="GravityBot — Persistent AI teammates, built natively for Antigravity" height="84" />
+  </picture>
+</p>
+
 # GravityBot
 
 **Persistent AI teammates, built natively for Antigravity.**
@@ -37,7 +44,7 @@ gravitybot/
 ├── hooks.json                 # Lifecycle hooks (SessionStart, PreInvocation, PreToolUse, Stop)
 ├── rules/AGENTS.md            # Concise always-on Antigravity directives
 ├── skills/gravitybot/SKILL.md # On-demand orchestration & troubleshooting guide
-├── assets/                    # App logo (logo.svg, logo.png)
+├── assets/                    # Brand logo, lockups, favicon.svg, PNG app icons (16–1024px), & GravityBot.icns
 ├── bin/gravitybot.mjs         # Maintenance CLI (sync-agents, status)
 ├── hooks/                     # Fail-safe hook runner & entrypoint
 ├── mcp/server.mjs             # MCP stdio entrypoint

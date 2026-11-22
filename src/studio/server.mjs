@@ -110,11 +110,29 @@ export function createStudioServer({ port, token } = {}) {
   const preloadContent = loadPreloadJs();
   const routes = createStudioRoutes({ bootId: SERVER_BOOT_ID, buildSnapshot: buildBootstrapSnapshot });
 
+  const ICON_PNG_FILES = new Set([
+    'icon-16.png',
+    'icon-32.png',
+    'icon-64.png',
+    'icon-128.png',
+    'icon-192.png',
+    'icon-256.png',
+    'icon-512.png',
+    'icon-1024.png'
+  ]);
+
   function isPublicAsset(pathname) {
+    if (pathname.startsWith('/icons/')) {
+      return ICON_PNG_FILES.has(pathname.slice('/icons/'.length));
+    }
     return (
       pathname === '/preload.js' ||
       pathname === '/logo.svg' ||
+      pathname === '/logo-mark.svg' ||
+      pathname === '/favicon.svg' ||
       pathname === '/logo.png' ||
+      pathname === '/apple-touch-icon.png' ||
+      pathname === '/site.webmanifest' ||
       pathname === '/styles.css' ||
       pathname === '/app.js'
     );
@@ -204,9 +222,35 @@ export function createStudioServer({ port, token } = {}) {
             res.end(readFileSync(join(getPluginRoot(), 'assets', 'logo.svg'), 'utf-8'));
             return;
           }
+          if (urlObj.pathname === '/logo-mark.svg') {
+            res.writeHead(200, { 'Content-Type': 'image/svg+xml; charset=utf-8', 'Cache-Control': 'no-store' });
+            res.end(readFileSync(join(getPluginRoot(), 'assets', 'logo-mark.svg'), 'utf-8'));
+            return;
+          }
+          if (urlObj.pathname === '/favicon.svg') {
+            res.writeHead(200, { 'Content-Type': 'image/svg+xml; charset=utf-8', 'Cache-Control': 'no-store' });
+            res.end(readFileSync(join(getPluginRoot(), 'assets', 'favicon.svg'), 'utf-8'));
+            return;
+          }
           if (urlObj.pathname === '/logo.png') {
             res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' });
             res.end(readFileSync(join(getPluginRoot(), 'assets', 'logo.png')));
+            return;
+          }
+          if (urlObj.pathname === '/apple-touch-icon.png') {
+            res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' });
+            res.end(readFileSync(join(getPluginRoot(), 'assets', 'icons', 'apple-touch-icon.png')));
+            return;
+          }
+          if (urlObj.pathname === '/site.webmanifest') {
+            res.writeHead(200, { 'Content-Type': 'application/manifest+json; charset=utf-8', 'Cache-Control': 'no-store' });
+            res.end(readFileSync(join(getPluginRoot(), 'sidecars', 'studio', 'public', 'site.webmanifest'), 'utf-8'));
+            return;
+          }
+          if (urlObj.pathname.startsWith('/icons/')) {
+            const iconName = urlObj.pathname.slice('/icons/'.length);
+            res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' });
+            res.end(readFileSync(join(getPluginRoot(), 'assets', 'icons', iconName)));
             return;
           }
         }

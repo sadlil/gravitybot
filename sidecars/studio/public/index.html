@@ -3,8 +3,13 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
     <title>GravityBot</title>
-    <link rel="icon" type="image/svg+xml" href="/logo.svg" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/icons/icon-32.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/icons/icon-16.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -18,6 +23,26 @@
       <!-- LEFT SIDEBAR: PINNED HIGHLIGHTS + SECTIONS + ROSTER -->
       <aside class="gb-sidebar" id="gbSidebar" aria-label="Bots">
         <header class="gb-sidebar-head">
+          <span class="gb-brand-badge" title="GravityBot Studio" aria-hidden="true">
+            <svg width="28" height="28" viewBox="0 0 512 512" fill="none">
+              <defs>
+                <linearGradient id="gbsb-bg" x1="120" y1="24" x2="392" y2="488" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#111827" />
+                  <stop offset="100%" stop-color="#070A12" />
+                </linearGradient>
+                <linearGradient id="gbsb-star" x1="128" y1="98" x2="384" y2="414" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#7DD3FC" />
+                  <stop offset="50%" stop-color="#3B82F6" />
+                  <stop offset="100%" stop-color="#2563EB" />
+                </linearGradient>
+              </defs>
+              <path d="M 127.48 18 L 384.52 18 C 471.39 18 494 40.61 494 127.48 L 494 384.52 C 494 471.39 471.39 494 384.52 494 L 127.48 494 C 40.61 494 18 471.39 18 384.52 L 18 127.48 C 18 40.61 40.61 18 127.48 18 Z" fill="url(#gbsb-bg)" stroke="#60A5FA" stroke-opacity="0.28" stroke-width="10" />
+              <path d="M 245.28 60.53 A 10.94 10.94 0 0 1 266.72 60.53 C 287.21 161.3 350.7 224.79 451.47 245.28 A 10.94 10.94 0 0 1 451.47 266.72 C 350.7 287.21 287.21 350.7 266.72 451.47 A 10.94 10.94 0 0 1 245.28 451.47 C 224.79 350.7 161.3 287.21 60.53 266.72 A 10.94 10.94 0 0 1 60.53 245.28 C 161.3 224.79 224.79 161.3 245.28 60.53 Z" fill="url(#gbsb-star)" />
+              <rect x="179" y="213" width="154" height="86" rx="43" fill="#080C16" stroke="#BAE6FD" stroke-opacity="0.4" stroke-width="5" />
+              <rect x="214" y="235" width="23" height="42" rx="11.5" fill="#FFFFFF" />
+              <rect x="275" y="235" width="23" height="42" rx="11.5" fill="#FFFFFF" />
+            </svg>
+          </span>
           <search class="gb-search-landmark">
             <button type="button" class="gb-search-box" id="btnOpenPalette" title="Search (⌘K)" aria-label="Search Bots, sections, groups, and messages">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

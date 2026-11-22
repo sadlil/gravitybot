@@ -162,7 +162,7 @@ test('Studio HTTP API E2E: sections, pinned highlights, editing, chat onboarding
     const { data: clonedRes } = await post('/api/bots/clone', { botId: created.bot.id, newName: 'Maya Clone' });
     assert.equal(clonedRes.bot.name, 'Maya Clone');
 
-    // 8. Rendered Studio HTML includes inline bundle, Google Sans, Fira Code, closedby="any", and popover="auto"
+    // 8. Rendered Studio HTML & public brand/app-icon assets resolve cleanly
     const pageHtml = await (await fetch(`${base}/?token=${token}`)).text();
     assert.match(pageHtml, /Google Sans/);
     assert.match(pageHtml, /Fira Code/);
@@ -170,6 +170,26 @@ test('Studio HTTP API E2E: sections, pinned highlights, editing, chat onboarding
     assert.match(pageHtml, /popover="auto"/);
     assert.match(pageHtml, /field-sizing:\s*content/);
     assert.match(pageHtml, /gravitybot-inline-app/);
+    assert.match(pageHtml, /href="\/favicon\.svg"/);
+    assert.match(pageHtml, /href="\/site\.webmanifest"/);
+
+    for (const [assetPath, expectedType] of [
+      ['/logo.svg', 'image/svg+xml'],
+      ['/logo-mark.svg', 'image/svg+xml'],
+      ['/favicon.svg', 'image/svg+xml'],
+      ['/logo.png', 'image/png'],
+      ['/apple-touch-icon.png', 'image/png'],
+      ['/icons/icon-32.png', 'image/png'],
+      ['/icons/icon-512.png', 'image/png'],
+      ['/site.webmanifest', 'application/manifest+json']
+    ]) {
+      const assetRes = await fetch(`${base}${assetPath}`);
+      assert.equal(assetRes.status, 200, `Expected 200 for ${assetPath}`);
+      assert.ok(
+        (assetRes.headers.get('content-type') || '').startsWith(expectedType),
+        `Unexpected content-type for ${assetPath}: ${assetRes.headers.get('content-type')}`
+      );
+    }
   } finally {
     await studio.stop();
   }

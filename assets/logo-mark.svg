@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="gbm-star" x1="128" y1="108" x2="384" y2="404" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#60A5FA"/>
+      <stop offset="48%" stop-color="#3B82F6"/>
+      <stop offset="100%" stop-color="#1D4ED8"/>
+    </linearGradient>
+    <linearGradient id="gbm-star-rim" x1="140" y1="90" x2="372" y2="420" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E0F2FE" stop-opacity="0.72"/>
+      <stop offset="55%" stop-color="#93C5FD" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#1D4ED8" stop-opacity="0.35"/>
+    </linearGradient>
+    <clipPath id="gbm-star-clip">
+      <path d="M 247.36 53.02 A 8.82 8.82 0 0 1 264.64 53.02 C 287.05 163.14 348.86 224.95 458.98 247.36 A 8.82 8.82 0 0 1 458.98 264.64 C 348.86 287.05 287.05 348.86 264.64 458.98 A 8.82 8.82 0 0 1 247.36 458.98 C 224.95 348.86 163.14 287.05 53.02 264.64 A 8.82 8.82 0 0 1 53.02 247.36 C 163.14 224.95 224.95 163.14 247.36 53.02 Z"/>
+    </clipPath>
+    <linearGradient id="gbm-visor" x1="185.2" y1="217.06" x2="326.8" y2="294.94" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#060912"/>
+    </linearGradient>
+    
+  </defs>
+  <g>
+    <path d="M 247.36 53.02 A 8.82 8.82 0 0 1 264.64 53.02 C 287.05 163.14 348.86 224.95 458.98 247.36 A 8.82 8.82 0 0 1 458.98 264.64 C 348.86 287.05 287.05 348.86 264.64 458.98 A 8.82 8.82 0 0 1 247.36 458.98 C 224.95 348.86 163.14 287.05 53.02 264.64 A 8.82 8.82 0 0 1 53.02 247.36 C 163.14 224.95 224.95 163.14 247.36 53.02 Z" fill="url(#gbm-star)"/>
+    <path d="M 247.36 53.02 A 8.82 8.82 0 0 1 264.64 53.02 C 287.05 163.14 348.86 224.95 458.98 247.36 A 8.82 8.82 0 0 1 458.98 264.64 C 348.86 287.05 287.05 348.86 264.64 458.98 A 8.82 8.82 0 0 1 247.36 458.98 C 224.95 348.86 163.14 287.05 53.02 264.64 A 8.82 8.82 0 0 1 53.02 247.36 C 163.14 224.95 224.95 163.14 247.36 53.02 Z" clip-path="url(#gbm-star-clip)" stroke="url(#gbm-star-rim)" stroke-width="3.2"/>
+    <rect x="185.2" y="217.06" width="141.6" height="77.88" rx="38.94" fill="url(#gbm-visor)" stroke="#BAE6FD" stroke-opacity="0.32" stroke-width="2.36"/>
+    <rect x="218.54" y="237.71" width="19.47" height="36.58" rx="9.73" fill="#FFFFFF"/>
+    <rect x="274" y="237.71" width="19.47" height="36.58" rx="9.73" fill="#FFFFFF"/>
+  </g>
+</svg>

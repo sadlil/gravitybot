@@ -364,11 +364,7 @@ function renderTakeoverCard(m) {
         ${
           pending
             ? `<div class="gb-apr-actions">
-                ${
-                  convId
-                    ? `<button type="button" class="gb-btn gb-btn-sm" data-open-conv="${esc(convId)}">${iconSvg('external', 12)}<span>Open &amp; take control</span></button>`
-                    : `<button type="button" class="gb-btn gb-btn-sm" data-open-comp-tab="${esc(tk.botId)}">${iconSvg('monitor', 12)}<span>Open Computer</span></button>`
-                }
+                <button type="button" class="gb-btn gb-btn-sm" data-watch-comp="${esc(tk.botId)}">${iconSvg('monitor', 12)}<span>Open &amp; take control</span></button>
                 <button type="button" class="gb-btn gb-btn-primary gb-btn-sm" data-resolve-tko="${esc(tk.id)}" data-tko-status="completed">Done — Continue</button>
                 <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-resolve-tko="${esc(tk.id)}" data-tko-status="dismissed">Dismiss</button>
               </div>`

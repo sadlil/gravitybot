@@ -26,6 +26,11 @@ const ui = {
   compFilesFetching: '',
   compPreview: null,
   compFrameIdx: null,
+  compWinBotId: null,
+  compWinStatus: null,
+  compWinHasFrame: false,
+  compWinLastFrameSrc: '',
+  compWinMaskInput: false,
   chatQueue: {},
   threadModel: {},
   drafts: loadPref('drafts', {}),
@@ -274,6 +279,7 @@ function renderAll(forceScroll = false) {
   if ($('dlgRoutine')?.open && !ui.routineEditor) renderRoutineDlg();
   if ($('dlgRoutinesHub')?.open) renderRoutinesHubDlg();
   if ($('dlgSettings')?.open && !hasActiveInputInside($('dlgSettings'))) renderSettingsDlg();
+  if ($('dlgComputer')?.open && !hasActiveInputInside($('dlgComputer'))) renderComputerWindow();
 }
 
 function applySnapshot(next) {
@@ -941,7 +947,112 @@ function bindEvents() {
     if (sm) { const b = activeBot(); if (b) api('/api/bots/upsert', { id: b.id, mascot: sm.dataset.setMascot }); return; }
     const sc = t.closest('[data-set-color]');
     if (sc) { const b = activeBot(); if (b) api('/api/bots/upsert', { id: b.id, color: sc.dataset.setColor }); return; }
-    if (t.closest('#btnWatchConv')) { const c = $('btnWatchConv').dataset.conv; if (c) window.sidecar?.ui?.toggleConversation(c); return; }
+    const watchComp = t.closest('[data-watch-comp]');
+    if (watchComp && !t.closest('button[data-frame-step]')) {
+      openComputerWindow(watchComp.dataset.watchComp);
+      return;
+    }
+    if (t.closest('#btnCloseComputerWin')) {
+      stopComputerWindowStream();
+      closeDlg('dlgComputer');
+      return;
+    }
+    if (t.closest('#btnPopOutComputer') && ui.compWinBotId) {
+      const popUrl = withTokenUrl(`/computer?botId=${encodeURIComponent(ui.compWinBotId)}`);
+      window.open(popUrl, `gb_computer_${ui.compWinBotId}`, 'width=1140,height=800,noopener');
+      return;
+    }
+    if (t.closest('#btnToggleMaskCompInput')) {
+      const curVal = $('compWinTypeInput')?.value || '';
+      ui.compWinMaskInput = !ui.compWinMaskInput;
+      renderComputerWindow();
+      if ($('compWinTypeInput')) {
+        $('compWinTypeInput').value = curVal;
+        $('compWinTypeInput').focus();
+      }
+      return;
+    }
+    if (t.closest('#btnCompWinTypeEnter') && ui.compWinBotId) {
+      const txt = $('compWinTypeInput')?.value || '';
+      if ($('compWinTypeInput')) $('compWinTypeInput').value = '';
+      api('/api/computer/browser', {
+        botId: ui.compWinBotId,
+        action: 'human_input',
+        kind: txt ? 'text' : 'key',
+        text: txt,
+        key: 'Enter',
+        submit: Boolean(txt),
+        persistFrame: true
+      })
+        .then((res) => {
+          ui.compWinStatus = { ...(ui.compWinStatus || {}), botId: ui.compWinBotId, running: true, url: res.url, title: res.title };
+          preloadComputerLiveFrame(ui.compWinBotId, { fresh: false });
+        })
+        .catch((err) => showToast(err.message));
+      return;
+    }
+    const cwinLaunch = t.closest('[data-cwin-launch]');
+    if (cwinLaunch && ui.compWinBotId) {
+      cwinLaunch.disabled = true;
+      api('/api/computer/browser', { botId: ui.compWinBotId, action: 'open', url: cwinLaunch.dataset.cwinLaunch })
+        .then((res) => {
+          ui.compWinStatus = { ...(ui.compWinStatus || {}), botId: ui.compWinBotId, running: true, url: res.url, title: res.title };
+          preloadComputerLiveFrame(ui.compWinBotId, { fresh: false });
+          renderComputerWindow();
+        })
+        .catch((err) => { cwinLaunch.disabled = false; showToast(err.message); });
+      return;
+    }
+    const cwinAct = t.closest('[data-cwin-act]');
+    if (cwinAct && ui.compWinBotId) {
+      api('/api/computer/browser', { botId: ui.compWinBotId, action: cwinAct.dataset.cwinAct })
+        .then((res) => {
+          ui.compWinStatus = { ...(ui.compWinStatus || {}), botId: ui.compWinBotId, running: true, url: res.url, title: res.title };
+          preloadComputerLiveFrame(ui.compWinBotId, { fresh: false });
+          refreshComputerWindowStatus(ui.compWinBotId);
+        })
+        .catch((err) => showToast(err.message));
+      return;
+    }
+    const cwinTab = t.closest('[data-cwin-tab]');
+    if (cwinTab && ui.compWinBotId) {
+      api('/api/computer/browser', { botId: ui.compWinBotId, action: 'switch_tab', tabId: cwinTab.dataset.cwinTab })
+        .then(() => refreshComputerWindowStatus(ui.compWinBotId))
+        .catch((err) => showToast(err.message));
+      return;
+    }
+    if (t.id === 'compWinImg' && ui.compWinBotId) {
+      const rect = t.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        const x = Math.round(((e.clientX - rect.left) / rect.width) * 1280);
+        const y = Math.round(((e.clientY - rect.top) / rect.height) * 800);
+        const rip = $('compWinRipple');
+        if (rip) {
+          rip.style.left = `${e.clientX - rect.left}px`;
+          rip.style.top = `${e.clientY - rect.top}px`;
+          rip.hidden = false;
+          setTimeout(() => { rip.hidden = true; }, 380);
+        }
+        $('compWinStage')?.focus();
+        api('/api/computer/browser', {
+          botId: ui.compWinBotId,
+          action: 'human_input',
+          kind: e.detail >= 2 ? 'dblclick' : 'click',
+          x,
+          y,
+          persistFrame: true
+        })
+          .then((res) => {
+            ui.compWinStatus = { ...(ui.compWinStatus || {}), botId: ui.compWinBotId, running: true, url: res.url, title: res.title };
+            preloadComputerLiveFrame(ui.compWinBotId, { fresh: false });
+            if ($('compWinUrlInput') && document.activeElement !== $('compWinUrlInput') && res.url) {
+              $('compWinUrlInput').value = res.url;
+            }
+          })
+          .catch((err) => showToast(err.message));
+      }
+      return;
+    }
 
     // Computer Tab interactions (Scrubber, Consent, Drive Explorer, Upload Staging)
     const fStep = t.closest('[data-frame-step]');
@@ -1563,6 +1674,32 @@ function bindEvents() {
           .then(() => showToast(target ? `Saved container target "${target}"` : 'Cleared container target'))
           .catch((err) => showToast(err.message));
       }
+    } else if (f.id === 'formCompWinUrl' && ui.compWinBotId) {
+      e.preventDefault();
+      const rawUrl = $('compWinUrlInput')?.value.trim();
+      if (!rawUrl) return;
+      api('/api/computer/browser', { botId: ui.compWinBotId, action: 'open', url: rawUrl })
+        .then((res) => {
+          ui.compWinStatus = { ...(ui.compWinStatus || {}), botId: ui.compWinBotId, running: true, url: res.url, title: res.title };
+          preloadComputerLiveFrame(ui.compWinBotId, { fresh: false });
+          renderComputerWindow();
+        })
+        .catch((err) => showToast(err.message));
+    } else if (f.id === 'formCompWinType' && ui.compWinBotId) {
+      e.preventDefault();
+      const txt = $('compWinTypeInput')?.value || '';
+      if (!txt) return;
+      if ($('compWinTypeInput')) $('compWinTypeInput').value = '';
+      api('/api/computer/browser', {
+        botId: ui.compWinBotId,
+        action: 'human_input',
+        kind: 'text',
+        text: txt,
+        submit: false,
+        persistFrame: true
+      })
+        .then(() => preloadComputerLiveFrame(ui.compWinBotId, { fresh: false }))
+        .catch((err) => showToast(err.message));
     }
   });
 
@@ -1772,11 +1909,69 @@ function bindEvents() {
     window.visualViewport.addEventListener('resize', syncVisualViewport);
     window.visualViewport.addEventListener('scroll', syncVisualViewport);
   }
+
+  // Interactive wheel & keyboard passthrough when #dlgComputer stage is focused/hovered
+  let wheelTimer = null;
+  $('dlgComputer')?.addEventListener('close', () => stopComputerWindowStream());
+  $('dlgComputer')?.addEventListener(
+    'wheel',
+    (ev) => {
+      const img = ev.target.closest?.('#compWinImg');
+      if (!img || !ui.compWinBotId) return;
+      ev.preventDefault();
+      if (wheelTimer) return;
+      const rect = img.getBoundingClientRect();
+      const x = Math.round(((ev.clientX - rect.left) / Math.max(1, rect.width)) * 1280);
+      const y = Math.round(((ev.clientY - rect.top) / Math.max(1, rect.height)) * 800);
+      wheelTimer = setTimeout(() => { wheelTimer = null; }, 140);
+      api('/api/computer/browser', {
+        botId: ui.compWinBotId,
+        action: 'human_input',
+        kind: 'wheel',
+        x,
+        y,
+        deltaX: ev.deltaX,
+        deltaY: ev.deltaY
+      })
+        .then(() => preloadComputerLiveFrame(ui.compWinBotId, { fresh: false }))
+        .catch(() => {});
+    },
+    { passive: false }
+  );
+
+  $('dlgComputer')?.addEventListener('keydown', (ev) => {
+    if (document.activeElement?.id !== 'compWinStage' || !ui.compWinBotId) return;
+    if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    if (ev.key === 'Escape') return;
+    const special = new Set(['Enter', 'Backspace', 'Tab', 'ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'PageDown', 'PageUp']);
+    if (special.has(ev.key) || ev.key.length === 1) {
+      ev.preventDefault();
+      api('/api/computer/browser', {
+        botId: ui.compWinBotId,
+        action: 'human_input',
+        kind: special.has(ev.key) ? 'key' : 'text',
+        key: ev.key,
+        text: ev.key
+      })
+        .then(() => preloadComputerLiveFrame(ui.compWinBotId, { fresh: false }))
+        .catch(() => {});
+    }
+  });
 }
 
 // ---------------------------------------------------------------------------
 // Bootstrap & Live SSE Push
 // ---------------------------------------------------------------------------
+
+function maybeOpenStandaloneComputer() {
+  if (window.location.pathname !== '/computer') return;
+  const params = new URLSearchParams(window.location.search);
+  const targetBotId = params.get('botId') || getSelected()?.bot?.id || getBots()[0]?.id;
+  if (targetBotId) {
+    document.body.classList.add('is-standalone-computer');
+    openComputerWindow(targetBotId);
+  }
+}
 
 function connectLiveEvents() {
   if (typeof window.EventSource !== 'function') return;
@@ -1794,8 +1989,9 @@ function connectLiveEvents() {
 bindEvents();
 if (snapshot) {
   renderAll(true);
+  maybeOpenStandaloneComputer();
 } else {
-  api('/api/bootstrap').then((s) => applySnapshot(s)).catch((err) => showToast(err.message));
+  api('/api/bootstrap').then((s) => { applySnapshot(s); maybeOpenStandaloneComputer(); }).catch((err) => showToast(err.message));
 }
 connectLiveEvents();
 setInterval(poll, 3500);

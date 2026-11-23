@@ -250,7 +250,12 @@ export function createStudioServer({ port, token, host, allowedOrigins } = {}) {
       const isAuthed = validateToken(req, urlObj);
 
       if (method === 'GET') {
-        if (urlObj.pathname === '/' || urlObj.pathname === '/index.html' || urlObj.pathname === '/sidebar') {
+        if (
+          urlObj.pathname === '/' ||
+          urlObj.pathname === '/index.html' ||
+          urlObj.pathname === '/sidebar' ||
+          urlObj.pathname === '/computer'
+        ) {
           const headerToken = typeof req.headers['x-sidecar-token'] === 'string' ? req.headers['x-sidecar-token'].trim() : '';
           const verifiedToken = isAuthed ? urlObj.searchParams.get('token')?.trim() || headerToken || '' : '';
           const html = renderStudioHtml({

@@ -286,8 +286,8 @@ function renderDrawer(force = false) {
               </div>
             </div>
             <div class="gb-receipt-actions">
-              ${liveConv ? `<button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnWatchConv" data-conv="${esc(liveConv)}">Watch</button>` : ''}
-              <button type="button" class="gb-btn gb-btn-sm" data-drawer-tab="computer">Open</button>
+              ${comp.mode !== 'off' ? `<button type="button" class="gb-btn gb-btn-sm" id="btnWatchConv" data-watch-comp="${esc(bot.id)}">Watch</button>` : ''}
+              <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-drawer-tab="computer">Files &amp; setup</button>
             </div>
           </div>
         </div>
@@ -370,11 +370,11 @@ function renderDrawer(force = false) {
           <span class="gb-sec-title">Screen &amp; browser</span>
           <div class="gb-receipt-actions">
             ${comp.mode === 'host' && comp.hostConsentGrantedAt ? `<button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnCaptureHostScreen">Capture</button>` : ''}
-            ${liveConv ? `<button type="button" class="gb-btn gb-btn-sm" data-open-conv="${esc(liveConv)}">${iconSvg('external', 12)}<span>Take control</span></button>` : ''}
+            ${comp.mode !== 'off' ? `<button type="button" class="gb-btn gb-btn-primary gb-btn-sm" data-watch-comp="${esc(bot.id)}">${iconSvg('monitor', 12)}<span>Watch &amp; control</span></button>` : ''}
           </div>
         </div>
 
-        <div class="gb-comp-screen-card">
+        <div class="gb-comp-screen-card" ${comp.mode !== 'off' ? `data-watch-comp="${esc(bot.id)}" style="cursor:pointer" title="Click to open ${esc(bot.name)}'s interactive Computer window"` : ''}>
           <div class="gb-comp-chrome">
             <span class="gb-comp-chrome-url" title="${esc(activeFrame?.url || comp.currentUrl || activeCompMeta.label)}">
               ${iconSvg(comp.currentUrl ? 'globe' : 'monitor', 12)}

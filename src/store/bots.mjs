@@ -237,7 +237,13 @@ function makeBot(state, input, ts = nowIso()) {
       makeMessage({
         role: 'bot',
         fromBotId: id,
-        text: `Hey — I'm ${name}. Nice to meet you.`,
+        text:
+          String(input.greeting || '').trim() ||
+          (String(input.instructions || '').trim()
+            ? `Hey — I'm ${name}${label ? `, your ${label}` : ''}. I'm all set up and ready whenever you are.`
+            : label
+              ? `Hey — I'm ${name}, your ${label}. Tell me what you'd like me to focus on and how you prefer to work, and I'll remember it.`
+              : `Hey — I'm ${name}. What would you like me to help you with? Tell me your goals or preferences and I'll remember them.`),
         timestamp: ts
       })
     ],

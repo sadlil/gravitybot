@@ -37,7 +37,8 @@ function handleDryRunSelfConfig(bot, prompt) {
       .replace(/[.!?]+$/, '')
       .trim();
     const rawLabel = stripped.length <= 40 ? stripped : stripped.split(/[,.;\n]/)[0].slice(0, 40).trim();
-    const shortLabel = rawLabel ? rawLabel[0].toUpperCase() + rawLabel.slice(1) : 'Personal teammate';
+    const inferredLabel = rawLabel ? rawLabel[0].toUpperCase() + rawLabel.slice(1) : 'Personal teammate';
+    const shortLabel = bot.label ? bot.label : inferredLabel;
     const prevFields = {
       label: bot.label || '',
       instructions: bot.instructions || '',
@@ -48,12 +49,12 @@ function handleDryRunSelfConfig(bot, prompt) {
     recordConfigReceipt({
       botId: bot.id,
       kind: 'profile',
-      summary: `Configured role: ${shortLabel}`,
+      summary: `Configured instructions for ${bot.name}`,
       undoAction: { type: 'restore_bot_fields', fields: prevFields }
     });
     return {
       step: { id: shortId('st'), kind: 'memory', label: `Saved role: ${shortLabel}`, detail: 'Configured from chat' },
-      reply: `Got it — I'll focus on **${shortLabel}**.\n\nSend me your first task whenever you're ready, or let me know which actions should always ask for your OK first.`
+      reply: `Got it — I'll focus on **${inferredLabel}**.\n\nSend me your first task whenever you're ready, or let me know which actions should always ask for your OK first.`
     };
   }
 

@@ -26,6 +26,7 @@ import { decorateRoutine } from '../routines/service.mjs';
 import { RoutineScheduler } from '../routines/scheduler.mjs';
 import { runRoutineNow, syncPendingTurns } from '../runtime/executor.mjs';
 import { bundleStudioJs, loadPreloadJs, readStudioCss, renderStudioHtml } from './assets.mjs';
+import { isLoopbackHost, loadStudioConfig } from './config.mjs';
 import { listInstalledPlugins } from './plugins.mjs';
 import { createStudioRoutes } from './routes.mjs';
 
@@ -103,14 +104,13 @@ export function buildBootstrapSnapshot() {
   };
 }
 
-export function createStudioServer({ port, token } = {}) {
-  const resolvedPort = port ?? (parseInt(process.env.ANTIGRAVITY_SIDECAR_WEB_PORT || '0', 10) || 0);
-  const resolvedToken =
-    token ??
-    process.env.ANTIGRAVITY_SIDECAR_UI_TOKEN ??
-    process.env.ANTIGRAVITY_SIDECAR_AUTH_TOKEN ??
-    process.env.ANTIGRAVITY_SIDECAR_WEB_TOKEN ??
-    '';
+export function createStudioServer({ port, token, host, allowedOrigins } = {}) {
+  const studioConfig = loadStudioConfig({ port, token, host, allowedOrigins });
+  const resolvedPort = studioConfig.port;
+  const resolvedHost = studioConfig.host;
+  const resolvedToken = studioConfig.token;
+  const configuredOrigins = studioConfig.allowedOrigins;
+  let activeHost = resolvedHost;
 
   try {
     syncAllBotAgents(loadState());
@@ -186,7 +186,12 @@ export function createStudioServer({ port, token } = {}) {
   function applyLoopbackCors(req, res, portNum) {
     const origin = String(req.headers.origin || '').trim();
     if (!origin) return;
-    const allowed = new Set([`http://127.0.0.1:${portNum}`, `http://localhost:${portNum}`]);
+    const allowed = new Set([`http://127.0.0.1:${portNum}`, `http://localhost:${portNum}`, ...configuredOrigins]);
+    const reqHost = String(req.headers.host || '').trim();
+    if (!isLoopbackHost(activeHost) && reqHost) {
+      allowed.add(`http://${reqHost}`);
+      allowed.add(`https://${reqHost}`);
+    }
     if (allowed.has(origin)) {
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Vary', 'Origin');
@@ -401,13 +406,22 @@ html,body{margin:0;padding:0;background:transparent;color:var(--foreground);font
   return {
     server,
     scheduler,
-    start(listenPort = resolvedPort, host = '127.0.0.1') {
+    start(listenPort = resolvedPort, listenHost = resolvedHost) {
+      const targetHost = String(listenHost || '127.0.0.1').trim() || '127.0.0.1';
+      if (!isLoopbackHost(targetHost) && !resolvedToken) {
+        return Promise.reject(
+          new Error(
+            `Refusing to bind GravityBot Studio to non-loopback host "${targetHost}" without an auth token. Set ANTIGRAVITY_SIDECAR_UI_TOKEN.`
+          )
+        );
+      }
+      activeHost = targetHost;
       return new Promise((resolvePromise, rejectPromise) => {
         server.once('error', rejectPromise);
-        server.listen(listenPort, host, () => {
+        server.listen(listenPort, targetHost, () => {
           const actualPort = server.address()?.port || listenPort;
-          console.log(`[gravitybot studio] listening on http://${host}:${actualPort}${isDryRun() ? ' (DRY RUN)' : ''}`);
-          resolvePromise({ server, port: actualPort });
+          console.log(`[gravitybot studio] listening on http://${targetHost}:${actualPort}${isDryRun() ? ' (DRY RUN)' : ''}`);
+          resolvePromise({ server, port: actualPort, host: targetHost });
         });
       });
     },

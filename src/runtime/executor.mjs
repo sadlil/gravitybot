@@ -233,6 +233,7 @@ export function composeFollowUpPrompt({
   recalledContext = '',
   targetThreadId = null,
   computerModeOverride = null,
+  preferBotBrowser = false,
   timezone = 'UTC',
   now = new Date()
 }) {
@@ -263,6 +264,7 @@ export function composeFollowUpPrompt({
         groups: state.groups || [],
         currentThreadId: targetThreadId || (group ? group.id : bot?.id || null),
         computerModeOverride,
+        preferBotBrowser,
         timezone,
         now,
         reAnchor: reAnchor && !stableChanged
@@ -279,9 +281,14 @@ export function composeFollowUpPrompt({
         groups: state.groups || [],
         currentThreadId: targetThreadId || (group ? group.id : bot?.id || null),
         computerModeOverride,
+        preferBotBrowser,
         timezone,
         now
       })
+    );
+  } else if (preferBotBrowser) {
+    contextBlocks.push(
+      `[Browser routing note: This session is not open in an Antigravity Hub window — for any web browsing step, call \`bot_browser\` (\`botId: "${bot.id}"\`) directly.]`
     );
   }
 
@@ -573,7 +580,8 @@ export function syncConversationTranscript(conversationId, { stopped = false, st
   const bypassCache = Boolean(stopped) || runningTurns.some((t) => Boolean(t.stopSeenAt));
   const parsedTurns = parseTranscriptTurns(conversationId, {
     transcriptPath: binding.transcriptPath,
-    bypassCache
+    bypassCache,
+    allowInterimFinalize: Boolean(stopped)
   });
   const claimedFinalSteps = new Set();
   const claimedUserSteps = new Set();
@@ -620,6 +628,12 @@ export function syncConversationTranscript(conversationId, { stopped = false, st
 
     if (parsed.computerTelemetry) {
       const ct = parsed.computerTelemetry;
+      if (ct.hubBrowserUnavailable && !binding.hubBrowserUnavailable) {
+        mutateState((s) => {
+          const b = s.conversationBindings?.[conversationId];
+          if (b) b.hubBrowserUnavailable = true;
+        });
+      }
       const hasTelemetry =
         ct.currentUrl ||
         ct.screenshotPath ||
@@ -803,6 +817,7 @@ export async function launchBotTurn({
   hopCount = 0,
   reuseThread = true,
   trigger = 'chat',
+  hubConversationId = null,
   existingActivityMsgId = null
 }) {
   const state = loadState();
@@ -881,7 +896,8 @@ export async function launchBotTurn({
           taskLinkMsgId,
           hopCount,
           reuseThread,
-          trigger
+          trigger,
+          hubConversationId
         }
       });
       if (s.pendingDispatches.length > 50) {
@@ -923,6 +939,7 @@ export async function launchBotTurn({
     quietWhenIdle,
     previousRunSummary,
     computerModeOverride,
+    preferBotBrowser: Boolean(background),
     mode: trigger === 'routine:webhook' || webhookPayload !== null ? 'webhook' : undefined,
     timezone: tz,
     now: turnNow
@@ -1042,6 +1059,14 @@ export async function launchBotTurn({
 
   if (existingId) {
     const existingBinding = state.conversationBindings?.[existingId];
+    const hubAttached = Boolean(hubConversationId && hubConversationId === existingId);
+    if (hubAttached && existingBinding?.hubBrowserUnavailable) {
+      mutateState((s) => {
+        const b = s.conversationBindings?.[existingId];
+        if (b) b.hubBrowserUnavailable = false;
+      });
+    }
+    const preferBotBrowser = Boolean(background || (existingBinding?.hubBrowserUnavailable && !hubAttached));
     const existingTurns = parseTranscriptTurns(existingId, {
       transcriptPath: existingBinding?.transcriptPath,
       bypassCache: true
@@ -1061,6 +1086,7 @@ export async function launchBotTurn({
       recalledContext,
       targetThreadId,
       computerModeOverride,
+      preferBotBrowser,
       timezone: tz,
       now: turnNow
     });
@@ -1370,7 +1396,14 @@ export function cancelThreadTurns(threadId) {
   return { stoppedCount };
 }
 
-export async function sendChatMessage({ threadId, text, skillSlug = null, replyToId = null, modelOverride = null }) {
+export async function sendChatMessage({
+  threadId,
+  text,
+  skillSlug = null,
+  replyToId = null,
+  modelOverride = null,
+  hubConversationId = null
+}) {
   const raw = String(text || '').trim();
   if (!raw) throw new Error('Message cannot be empty.');
   const state = loadState();
@@ -1430,7 +1463,8 @@ export async function sendChatMessage({ threadId, text, skillSlug = null, replyT
           modelOverride,
           hopCount: 0,
           reuseThread: true,
-          trigger: 'group_chat'
+          trigger: 'group_chat',
+          hubConversationId
         })
       );
     }
@@ -1449,7 +1483,8 @@ export async function sendChatMessage({ threadId, text, skillSlug = null, replyT
       skillSlug: skillSlug || undefined,
       modelOverride,
       reuseThread: true,
-      trigger: 'chat'
+      trigger: 'chat',
+      hubConversationId
     });
     return { ok: true, mode: 'subthread', launch };
   }
@@ -1477,7 +1512,8 @@ export async function sendChatMessage({ threadId, text, skillSlug = null, replyT
     skillSlug: skillSlug || undefined,
     modelOverride,
     reuseThread: true,
-    trigger: 'chat'
+    trigger: 'chat',
+    hubConversationId
   });
   return { ok: true, mode: 'direct', launch };
 }

@@ -263,6 +263,10 @@ function isFollowUpTurnStep(step, currentTurn) {
   if (/\[Message\]\s+timestamp=[^\s]+\s+sender=system\b/i.test(content)) {
     return true;
   }
+  // Subagent callback messages (sender=<uuid>) always continue the active turn that spawned the subagent
+  if (/\[Message\]\s+timestamp=[^\s]+\s+sender=[0-9a-f]{8}-[0-9a-f]{4}-/i.test(content)) {
+    return false;
+  }
   // Any other high-priority message that wakes up a conversation after the previous turn already finished
   if (currentTurn?.finalReply && /\[Message\]\s+timestamp=[^\s]+/i.test(content)) {
     return true;
@@ -273,13 +277,14 @@ function isFollowUpTurnStep(step, currentTurn) {
 export function parseTranscriptTurns(conversationId, options = {}) {
   const explicitPath = typeof options === 'string' ? options : options?.transcriptPath || null;
   const bypassCache = typeof options === 'object' && Boolean(options?.bypassCache);
+  const allowInterimFinalize = typeof options === 'object' && Boolean(options?.allowInterimFinalize);
   const filePath = getTranscriptPath(conversationId, { explicitPath, preferFull: false });
   if (!filePath) return [];
 
   let cacheKey = '';
   try {
     const st = statSync(filePath);
-    cacheKey = `${st.mtimeMs}:${st.size}`;
+    cacheKey = `${st.mtimeMs}:${st.size}:${allowInterimFinalize ? 1 : 0}`;
     if (!bypassCache) {
       const hit = transcriptCache.get(filePath);
       if (hit && hit.key === cacheKey) return hit.turns;
@@ -299,6 +304,8 @@ export function parseTranscriptTurns(conversationId, options = {}) {
   const turns = [];
   let current = null;
   let stepCounter = 0;
+  let awaitingSubagentSpawns = 0;
+  const pendingSubagentIds = new Set();
 
   for (const line of lines) {
     let step;
@@ -317,6 +324,8 @@ export function parseTranscriptTurns(conversationId, options = {}) {
       if (hydrated) step = hydrated;
     }
     if (isFollowUpTurnStep(step, current)) {
+      awaitingSubagentSpawns = 0;
+      pendingSubagentIds.clear();
       current = {
         turnIndex: turns.length,
         userStepIndex: idx,
@@ -332,9 +341,13 @@ export function parseTranscriptTurns(conversationId, options = {}) {
           visitedOrigins: [],
           blockedOrigins: [],
           commands: [],
-          takeoverHint: null
+          takeoverHint: null,
+          hubBrowserUnavailable: false
         },
         finalReply: null,
+        interimReply: null,
+        interimStepIndex: null,
+        interimFinishedAt: null,
         sawFinalStep: false,
         finalStepIndex: null,
         lastError: null,
@@ -346,6 +359,35 @@ export function parseTranscriptTurns(conversationId, options = {}) {
     }
     if (!current) continue;
     if (idx > current.maxStepIndex) current.maxStepIndex = idx;
+
+    if (step.type === 'GENERIC' && awaitingSubagentSpawns > 0) {
+      const subMatch = /"conversationId"\s*:\s*"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"/i.exec(
+        String(step.content || '')
+      );
+      if (subMatch) {
+        pendingSubagentIds.add(subMatch[1].toLowerCase());
+        awaitingSubagentSpawns = Math.max(0, awaitingSubagentSpawns - 1);
+      } else if (step.status === 'ERROR' || step.status === 'INVALID') {
+        awaitingSubagentSpawns = Math.max(0, awaitingSubagentSpawns - 1);
+      }
+    }
+
+    if (step.type === 'SYSTEM_MESSAGE') {
+      awaitingSubagentSpawns = 0;
+      const sysContent = String(step.content || '');
+      const senderMatch = /\[Message\]\s+timestamp=[^\s]+\s+sender=([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b/i.exec(
+        sysContent
+      );
+      if (senderMatch) {
+        pendingSubagentIds.delete(senderMatch[1].toLowerCase());
+        if (
+          /conversation is not open in any Hub window/i.test(sysContent) ||
+          /\bBROWSER_UNAVAILABLE\b/i.test(sysContent)
+        ) {
+          current.computerTelemetry.hubBrowserUnavailable = true;
+        }
+      }
+    }
 
     if (step.type === 'SYSTEM_MESSAGE' && String(step.content || '').includes('BROWSER_HOST_FACTS')) {
       const facts = parseBrowserHostFacts(step.content);
@@ -398,9 +440,13 @@ export function parseTranscriptTurns(conversationId, options = {}) {
     }
 
     if (step.source === 'MODEL' && step.type === 'PLANNER_RESPONSE') {
+      awaitingSubagentSpawns = 0;
       const toolCalls = Array.isArray(step.tool_calls) ? step.tool_calls : [];
       if (toolCalls.length > 0) {
         for (const tc of toolCalls) {
+          if (String(tc?.name || '') === 'invoke_subagent') {
+            awaitingSubagentSpawns++;
+          }
           const item = summarizeToolCall(tc, ++stepCounter);
           current.steps.push({ id: item.id, kind: item.kind, label: item.label, detail: item.detail });
           if (item.kind === 'browser') {
@@ -421,43 +467,58 @@ export function parseTranscriptTurns(conversationId, options = {}) {
         current.hadReplyAfterError = true;
       } else if ((!step.status || step.status === 'DONE') && typeof step.content === 'string' && step.content.trim()) {
         const cleaned = cleanReplyText(step.content);
-        current.sawFinalStep = true;
-        current.finalStepIndex = idx;
-        current.finishedAt = step.created_at || null;
         current.hadReplyAfterError = true;
-        if (cleaned) {
-          current.finalReply = cleaned;
-          for (const link of extractLinksFromText(cleaned, conversationId)) {
-            current.libraryItems.push(link);
+        if (pendingSubagentIds.size > 0 || awaitingSubagentSpawns > 0) {
+          if (cleaned) {
+            current.interimReply = cleaned;
+            current.interimStepIndex = idx;
+            current.interimFinishedAt = step.created_at || null;
           }
-          if (current.usedBrowser && !current.computerTelemetry.takeoverHint) {
-            const asksHandoff = /\b(?:browser|tab|continue|resume|take over)\b/i.test(cleaned);
-            if (asksHandoff && /\b(?:payment|checkout|card details|billing)\b/i.test(cleaned)) {
-              current.computerTelemetry.takeoverHint = {
-                kind: 'payment',
-                origin: current.computerTelemetry.currentUrl || '',
-                url: current.computerTelemetry.currentUrl || '',
-                screenshotPath: current.computerTelemetry.screenshotPath
-              };
-            } else if (asksHandoff && /\b(?:captcha|verify you are human|bot check|turnstile)\b/i.test(cleaned)) {
-              current.computerTelemetry.takeoverHint = {
-                kind: 'captcha',
-                origin: current.computerTelemetry.currentUrl || '',
-                url: current.computerTelemetry.currentUrl || '',
-                screenshotPath: current.computerTelemetry.screenshotPath
-              };
-            } else if (asksHandoff && /\b(?:sign in|log in|two-factor|2fa|mfa|passkey|sso)\b/i.test(cleaned)) {
-              current.computerTelemetry.takeoverHint = {
-                kind: 'signin',
-                origin: current.computerTelemetry.currentUrl || '',
-                url: current.computerTelemetry.currentUrl || '',
-                screenshotPath: current.computerTelemetry.screenshotPath
-              };
+        } else {
+          current.sawFinalStep = true;
+          current.finalStepIndex = idx;
+          current.finishedAt = step.created_at || null;
+          if (cleaned) {
+            current.finalReply = cleaned;
+            for (const link of extractLinksFromText(cleaned, conversationId)) {
+              current.libraryItems.push(link);
+            }
+            if (current.usedBrowser && !current.computerTelemetry.takeoverHint) {
+              const asksHandoff = /\b(?:browser|tab|continue|resume|take over)\b/i.test(cleaned);
+              if (asksHandoff && /\b(?:payment|checkout|card details|billing)\b/i.test(cleaned)) {
+                current.computerTelemetry.takeoverHint = {
+                  kind: 'payment',
+                  origin: current.computerTelemetry.currentUrl || '',
+                  url: current.computerTelemetry.currentUrl || '',
+                  screenshotPath: current.computerTelemetry.screenshotPath
+                };
+              } else if (asksHandoff && /\b(?:captcha|verify you are human|bot check|turnstile)\b/i.test(cleaned)) {
+                current.computerTelemetry.takeoverHint = {
+                  kind: 'captcha',
+                  origin: current.computerTelemetry.currentUrl || '',
+                  url: current.computerTelemetry.currentUrl || '',
+                  screenshotPath: current.computerTelemetry.screenshotPath
+                };
+              } else if (asksHandoff && /\b(?:sign in|log in|two-factor|2fa|mfa|passkey|sso)\b/i.test(cleaned)) {
+                current.computerTelemetry.takeoverHint = {
+                  kind: 'signin',
+                  origin: current.computerTelemetry.currentUrl || '',
+                  url: current.computerTelemetry.currentUrl || '',
+                  screenshotPath: current.computerTelemetry.screenshotPath
+                };
+              }
             }
           }
         }
       }
     }
+  }
+
+  if (allowInterimFinalize && current && !current.sawFinalStep && current.interimReply) {
+    current.sawFinalStep = true;
+    current.finalReply = current.interimReply;
+    current.finalStepIndex = current.interimStepIndex;
+    current.finishedAt = current.interimFinishedAt;
   }
 
   if (cacheKey) {

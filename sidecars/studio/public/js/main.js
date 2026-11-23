@@ -1,24 +1,32 @@
-// Application state, snapshot sync, event delegation, shortcuts, and bootstrap.
+// Application state, live SSE sync, resizable Bot details panel, popover/dialog coordination, shortcuts, and bootstrap.
 
 let snapshot = window.__INITIAL_BOOTSTRAP__ || null;
 
 const ui = {
   selectedId: loadPref('selectedId', null),
+  sidebarCollapsed: loadPref('sidebarCollapsed', false),
+  botsSectionCollapsed: loadPref('botsSectionCollapsed', false),
+  groupsSectionCollapsed: loadPref('groupsSectionCollapsed', false),
   drawerOpen: false,
   drawerTab: 'overview',
+  drawerWidth: loadPref('drawerWidth', 340),
+  settingsTab: 'general',
+  sendWithMeta: loadPref('sendWithMeta', false),
+  findOpen: false,
+  findQuery: '',
+  findMatches: [],
+  findIdx: 0,
   promptPreview: null,
   promptPreviewKey: '',
   promptPreviewFetching: '',
   chatQueue: {},
   threadModel: {},
   drafts: loadPref('drafts', {}),
-  pinnedLayout: loadPref('pinnedLayout', 'grid'),
   unreadAnchor: null,
   subthreadDlg: null,
   mobileView: window.location.pathname === '/sidebar' ? 'list' : 'chat',
   avatarPickerOpen: false,
   hiddenOpen: false,
-  rulesExpanded: false,
   expandedAct: new Set(),
   lastTranscriptSig: '',
   replyToId: null,
@@ -31,9 +39,8 @@ const ui = {
   routinesHubTab: 'list',
   routinesTimeline: null,
   sending: false,
-  firstMascot: 'gemini',
-  firstColor: COLORS[0],
-  botDlg: { id: null, mode: 'custom', mascot: 'gemini', color: COLORS[0], sectionId: '' },
+  tplSectionId: '',
+  botDlg: { id: null, mascot: 'gemini', color: COLORS[0], sectionId: '' },
   sectionDlg: { id: null, onSaved: null },
   pkgDlg: null,
   ngSelected: new Set(),
@@ -101,18 +108,36 @@ function jumpToNamedThread(rawName) {
       }
     }
   }
-  showToast(`No thread named #${rawName}`);
+  showToast(`No chat named #${rawName}`);
 }
 
 function applyTheme() {
   const pref = snapshot?.settings?.appearance || 'system';
-  const resolved = pref === 'system' ? (mediaDark?.matches ? 'dark' : 'light') : pref;
-  document.documentElement.dataset.theme = resolved;
-  if (document.body) {
-    document.body.style.color = 'var(--text-1)';
-    document.body.style.background = 'var(--bg-app)';
-    document.body.style.fontFamily = 'var(--font-family)';
+  const meta = document.querySelector('meta[name="color-scheme"]');
+  if (pref === 'light' || pref === 'dark') {
+    document.documentElement.dataset.theme = pref;
+    if (meta) meta.content = pref;
+    savePref('theme', pref);
+  } else {
+    delete document.documentElement.dataset.theme;
+    if (meta) meta.content = 'light dark';
+    savePref('theme', null);
   }
+}
+
+function applyDrawerWidth(width, persist = false) {
+  const vpWidth = $('gbViewport')?.clientWidth || window.innerWidth || 1200;
+  const maxW = Math.min(540, Math.max(300, Math.floor(vpWidth * 0.52)));
+  const clamped = Math.max(270, Math.min(maxW, Math.round(Number(width) || 340)));
+  ui.drawerWidth = clamped;
+  document.documentElement.style.setProperty('--drawer-width', `${clamped}px`);
+  const handle = $('drawerResizer');
+  if (handle) {
+    handle.setAttribute('aria-valuemin', '270');
+    handle.setAttribute('aria-valuemax', String(maxW));
+    handle.setAttribute('aria-valuenow', String(clamped));
+  }
+  if (persist) savePref('drawerWidth', clamped);
 }
 
 function hasActiveInputInside(root) {
@@ -139,38 +164,39 @@ function syncShell() {
   const vpWidth = $('gbViewport')?.clientWidth || window.innerWidth || 1024;
   const hasThreads = getBots().length > 0 || getGroups().length > 0;
   const showDrawer = Boolean(ui.drawerOpen && hasThreads);
-  const overlayDrawer = showDrawer && vpWidth <= 1020;
+  const overlayDrawer = showDrawer && vpWidth <= 920;
+  const isAdvanced = snapshot?.settings?.interfaceMode === 'advanced';
   app.classList.toggle('drawer-open', showDrawer);
+  app.classList.toggle('sidebar-collapsed', Boolean(ui.sidebarCollapsed && hasThreads && vpWidth > 680));
+  app.classList.toggle('is-advanced', Boolean(isAdvanced));
   app.dataset.view = hasThreads ? ui.mobileView : 'chat';
   $('gbDrawer').hidden = !showDrawer;
   $('drawerScrim').hidden = !overlayDrawer;
   if ($('gbSidebar')) $('gbSidebar').inert = overlayDrawer;
   if ($('gbMain')) $('gbMain').inert = overlayDrawer;
-  $('btnToggleComputer')?.classList.toggle('active', showDrawer);
   $('emptyScreen').hidden = hasThreads;
   $('chatShell').hidden = !hasThreads;
-  $('menuNewGroup').hidden = getBots().length < 2;
-  if ($('routinesHubDot')) {
-    $('routinesHubDot').hidden = !(snapshot?.routines || []).some(
-      (r) => r.health === 'needs_input' || r.health === 'auto_paused'
-    );
-  }
+  applyDrawerWidth(ui.drawerWidth, false);
   syncMobileBackBadge();
 }
 
-function renderFirstBotPickers() {
-  const next = snapshot?.nextIdentity || {};
-  if ($('firstBotName') && !$('firstBotName').value && document.activeElement !== $('firstBotName')) {
-    $('firstBotName').value = next.name || 'Atlas';
-  }
-  $('emptyMascotPreview').innerHTML = mascotSvg(ui.firstMascot, ui.firstColor, 62);
-  $('firstMascotRow').innerHTML = MASCOTS.map(
-    (m) =>
-      `<button type="button" class="gb-mascot-choice ${m === ui.firstMascot ? 'active' : ''}" data-first-mascot="${m}" title="${MASCOT_LABELS[m] || m}" aria-label="${MASCOT_LABELS[m] || m}" aria-pressed="${m === ui.firstMascot}">${mascotSvg(m, ui.firstColor, 26)}</button>`
-  ).join('');
-  $('firstColorRow').innerHTML = COLORS.map(
-    (c) => `<button type="button" class="gb-swatch ${c === ui.firstColor ? 'active' : ''}" style="background:${c}" data-first-color="${c}" aria-label="${esc(COLOR_NAMES[c] || c)} color" aria-pressed="${c === ui.firstColor}"></button>`
-  ).join('');
+function renderEmptyWelcome() {
+  const grid = $('emptyQuickTemplates');
+  if (!grid) return;
+  const templates = (snapshot?.templates || []).slice(0, 4);
+  grid.innerHTML = templates
+    .map(
+      (tpl) => `
+        <button type="button" class="gb-quick-tpl-card" data-install-tpl="${esc(tpl.id)}">
+          ${mascotSvg(tpl.mascot || 'gemini', tpl.color || '#3B82F6', 40)}
+          <div class="gb-quick-tpl-body">
+            <div class="gb-quick-tpl-name">${esc(tpl.name)}</div>
+            <div class="gb-quick-tpl-role">${esc(tpl.label)}</div>
+          </div>
+        </button>
+      `
+    )
+    .join('');
 }
 
 function saveCurrentComposerDraft(threadId) {
@@ -189,6 +215,7 @@ function selectThread(id) {
   const prevId = ui.selectedId;
   if (prevId && prevId !== id) {
     saveCurrentComposerDraft(prevId);
+    if (ui.findOpen) closeFindInChat();
   }
   ui.selectedId = id;
   const savedDraft = ui.drafts?.[id] || null;
@@ -226,13 +253,14 @@ function renderAll(forceScroll = false) {
   syncShell();
   renderSidebar(forceScroll);
   if (getBots().length === 0 && getGroups().length === 0) {
-    renderFirstBotPickers();
+    renderEmptyWelcome();
     return;
   }
   renderChatHead();
   renderTranscript(forceScroll);
   renderComposerChips();
   renderDrawer();
+  if ($('dlgTemplates')?.open) renderTemplatesDlg();
   if ($('dlgRoutine')?.open && !ui.routineEditor) renderRoutineDlg();
   if ($('dlgRoutinesHub')?.open) renderRoutinesHubDlg();
   if ($('dlgSettings')?.open && !hasActiveInputInside($('dlgSettings'))) renderSettingsDlg();
@@ -258,20 +286,27 @@ function hidePopoverEl(el) {
   }
 }
 
-function positionNewMenuFallback() {
+function positionPopoverFallback(btnId, menuId, { alignRight = false, openUp = false } = {}) {
   if ('anchorName' in document.documentElement.style) return;
-  const btn = $('btnPlus');
-  const menu = $('newMenu');
+  const btn = $(btnId);
+  const menu = $(menuId);
   if (!btn || !menu) return;
   const r = btn.getBoundingClientRect();
-  menu.style.top = `${Math.max(8, r.bottom + 4)}px`;
-  menu.style.left = `${Math.max(8, Math.min(r.right - 192, window.innerWidth - 200))}px`;
+  const mr = menu.getBoundingClientRect();
+  const mw = mr.width || 200;
+  const mh = mr.height || 160;
+  const left = alignRight ? r.right - mw : r.left;
+  const top = openUp ? r.top - mh - 6 : r.bottom + 6;
+  menu.style.left = `${Math.max(8, Math.min(left, window.innerWidth - mw - 8))}px`;
+  menu.style.top = `${Math.max(8, Math.min(top, window.innerHeight - mh - 8))}px`;
 }
 
 function closePopovers() {
-  hidePopoverEl($('newMenu'));
+  hidePopoverEl($('chatMoreMenu'));
+  hidePopoverEl($('composerToolsMenu'));
+  hidePopoverEl($('modelMenu'));
   hidePopoverEl($('contextMenu'));
-  $('mentionPicker').hidden = true;
+  if ($('mentionPicker')) $('mentionPicker').hidden = true;
   ui.mentionItems = [];
 }
 
@@ -291,8 +326,71 @@ async function poll() {
 }
 
 // ---------------------------------------------------------------------------
+// Resizable Right Bot Details Panel
+// ---------------------------------------------------------------------------
+
+function bindDrawerResizer() {
+  const handle = $('drawerResizer');
+  if (!handle) return;
+
+  let dragging = false;
+  let startX = 0;
+  let startW = 340;
+
+  handle.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    dragging = true;
+    startX = e.clientX;
+    startW = $('gbDrawer')?.getBoundingClientRect().width || ui.drawerWidth || 340;
+    document.body.classList.add('is-resizing');
+    try { handle.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    e.preventDefault();
+  });
+
+  handle.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    const delta = startX - e.clientX;
+    applyDrawerWidth(startW + delta, false);
+  });
+
+  const finishDrag = (e) => {
+    if (!dragging) return;
+    dragging = false;
+    document.body.classList.remove('is-resizing');
+    try { handle.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
+    applyDrawerWidth(ui.drawerWidth, true);
+  };
+
+  handle.addEventListener('pointerup', finishDrag);
+  handle.addEventListener('pointercancel', finishDrag);
+  handle.addEventListener('dblclick', () => applyDrawerWidth(340, true));
+
+  handle.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowLeft') { e.preventDefault(); applyDrawerWidth(ui.drawerWidth + 20, true); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); applyDrawerWidth(ui.drawerWidth - 20, true); }
+    else if (e.key === 'Home') { e.preventDefault(); applyDrawerWidth(340, true); }
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Events & Keyboard Shortcuts
 // ---------------------------------------------------------------------------
+
+function bindAnchoredPopover(btnId, menuId, opts) {
+  const btn = $(btnId);
+  const menu = $(menuId);
+  if (!btn || !menu) return;
+  menu.addEventListener('toggle', (e) => {
+    if (e.newState === 'open') positionPopoverFallback(btnId, menuId, opts);
+  });
+  if (!('popover' in HTMLElement.prototype)) {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const open = menu.classList.toggle('is-open');
+      if (open) positionPopoverFallback(btnId, menuId, opts);
+    });
+  }
+}
 
 function bindEvents() {
   if (!('closedBy' in HTMLDialogElement.prototype)) {
@@ -310,15 +408,19 @@ function bindEvents() {
     });
   }
 
+  bindAnchoredPopover('btnChatMore', 'chatMoreMenu', { alignRight: true });
+  bindAnchoredPopover('btnComposerTools', 'composerToolsMenu', { openUp: true });
+  bindAnchoredPopover('btnModelPick', 'modelMenu', { alignRight: true, openUp: true });
+  bindDrawerResizer();
+
   document.addEventListener('click', (e) => {
     const t = e.target;
     const closeId = t.closest('[data-close-dlg]')?.dataset.closeDlg;
     if (closeId) { closeDlg(closeId); return; }
 
     if (!('popover' in HTMLElement.prototype)) {
-      if (!t.closest('.gb-menu-anchor') && !t.closest('#contextMenu') && !t.closest('[data-quick-more]')) {
-        hidePopoverEl($('newMenu'));
-        hidePopoverEl($('contextMenu'));
+      if (!t.closest('.gb-menu-anchor') && !t.closest('#contextMenu') && !t.closest('[data-quick-more]') && !t.closest('[data-sec-menu]')) {
+        closePopovers();
       }
     }
 
@@ -330,41 +432,78 @@ function bindEvents() {
       return;
     }
 
-    // First-bot starter focus chips & pickers
-    const ff = t.closest('[data-first-focus]');
-    if (ff && $('firstBotPrompt')) {
-      $('firstBotPrompt').value = ff.dataset.firstFocus;
-      $('firstBotName')?.value ? $('firstBotPrompt').focus() : $('firstBotName')?.focus();
-      return;
-    }
-
-    // First-bot & Bot dialog icon/color pickers
-    const fm = t.closest('[data-first-mascot]');
-    if (fm) { ui.firstMascot = fm.dataset.firstMascot; renderFirstBotPickers(); return; }
-    const fc = t.closest('[data-first-color]');
-    if (fc) { ui.firstColor = fc.dataset.firstColor; renderFirstBotPickers(); return; }
+    // Create / Edit Bot pickers
     const dm = t.closest('[data-dlg-mascot]');
     if (dm) { ui.botDlg.mascot = dm.dataset.dlgMascot; renderBotDlgPickers(); return; }
     const dc = t.closest('[data-dlg-color]');
     if (dc) { ui.botDlg.color = dc.dataset.dlgColor; renderBotDlgPickers(); return; }
 
-    // Inline new section from Bot dialog or Drawer
-    if (t.closest('#btnInlineNewSection')) {
-      openSectionDlg({
-        onSaved: (sec) => {
-          ui.botDlg.sectionId = sec.id;
-          populateBotSectionSelect(sec.id);
-        }
-      });
+    // Chat Header More menu actions
+    const chatAct = t.closest('[data-chat-more-action]')?.dataset.chatMoreAction;
+    if (chatAct) {
+      hidePopoverEl($('chatMoreMenu'));
+      const cur = getSelected();
+      if (!cur) return;
+      const owner = cur.bot || (cur.type === 'bot' ? cur.item : null);
+      if (chatAct === 'find-chat') {
+        openFindInChat();
+      } else if (chatAct === 'toggle-sidebar') {
+        ui.sidebarCollapsed = !ui.sidebarCollapsed;
+        savePref('sidebarCollapsed', ui.sidebarCollapsed);
+        syncShell();
+      } else if (chatAct === 'toggle-pin') {
+        const ep = cur.type === 'group' ? '/api/groups/upsert' : '/api/bots/upsert';
+        api(ep, { id: cur.item.id, pinned: !cur.item.pinned }).then(() => showToast(cur.item.pinned ? 'Unpinned' : 'Pinned to top'));
+      } else if (chatAct === 'new-topic' && owner) {
+        openSubthreadDlg({ botId: owner.id });
+      } else if (chatAct === 'schedule-bot' && owner) {
+        openRoutineEditorDlg({ botId: owner.id });
+      } else if (chatAct === 'new-section') {
+        openSectionDlg();
+      } else if (chatAct === 'new-group') {
+        openNewGroupDlg();
+      } else if (chatAct === 'edit-bot' && owner) {
+        openEditBotDlg(owner.id);
+      } else if (chatAct === 'open-drawer') {
+        ui.drawerOpen = true;
+        renderAll();
+      } else if (chatAct === 'back-main' && owner) {
+        selectThread(owner.id);
+      } else if (chatAct === 'rename-topic' && cur.type === 'subthread' && owner) {
+        openSubthreadDlg({ botId: owner.id, subthreadId: cur.item.id });
+      } else if (chatAct === 'delete-topic' && cur.type === 'subthread' && owner) {
+        confirmAction(`Delete "${cur.item.title}"?`, 'Removes this topic. Your main chat stays safe.', () =>
+          api('/api/subthreads/delete', { subthreadId: cur.item.id }).then(() => selectThread(owner.id))
+        );
+      } else if (chatAct === 'clear-chat') {
+        confirmAction('Clear messages?', 'Clears messages in this chat while keeping saved memory and schedules.', () =>
+          api('/api/messages/clear', { threadId: cur.item.id }).then(() => showToast('Messages cleared')), 'Clear'
+        );
+      }
       return;
     }
-    if (t.closest('#btnDrawerNewSection')) {
+
+    // Composer Quick Tools menu
+    const cTool = t.closest('[data-composer-tool]')?.dataset.composerTool;
+    if (cTool) {
+      hidePopoverEl($('composerToolsMenu'));
       const cur = getSelected();
-      openSectionDlg({
-        onSaved: (sec) => {
-          if (cur?.type === 'bot') api('/api/bots/upsert', { id: cur.item.id, sectionId: sec.id }).then(() => showToast(`Moved to ${sec.name}`));
-        }
-      });
+      const owner = cur?.bot || (cur?.type === 'bot' ? cur.item : null);
+      if (cTool === 'new-topic' && owner) openSubthreadDlg({ botId: owner.id });
+      else if (cTool === 'schedule' && owner) openRoutineEditorDlg({ botId: owner.id });
+      return;
+    }
+
+    // Composer Model Picker
+    const pickModel = t.closest('[data-pick-model]')?.dataset.pickModel;
+    if (pickModel) {
+      hidePopoverEl($('modelMenu'));
+      const cur = getSelected();
+      if (cur) {
+        ui.threadModel = ui.threadModel || {};
+        ui.threadModel[cur.item.id] = pickModel;
+        syncComposerModelSelect();
+      }
       return;
     }
 
@@ -375,49 +514,33 @@ function bindEvents() {
       if (sec) api('/api/sections/upsert', { id: sec.id, collapsed: !sec.collapsed });
       return;
     }
-    const secMove = t.closest('[data-sec-move]');
-    if (secMove) {
-      const ids = getSections().map((s) => s.id);
-      const idx = ids.indexOf(secMove.dataset.secId);
-      const swap = secMove.dataset.secMove === 'up' ? idx - 1 : idx + 1;
-      if (idx >= 0 && swap >= 0 && swap < ids.length) {
-        [ids[idx], ids[swap]] = [ids[swap], ids[idx]];
-        api('/api/sections/reorder', { orderedIds: ids });
+    const togBuiltin = t.closest('[data-toggle-builtin-section]');
+    if (togBuiltin) {
+      const kind = togBuiltin.dataset.toggleBuiltinSection;
+      if (kind === 'bots') {
+        ui.botsSectionCollapsed = !ui.botsSectionCollapsed;
+        savePref('botsSectionCollapsed', ui.botsSectionCollapsed);
+      } else if (kind === 'groups') {
+        ui.groupsSectionCollapsed = !ui.groupsSectionCollapsed;
+        savePref('groupsSectionCollapsed', ui.groupsSectionCollapsed);
       }
+      renderSidebar(true);
       return;
     }
     const secAdd = t.closest('[data-sec-add-bot]');
-    if (secAdd) { openCreateBotDlg({ sectionId: secAdd.dataset.secAddBot }); return; }
-    const secRen = t.closest('[data-sec-rename]');
-    if (secRen) { openSectionDlg({ id: secRen.dataset.secRename }); return; }
-    const secDel = t.closest('[data-sec-delete]');
-    if (secDel) {
-      const sec = getSection(secDel.dataset.secDelete);
-      if (sec) {
-        confirmAction(
-          `Delete "${sec.name}"?`,
-          'Bots in this section are kept and moved to unsectioned.',
-          () => api('/api/sections/delete', { sectionId: sec.id }).then(() => showToast('Section deleted'))
-        );
-      }
+    if (secAdd) {
+      const sid = secAdd.dataset.secAddBot === '__none__' ? '' : secAdd.dataset.secAddBot;
+      openCreateBotDlg({ sectionId: sid });
+      return;
+    }
+    const secMenu = t.closest('[data-sec-menu]');
+    if (secMenu) {
+      const r = secMenu.getBoundingClientRect();
+      openSectionCtxMenu(r.right, r.bottom + 4, secMenu.dataset.secMenu);
       return;
     }
 
-    // Row quick actions (pin, edit, more)
-    const qPin = t.closest('[data-quick-pin]');
-    if (qPin) {
-      const b = getBot(qPin.dataset.quickPin);
-      if (b) api('/api/bots/upsert', { id: b.id, pinned: !b.pinned }).then(() => showToast(b.pinned ? 'Unpinned' : 'Pinned & highlighted'));
-      return;
-    }
-    const qPinGrp = t.closest('[data-quick-pin-grp]');
-    if (qPinGrp) {
-      const g = getGroup(qPinGrp.dataset.quickPinGrp);
-      if (g) api('/api/groups/upsert', { id: g.id, pinned: !g.pinned }).then(() => showToast(g.pinned ? 'Unpinned' : 'Pinned & highlighted'));
-      return;
-    }
-    const qEdit = t.closest('[data-quick-edit]');
-    if (qEdit) { openEditBotDlg(qEdit.dataset.quickEdit); return; }
+    // Row quick menu
     const qMore = t.closest('[data-quick-more]');
     if (qMore) {
       const r = qMore.getBoundingClientRect();
@@ -425,13 +548,7 @@ function bindEvents() {
       return;
     }
 
-    // Sidebar selection, pin layout & unhide
-    if (t.closest('[data-toggle-pin-layout]')) {
-      ui.pinnedLayout = ui.pinnedLayout === 'list' ? 'grid' : 'list';
-      savePref('pinnedLayout', ui.pinnedLayout);
-      renderSidebar(true);
-      return;
-    }
+    // Sidebar selection & unhide
     const unhide = t.closest('[data-unhide]');
     if (unhide) { api('/api/bots/upsert', { id: unhide.dataset.unhide, hidden: false }); return; }
     const selBtn = t.closest('[data-select-thread]');
@@ -439,29 +556,24 @@ function bindEvents() {
     const row = t.closest('.gb-row[data-thread-id]');
     if (row && !t.closest('input') && !t.closest('[data-stop]')) { selectThread(row.dataset.threadId); return; }
 
-    // Onboarding job card, starter gallery, packages & undo receipts
+    // Onboarding starter chips & Bot Templates
     const jobOpt = t.closest('[data-job-prompt]');
     if (jobOpt) { sendText(jobOpt.dataset.jobPrompt); return; }
     const dismissJob = t.closest('[data-dismiss-job]');
     if (dismissJob) { api('/api/bots/upsert', { id: dismissJob.dataset.dismissJob, onboardingDismissed: true }); return; }
-    if (t.closest('#btnFirstOpenGallery') || t.closest('[data-open-gallery]')) {
-      openCreateBotDlg({ mode: 'gallery' });
-      return;
-    }
-    const dlgMode = t.closest('[data-bot-dlg-mode]');
-    if (dlgMode) { setBotDlgMode(dlgMode.dataset.botDlgMode); return; }
-    if (t.closest('#btnShuffleBot')) { shuffleBotDlg(); return; }
+    if (t.closest('#btnEmptyCreateBot')) { openCreateBotDlg(); return; }
+    if (t.closest('#btnFirstOpenGallery') || t.closest('[data-open-gallery]')) { openTemplatesDlg(); return; }
     const instTpl = t.closest('[data-install-tpl]');
     if (instTpl) {
       instTpl.disabled = true;
       api('/api/bots/from-template', {
         templateId: instTpl.dataset.installTpl,
-        sectionId: ui.botDlg?.sectionId || null
+        sectionId: ui.tplSectionId || null
       })
         .then((res) => {
-          closeDlg('dlgBot');
+          closeDlg('dlgTemplates');
           selectThread(res.bot.id);
-          showToast(`Added ${res.bot.name}${res.routines?.length ? ' (starter routine paused)' : ''}`);
+          showToast(`Added ${res.bot.name}`);
         })
         .catch((err) => showToast(err.message))
         .finally(() => { instTpl.disabled = false; });
@@ -475,6 +587,8 @@ function bindEvents() {
         .catch((err) => { undoBtn.disabled = false; showToast(err.message); });
       return;
     }
+
+    // Playbook (.md) modal
     const pkgMode = t.closest('[data-pkg-mode]');
     if (pkgMode && ui.pkgDlg) {
       ui.pkgDlg.mode = pkgMode.dataset.pkgMode;
@@ -483,7 +597,7 @@ function bindEvents() {
       return;
     }
     if (t.closest('[data-pkg-copy]') && ui.pkgDlg?.markdown) {
-      copyText(ui.pkgDlg.markdown, 'Package markdown copied');
+      copyText(ui.pkgDlg.markdown, 'Copied');
       return;
     }
     if (t.closest('[data-pkg-download]') && ui.pkgDlg?.markdown) {
@@ -496,7 +610,7 @@ function bindEvents() {
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
-      showToast('Package downloaded');
+      showToast('Downloaded');
       return;
     }
     if (t.closest('#btnPickPkgFile')) { $('pkgFileInput')?.click(); return; }
@@ -520,7 +634,7 @@ function bindEvents() {
       return;
     }
 
-    // Activity toggle
+    // Activity & Approvals
     const togAct = t.closest('[data-toggle-act]');
     if (togAct) {
       const id = togAct.dataset.toggleAct;
@@ -528,19 +642,17 @@ function bindEvents() {
       renderTranscript();
       return;
     }
-
-    // Approvals
     const apr = t.closest('[data-apr]');
     if (apr) {
       apr.disabled = true;
       api('/api/approvals/decide', { approvalId: apr.dataset.apr, decision: apr.dataset.choice })
-        .then(() => showToast(apr.dataset.choice === 'deny' ? 'Denied' : apr.dataset.choice === 'always' ? 'Allowed & rule saved' : 'Allowed once'))
+        .then(() => showToast(apr.dataset.choice === 'deny' ? 'Not allowed' : apr.dataset.choice === 'always' ? 'Always allowed' : 'Allowed once'))
         .catch((err) => showToast(err.message));
       return;
     }
-    if (t.closest('[data-edit-rules]')) { openSettingsDlg({ expandRules: true }); return; }
+    if (t.closest('[data-edit-rules]')) { openSettingsDlg({ tab: 'safety' }); return; }
 
-    // Handoff jump, #ThreadName cross-links, question cards, reactions, skills & message actions
+    // Transcript actions
     const jump = t.closest('[data-jump-thread]');
     if (jump?.dataset.jumpThread) { selectThread(jump.dataset.jumpThread); return; }
     const jumpName = t.closest('[data-jump-name]');
@@ -549,7 +661,7 @@ function bindEvents() {
     if (ansQ) {
       ansQ.disabled = true;
       api('/api/questions/answer', { questionId: ansQ.dataset.answerQ, answer: ansQ.dataset.qVal })
-        .then(() => showToast('Answer sent'))
+        .then(() => showToast('Reply sent'))
         .catch((err) => { ansQ.disabled = false; showToast(err.message); });
       return;
     }
@@ -565,10 +677,11 @@ function bindEvents() {
     if (t.closest('[data-clear-skill]')) { ui.skillSlug = null; renderComposerChips(); return; }
     const useSkill = t.closest('[data-use-skill]');
     if (useSkill) {
+      hidePopoverEl($('composerToolsMenu'));
       ui.skillSlug = useSkill.dataset.useSkill;
       renderComposerChips();
       $('composerInput')?.focus();
-      showToast(`Skill /${ui.skillSlug} attached`);
+      showToast('Skill ready to use');
       return;
     }
     const cpyMsg = t.closest('[data-copy-msg]');
@@ -576,9 +689,7 @@ function bindEvents() {
     const delMsg = t.closest('[data-del-msg]');
     if (delMsg) {
       const cur = getSelected();
-      if (cur) {
-        confirmAction('Delete message?', 'Removes this message from the thread.', () => api('/api/messages/delete', { threadId: cur.item.id, messageId: delMsg.dataset.delMsg }));
-      }
+      if (cur) confirmAction('Delete message?', 'Removes this message from the chat.', () => api('/api/messages/delete', { threadId: cur.item.id, messageId: delMsg.dataset.delMsg }));
       return;
     }
     const cpyCode = t.closest('[data-copy-code]');
@@ -586,11 +697,9 @@ function bindEvents() {
     const cpyVal = t.closest('[data-copy-val]');
     if (cpyVal) { copyText(cpyVal.dataset.copyVal); return; }
 
-    // Mention picker
+    // Mention picker & queue
     const mItem = t.closest('[data-mention-i]');
     if (mItem) { insertMention(Number(mItem.dataset.mentionI)); return; }
-
-    // Composer queue actions
     const qNow = t.closest('[data-queue-now]');
     if (qNow) { sendQueuedNow(Number(qNow.dataset.queueNow)); return; }
     const qRm = t.closest('[data-queue-rm]');
@@ -606,196 +715,106 @@ function bindEvents() {
     // Drawer interactions
     const dTab = t.closest('[data-drawer-tab]');
     if (dTab) { ui.drawerTab = dTab.dataset.drawerTab; renderDrawer(true); return; }
-    if (t.closest('#btnDrawerExportBot')) {
-      const cur = getSelected();
-      if (cur?.type === 'bot') openPackageDlg({ mode: 'export', botId: cur.item.id });
-      return;
-    }
-    if (t.closest('#btnDrawerAskRoutine')) {
-      const cur = getSelected();
-      openRoutineEditorDlg({ botId: cur?.type === 'bot' ? cur.item.id : null });
-      return;
-    }
+    const activeBot = () => {
+      const c = getSelected();
+      return c?.bot || (c?.type === 'bot' ? c.item : null);
+    };
+    if (t.closest('#btnDrawerExportBot')) { const b = activeBot(); if (b) openPackageDlg({ mode: 'export', botId: b.id }); return; }
+    if (t.closest('#btnDrawerAskRoutine')) { const b = activeBot(); openRoutineEditorDlg({ botId: b?.id || null }); return; }
     const restRev = t.closest('[data-restore-rev]');
     if (restRev) {
-      const cur = getSelected();
-      if (cur?.type === 'bot') {
-        api('/api/bots/restore-revision', { botId: cur.item.id, revisionId: restRev.dataset.restoreRev })
-          .then(() => showToast('Restored profile version'))
-          .catch((err) => showToast(err.message));
-      }
+      const b = activeBot();
+      if (b) api('/api/bots/restore-revision', { botId: b.id, revisionId: restRev.dataset.restoreRev }).then(() => showToast('Restored previous version')).catch((err) => showToast(err.message));
       return;
     }
     const confMem = t.closest('[data-confirm-mem]');
     if (confMem) {
-      const cur = getSelected();
-      if (cur?.type === 'bot') {
-        api('/api/memories/confirm', { botId: cur.item.id, memoryId: confMem.dataset.confirmMem }).then(() => showToast('Memory confirmed & active'));
-      }
+      const b = activeBot();
+      if (b) api('/api/memories/confirm', { botId: b.id, memoryId: confMem.dataset.confirmMem }).then(() => showToast('Saved to memory'));
       return;
     }
     const revMj = t.closest('[data-revert-mj]');
     if (revMj) {
-      const cur = getSelected();
-      if (cur?.type === 'bot') {
-        api('/api/memories/revert', { botId: cur.item.id, journalId: revMj.dataset.revertMj }).then(() => showToast('Memory change reverted'));
-      }
+      const b = activeBot();
+      if (b) api('/api/memories/revert', { botId: b.id, journalId: revMj.dataset.revertMj }).then(() => showToast('Undid memory change'));
       return;
     }
     const delSecMem = t.closest('[data-del-secmem]');
     if (delSecMem) {
-      api('/api/section-memory/delete', { sectionId: delSecMem.dataset.secId, id: delSecMem.dataset.delSecmem }).then(() => showToast('Section memory removed'));
+      api('/api/section-memory/delete', { sectionId: delSecMem.dataset.secId, id: delSecMem.dataset.delSecmem }).then(() => showToast('Removed note'));
       return;
     }
     if (t.closest('#btnRunDream')) {
-      const cur = getSelected();
-      if (cur?.type === 'bot') {
-        api('/api/bots/dream', { botId: cur.item.id }).then((res) => {
+      const b = activeBot();
+      if (b) {
+        api('/api/bots/dream', { botId: b.id }).then((res) => {
           const mc = res.dream?.candidateMemories?.length || 0;
           const ic = res.dream?.suggestedIdeas?.length || 0;
-          showToast(mc || ic ? `Dream found ${mc} memory candidate(s) & ${ic} idea(s)` : 'Memory is already consolidated');
+          showToast(mc || ic ? `Found ${mc} note(s) & ${ic} idea(s)` : 'All caught up');
         });
       }
       return;
     }
     if (t.closest('#btnTidyMem')) {
-      const cur = getSelected();
-      if (cur?.type === 'bot') {
-        api('/api/memories/tidy', { botId: cur.item.id }).then((res) => {
-          showToast(res.tidy?.archivedDelta ? `Tidied ${res.tidy.archivedDelta} expired/duplicate item(s)` : 'Memory is already tidy');
-        });
-      }
+      const b = activeBot();
+      if (b) api('/api/memories/tidy', { botId: b.id }).then((res) => showToast(res.tidy?.archivedDelta ? `Cleaned up ${res.tidy.archivedDelta} note(s)` : 'Already tidy'));
       return;
     }
     const applyIdea = t.closest('[data-apply-idea]');
     if (applyIdea) {
-      const cur = getSelected();
-      if (cur?.type === 'bot') {
-        api('/api/bots/dismiss-idea', { botId: cur.item.id, ideaId: applyIdea.dataset.applyIdea }).catch(() => {});
+      const b = activeBot();
+      if (b) {
+        api('/api/bots/dismiss-idea', { botId: b.id, ideaId: applyIdea.dataset.applyIdea }).catch(() => {});
         const ideaPrompt = applyIdea.dataset.ideaPrompt || '';
-        openRoutineEditorDlg({
-          botId: cur.item.id,
-          prefillName: ideaPrompt.slice(0, 42),
-          prefillPrompt: ideaPrompt
-        });
+        openRoutineEditorDlg({ botId: b.id, prefillName: ideaPrompt.slice(0, 42), prefillPrompt: ideaPrompt });
       }
       return;
     }
     const disIdea = t.closest('[data-dismiss-idea]');
-    if (disIdea) {
-      const cur = getSelected();
-      if (cur?.type === 'bot') api('/api/bots/dismiss-idea', { botId: cur.item.id, ideaId: disIdea.dataset.dismissIdea });
-      return;
-    }
+    if (disIdea) { const b = activeBot(); if (b) api('/api/bots/dismiss-idea', { botId: b.id, ideaId: disIdea.dataset.dismissIdea }); return; }
     if (t.closest('#btnToggleAvatarPick')) { ui.avatarPickerOpen = !ui.avatarPickerOpen; renderDrawer(true); return; }
-    if (t.closest('#btnDrawerPinBot')) {
-      const cur = getSelected();
-      if (cur?.type === 'bot') api('/api/bots/upsert', { id: cur.item.id, pinned: !cur.item.pinned }).then(() => showToast(cur.item.pinned ? 'Unpinned' : 'Pinned & highlighted'));
-      return;
-    }
-    if (t.closest('#btnDrawerPinGroup')) {
-      const cur = getSelected();
-      if (cur?.type === 'group') api('/api/groups/upsert', { id: cur.item.id, pinned: !cur.item.pinned });
-      return;
-    }
-    if (t.closest('#btnDrawerEditBot')) {
-      const cur = getSelected();
-      if (cur?.type === 'bot') openEditBotDlg(cur.item.id);
-      return;
-    }
-    if (t.closest('#btnDrawerEditInstructions')) {
-      const cur = getSelected();
-      if (cur?.type === 'bot') openEditBotDlg(cur.item.id, { expandAdvanced: true });
-      return;
-    }
+    if (t.closest('#btnDrawerEditBot')) { const b = activeBot(); if (b) openEditBotDlg(b.id, { focusDetails: true }); return; }
     if (t.closest('#btnCloneBot')) {
-      const cur = getSelected();
-      if (cur?.type === 'bot') {
-        api('/api/bots/clone', { botId: cur.item.id }).then((res) => {
-          selectThread(res.bot.id);
-          showToast(`Duplicated ${res.bot.name}`);
-        });
-      }
+      const b = activeBot();
+      if (b) api('/api/bots/clone', { botId: b.id }).then((res) => { selectThread(res.bot.id); showToast(`Duplicated ${res.bot.name}`); });
       return;
     }
     if (t.closest('#btnToggleAllLib')) { ui.showAllLib = !ui.showAllLib; renderDrawer(true); return; }
     if (t.closest('#btnToggleAllMem')) { ui.showAllMem = !ui.showAllMem; renderDrawer(true); return; }
     const pinLib = t.closest('[data-pin-lib]');
-    if (pinLib) {
-      const cur = getSelected();
-      if (cur?.type === 'bot') api('/api/library/pin', { botId: cur.item.id, itemId: pinLib.dataset.pinLib, pinned: pinLib.dataset.pinned !== '1' });
-      return;
-    }
+    if (pinLib) { const b = activeBot(); if (b) api('/api/library/pin', { botId: b.id, itemId: pinLib.dataset.pinLib, pinned: pinLib.dataset.pinned !== '1' }); return; }
     const openFile = t.closest('[data-open-file]');
     if (openFile?.dataset.openFile) {
       const rawPath = openFile.dataset.openFile;
       const fileUri = rawPath.startsWith('file://') ? rawPath : rawPath.startsWith('/') ? `file://${rawPath}` : '';
-      if (fileUri && window.sidecar?.ui?.toggleAuxPane) {
-        window.sidecar.ui.toggleAuxPane({ tabType: 'fileView', uri: fileUri });
-      } else {
-        copyText(rawPath, 'File path copied');
-      }
+      if (fileUri && window.sidecar?.ui?.toggleAuxPane) window.sidecar.ui.toggleAuxPane({ tabType: 'fileView', uri: fileUri });
+      else copyText(rawPath, 'Path copied');
       return;
     }
     const pinMem = t.closest('[data-pin-mem]');
-    if (pinMem) {
-      const cur = getSelected();
-      if (cur?.type === 'bot') api('/api/memories/upsert', { botId: cur.item.id, memoryId: pinMem.dataset.pinMem, pinned: pinMem.dataset.pinned !== '1' });
-      return;
-    }
+    if (pinMem) { const b = activeBot(); if (b) api('/api/memories/upsert', { botId: b.id, memoryId: pinMem.dataset.pinMem, pinned: pinMem.dataset.pinned !== '1' }); return; }
     const delMem = t.closest('[data-del-mem]');
-    if (delMem) {
-      const cur = getSelected();
-      if (cur?.type === 'bot') api('/api/memories/delete', { botId: cur.item.id, memoryId: delMem.dataset.delMem }).then(() => showToast('Memory removed'));
-      return;
-    }
-    if (t.closest('#btnClearBot')) {
-      const cur = getSelected();
-      if (cur?.type === 'bot') {
-        api(`/api/bots/reset-preview?botId=${encodeURIComponent(cur.item.id)}`)
-          .then((res) => {
-            const p = res.preview || {};
-            confirmAction(
-              'Clear messages?',
-              `Clears ${p.messageCount || 0} chat message(s). Preserves ${p.preservedMemories || 0} saved memories and ${p.preservedRoutines || 0} routine(s).`,
-              () => api('/api/messages/clear', { threadId: cur.item.id }).then(() => showToast('Chat cleared')),
-              'Clear'
-            );
-          })
-          .catch(() => confirmAction('Clear messages?', 'Clears chat messages while keeping saved memory and routines.', () => api('/api/messages/clear', { threadId: cur.item.id }).then(() => showToast('Chat cleared')), 'Clear'));
-      }
-      return;
-    }
+    if (delMem) { const b = activeBot(); if (b) api('/api/memories/delete', { botId: b.id, memoryId: delMem.dataset.delMem }).then(() => showToast('Forgotten')); return; }
     const sm = t.closest('[data-set-mascot]');
-    if (sm) { const cur = getSelected(); if (cur?.type === 'bot') api('/api/bots/upsert', { id: cur.item.id, mascot: sm.dataset.setMascot }); return; }
+    if (sm) { const b = activeBot(); if (b) api('/api/bots/upsert', { id: b.id, mascot: sm.dataset.setMascot }); return; }
     const sc = t.closest('[data-set-color]');
-    if (sc) { const cur = getSelected(); if (cur?.type === 'bot') api('/api/bots/upsert', { id: cur.item.id, color: sc.dataset.setColor }); return; }
+    if (sc) { const b = activeBot(); if (b) api('/api/bots/upsert', { id: b.id, color: sc.dataset.setColor }); return; }
     if (t.closest('#btnWatchConv')) { const c = $('btnWatchConv').dataset.conv; if (c) window.sidecar?.ui?.toggleConversation(c); return; }
     if (t.closest('#btnResetBot')) {
-      const cur = getSelected();
-      if (cur?.type === 'bot') {
-        api(`/api/bots/reset-preview?botId=${encodeURIComponent(cur.item.id)}`)
-          .then((res) => {
-            const p = res.preview || {};
-            confirmAction(
-              'Reset chat?',
-              `Starts a fresh session (clears ${p.messageCount || 0} message(s) across ${p.conversationCount || 0} session(s)). Keeps ${p.preservedMemories || 0} memories, ${p.preservedRoutines || 0} routine(s), and ${p.preservedSkills || 0} skill(s).`,
-              () => api('/api/bots/reset', { botId: cur.item.id }).then(() => showToast('Chat reset')),
-              'Reset'
-            );
-          })
-          .catch(() => confirmAction('Reset chat?', 'Starts a fresh conversation. Memory and routines are kept.', () => api('/api/bots/reset', { botId: cur.item.id }).then(() => showToast('Chat reset')), 'Reset'));
+      const b = activeBot();
+      if (b) {
+        confirmAction('Start a fresh chat?', 'Clears conversation history while keeping saved memories and schedules.', () => api('/api/bots/reset', { botId: b.id }).then(() => showToast('Fresh chat started')), 'Reset');
       }
       return;
     }
     if (t.closest('#btnDeleteBot')) {
-      const cur = getSelected();
-      if (cur?.type === 'bot') confirmAction(`Delete ${cur.item.name}?`, 'Erases its chat, memory, and routines.', () => { ui.drawerOpen = false; return api('/api/bots/delete', { botId: cur.item.id }); });
+      const b = activeBot();
+      if (b) confirmAction(`Delete ${b.name}?`, 'Erases its chat, memory, and schedules.', () => { ui.drawerOpen = false; return api('/api/bots/delete', { botId: b.id }); });
       return;
     }
     if (t.closest('#btnDelGroup')) {
       const cur = getSelected();
-      if (cur?.type === 'group') confirmAction(`Delete "${cur.item.name}"?`, 'The Bots themselves stay untouched.', () => { ui.drawerOpen = false; return api('/api/groups/delete', { groupId: cur.item.id }); });
+      if (cur?.type === 'group') confirmAction(`Delete "${cur.item.name}"?`, 'Your Bots stay untouched.', () => { ui.drawerOpen = false; return api('/api/groups/delete', { groupId: cur.item.id }); });
       return;
     }
     const gAdd = t.closest('[data-grp-add]');
@@ -809,14 +828,12 @@ function bindEvents() {
         const bid = gHold.dataset.grpHold;
         const curPaused = cur.item.pausedBotIds || [];
         const nextPaused = curPaused.includes(bid) ? curPaused.filter((x) => x !== bid) : [...curPaused, bid];
-        api('/api/groups/upsert', { id: cur.item.id, pausedBotIds: nextPaused }).then(() =>
-          showToast(nextPaused.includes(bid) ? 'Bot put on hold in this room' : 'Bot resumed in this room')
-        );
+        api('/api/groups/upsert', { id: cur.item.id, pausedBotIds: nextPaused }).then(() => showToast(nextPaused.includes(bid) ? 'Paused in this group' : 'Resumed in this group'));
       }
       return;
     }
 
-    // Routines & Automations Hub
+    // Schedules Hub & Editor
     if (t.closest('[data-stop]')) return;
     const hubTab = t.closest('[data-hub-tab]');
     if (hubTab) {
@@ -825,11 +842,7 @@ function bindEvents() {
       if (ui.routinesHubTab === 'timeline') refreshRoutinesTimeline();
       return;
     }
-    if (t.closest('[data-open-rt-editor]')) {
-      closeDlg('dlgRoutinesHub');
-      openRoutineEditorDlg();
-      return;
-    }
+    if (t.closest('[data-open-rt-editor]')) { closeDlg('dlgRoutinesHub'); openRoutineEditorDlg(); return; }
     const openRt = t.closest('[data-open-rt]');
     if (openRt) { closeDlg('dlgRoutinesHub'); openRoutineDlg(openRt.dataset.openRt); return; }
     const rtEdit = t.closest('[data-rt-edit]');
@@ -846,19 +859,9 @@ function bindEvents() {
       if ($('rtDoneWhenInput')) ui.routineEditor.doneWhen = $('rtDoneWhenInput').value;
     };
     const rtPreset = t.closest('[data-rt-preset]');
-    if (rtPreset && ui.routineEditor) {
-      syncRtEditorDraft();
-      ui.routineEditor.preset = rtPreset.dataset.rtPreset;
-      renderRoutineDlg();
-      return;
-    }
+    if (rtPreset && ui.routineEditor) { syncRtEditorDraft(); ui.routineEditor.preset = rtPreset.dataset.rtPreset; renderRoutineDlg(); return; }
     const rtAccess = t.closest('[data-rt-access]');
-    if (rtAccess && ui.routineEditor) {
-      syncRtEditorDraft();
-      ui.routineEditor.accessMode = rtAccess.dataset.rtAccess;
-      renderRoutineDlg();
-      return;
-    }
+    if (rtAccess && ui.routineEditor) { syncRtEditorDraft(); ui.routineEditor.accessMode = rtAccess.dataset.rtAccess; renderRoutineDlg(); return; }
     const rtAnswer = t.closest('[data-rt-answer]');
     if (rtAnswer) {
       const r = (snapshot?.routines || []).find((x) => x.id === rtAnswer.dataset.rtAnswer);
@@ -866,7 +869,7 @@ function bindEvents() {
         closeDlg('dlgRoutine');
         closeDlg('dlgRoutinesHub');
         selectThread(r.botId);
-        $('composerInput').value = `For routine "${r.name}": `;
+        $('composerInput').value = `For "${r.name}": `;
         autosize();
         updateSendBtn();
         $('composerInput').focus();
@@ -883,41 +886,35 @@ function bindEvents() {
     const rtTest = t.closest('[data-rt-test]');
     if (rtTest) {
       rtTest.disabled = true; rtTest.textContent = 'Running…';
-      api('/api/routines/test', { routineId: rtTest.dataset.rtTest }).then(() => showToast('Test run started')).finally(() => { rtTest.disabled = false; rtTest.textContent = 'Test'; });
-      return;
-    }
-    const rtChat = t.closest('[data-rt-chat]');
-    if (rtChat) {
-      const r = (snapshot?.routines || []).find((x) => x.id === rtChat.dataset.rtChat);
-      if (r) { closeDlg('dlgRoutine'); selectThread(r.botId); $('composerInput').value = `Change my "${r.name}" routine: `; autosize(); updateSendBtn(); $('composerInput').focus(); }
+      api('/api/routines/test', { routineId: rtTest.dataset.rtTest }).then(() => showToast('Started')).finally(() => { rtTest.disabled = false; rtTest.textContent = 'Run now'; });
       return;
     }
     const rtRotate = t.closest('[data-rt-rotate]');
-    if (rtRotate) {
-      api('/api/routines/rotate-key', { routineId: rtRotate.dataset.rtRotate }).then(() => showToast('Webhook key rotated'));
-      return;
-    }
+    if (rtRotate) { api('/api/routines/rotate-key', { routineId: rtRotate.dataset.rtRotate }).then(() => showToast('Key rotated')); return; }
     const rtDel = t.closest('[data-rt-del]');
     if (rtDel) {
       const rid = rtDel.dataset.rtDel;
       const rt = (snapshot?.routines || []).find((x) => x.id === rid);
-      confirmAction(`Delete "${rt?.name || 'routine'}"?`, 'Removes this scheduled routine and its run history.', () => {
+      confirmAction(`Delete "${rt?.name || 'schedule'}"?`, 'Removes this schedule and its history.', () => {
         closeDlg('dlgRoutine');
-        return api('/api/routines/delete', { routineId: rid }).then(() => showToast('Routine deleted'));
+        return api('/api/routines/delete', { routineId: rid }).then(() => showToast('Schedule deleted'));
       });
       return;
     }
 
-    // Settings
-    const appBtn = t.closest('[data-set-appearance]');
-    if (appBtn) { api('/api/settings/update', { appearance: appBtn.dataset.setAppearance }); return; }
-    const ifBtn = t.closest('[data-set-ifmode]');
-    if (ifBtn) { api('/api/settings/update', { interfaceMode: ifBtn.dataset.setIfmode }).then(() => showToast(`Switched to ${ifBtn.dataset.setIfmode} mode`)); return; }
-    if (t.closest('#btnToggleRules')) { ui.rulesExpanded = !ui.rulesExpanded; renderSettingsDlg(); return; }
+    // 2-Column Settings navigation & buttons
+    const sTab = t.closest('[data-settings-tab]')?.dataset.settingsTab;
+    if (sTab) {
+      ui.settingsTab = sTab;
+      renderSettingsDlg();
+      return;
+    }
     const delRule = t.closest('[data-del-rule]');
     if (delRule) { api('/api/rules/delete', { id: delRule.dataset.delRule }); return; }
     const delShared = t.closest('[data-del-shared]');
     if (delShared) { api('/api/shared-memory/delete', { id: delShared.dataset.delShared }); return; }
+    if (t.closest('#btnSettingsOpenRoutines')) { closeDlg('dlgSettings'); openRoutinesHubDlg(); return; }
+    if (t.closest('#btnSettingsOpenPackage')) { closeDlg('dlgSettings'); openPackageDlg(); return; }
     if (t.closest('#btnOpenShortcuts')) { closeDlg('dlgSettings'); openShortcutsDlg(); return; }
 
     // Palette
@@ -929,61 +926,34 @@ function bindEvents() {
     }
   });
 
-  // Top-level controls
+  // Top-level sidebar & chat controls
   $('btnOpenPalette').addEventListener('click', openPalette);
-  $('btnOpenRoutinesHub')?.addEventListener('click', () => openRoutinesHubDlg());
-  $('newMenu').addEventListener('toggle', (e) => {
-    if (e.newState === 'open') positionNewMenuFallback();
-  });
-  if (!('popover' in HTMLElement.prototype)) {
-    $('btnPlus').addEventListener('click', (e) => {
-      e.stopPropagation();
-      const m = $('newMenu');
-      const open = m.classList.toggle('is-open');
-      if (open) positionNewMenuFallback();
-    });
-  }
-  $('newMenu').addEventListener('click', (e) => {
-    const act = e.target.closest('[data-new-action]')?.dataset.newAction;
-    if (!act) return;
-    hidePopoverEl($('newMenu'));
-    if (act === 'bot') openCreateBotDlg();
-    else if (act === 'gallery') openCreateBotDlg({ mode: 'gallery' });
-    else if (act === 'routines') openRoutinesHubDlg();
-    else if (act === 'package') openPackageDlg();
-    else if (act === 'section') openSectionDlg();
-    else if (act === 'group') openNewGroupDlg();
-  });
+  $('btnPlus').addEventListener('click', () => openCreateBotDlg());
+  $('btnOpenTemplates').addEventListener('click', () => openTemplatesDlg());
+  $('btnOpenSettings').addEventListener('click', () => openSettingsDlg());
+  $('btnToggleHidden').addEventListener('click', () => { ui.hiddenOpen = !ui.hiddenOpen; renderSidebar(); });
   $('btnStopTurn')?.addEventListener('click', () => {
     const cur = getSelected();
     if (!cur) return;
-    api('/api/chat/stop', { threadId: cur.item.id })
-      .then(() => showToast('Stopped current run'))
-      .catch((err) => showToast(err.message));
+    api('/api/chat/stop', { threadId: cur.item.id }).then(() => showToast('Stopped')).catch((err) => showToast(err.message));
   });
-  $('btnToggleHidden').addEventListener('click', () => { ui.hiddenOpen = !ui.hiddenOpen; renderSidebar(); });
-  $('btnOpenSettings').addEventListener('click', () => openSettingsDlg());
   $('btnMobileBack').addEventListener('click', () => { ui.mobileView = 'list'; syncShell(); });
-  $('btnHeadPin').addEventListener('click', () => {
-    const cur = getSelected();
-    if (!cur) return;
-    const ep = cur.type === 'group' ? '/api/groups/upsert' : '/api/bots/upsert';
-    api(ep, { id: cur.item.id, pinned: !cur.item.pinned }).then(() => showToast(cur.item.pinned ? 'Unpinned' : 'Pinned & highlighted'));
-  });
-  $('btnHeadNewThread')?.addEventListener('click', () => {
-    const cur = getSelected();
-    const owner = cur?.bot || (cur?.type === 'bot' ? cur.item : null);
-    if (owner) openSubthreadDlg({ botId: owner.id });
-  });
-  $('btnHeadEdit').addEventListener('click', () => {
-    const cur = getSelected();
-    const owner = cur?.bot || (cur?.type === 'bot' ? cur.item : null);
-    if (owner) openEditBotDlg(owner.id);
+  $('btnToggleSidebar')?.addEventListener('click', () => {
+    ui.sidebarCollapsed = !ui.sidebarCollapsed;
+    savePref('sidebarCollapsed', ui.sidebarCollapsed);
+    syncShell();
   });
   $('btnToggleDrawer').addEventListener('click', () => { ui.drawerOpen = !ui.drawerOpen; renderAll(); });
-  $('btnToggleComputer').addEventListener('click', () => { ui.drawerOpen = !ui.drawerOpen; renderAll(); });
   $('btnCloseDrawer').addEventListener('click', () => { ui.drawerOpen = false; syncShell(); });
   $('drawerScrim').addEventListener('click', () => { ui.drawerOpen = false; syncShell(); });
+  $('chatFindInput')?.addEventListener('input', () => runFindInChat(0));
+  $('chatFindInput')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); runFindInChat(e.shiftKey ? -1 : 1); }
+    else if (e.key === 'Escape') { e.preventDefault(); closeFindInChat(); }
+  });
+  $('btnFindPrev')?.addEventListener('click', () => runFindInChat(-1));
+  $('btnFindNext')?.addEventListener('click', () => runFindInChat(1));
+  $('btnFindClose')?.addEventListener('click', closeFindInChat);
   $('btnJumpLatest').addEventListener('click', () => {
     const s = $('transcriptScroll');
     s.scrollTop = s.scrollHeight;
@@ -994,20 +964,34 @@ function bindEvents() {
     $('btnJumpLatest').hidden = s.scrollHeight - s.scrollTop - s.clientHeight < 120;
   });
 
-  // Right-click context menu & HTML5 section drag-and-drop on sidebar rows
-  $('rosterList').addEventListener('contextmenu', (e) => {
-    const row = e.target.closest('.gb-row[data-thread-id]');
-    if (!row) return;
+  // Dismiss manual context menu on primary outside pointerdown or sidebar scroll (never on right-click pointerup)
+  document.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    if (e.target.closest('#contextMenu') || e.target.closest('[data-quick-more]') || e.target.closest('[data-sec-menu]')) return;
+    hidePopoverEl($('contextMenu'));
+  });
+  $('rosterScroll')?.addEventListener('scroll', () => hidePopoverEl($('contextMenu')), { passive: true });
+
+  // Right-click across entire left sidebar (Pinned Bots, Bot rows, Sections, or empty panel for New/Edit/Delete section)
+  $('gbSidebar').addEventListener('contextmenu', (e) => {
+    if (e.target.closest('input, textarea')) return;
     e.preventDefault();
-    openCtxMenu(e.clientX, e.clientY, row.dataset.threadId, row.dataset.threadType);
+    const row = e.target.closest('.gb-row[data-thread-id], .gb-pin-tile[data-thread-id]');
+    if (row) {
+      openCtxMenu(e.clientX, e.clientY, row.dataset.threadId, row.dataset.threadType);
+      return;
+    }
+    const sec = e.target.closest('[data-section-id]');
+    if (sec) {
+      openSectionCtxMenu(e.clientX, e.clientY, sec.dataset.sectionId);
+      return;
+    }
+    openSidebarCtxMenu(e.clientX, e.clientY);
   });
   $('rosterList').addEventListener('dragstart', (e) => {
-    const row = e.target.closest('.gb-row[data-thread-id]');
-    if (!row || !['bot', 'group'].includes(row.dataset.threadType)) return;
-    e.dataTransfer?.setData(
-      'text/plain',
-      JSON.stringify({ id: row.dataset.threadId, type: row.dataset.threadType })
-    );
+    const el = e.target.closest('.gb-row[data-thread-id], .gb-pin-tile[data-thread-id]');
+    if (!el || !['bot', 'group'].includes(el.dataset.threadType)) return;
+    e.dataTransfer?.setData('text/plain', JSON.stringify({ id: el.dataset.threadId, type: el.dataset.threadType }));
   });
   $('rosterList').addEventListener('dragover', (e) => {
     const zone = e.target.closest('[data-drop-section]');
@@ -1033,12 +1017,10 @@ function bindEvents() {
         const sec = targetSecId ? getSection(targetSecId) : null;
         showToast(sec ? `Moved to ${sec.name}` : 'Removed from section');
       });
-    } catch {
-      // ignore invalid drag payload
-    }
+    } catch { /* ignore */ }
   });
 
-  // Inline rename commit
+  // Inline rename
   const commitRename = (inp) => {
     if (!inp?.dataset.renameId) return;
     const id = inp.dataset.renameId;
@@ -1056,7 +1038,7 @@ function bindEvents() {
       return;
     }
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      const rowBtns = [...$('rosterList').querySelectorAll('.gb-row-main[data-select-thread]')];
+      const rowBtns = [...$('rosterList').querySelectorAll('[data-select-thread]')];
       const curIdx = rowBtns.indexOf(document.activeElement);
       if (curIdx >= 0 && rowBtns.length > 1) {
         e.preventDefault();
@@ -1070,38 +1052,25 @@ function bindEvents() {
     if (inp) commitRename(inp);
   });
 
-  // Forms
+  // Form submissions
   document.addEventListener('submit', async (e) => {
     const f = e.target;
-    if (f.id === 'formFirstBot') {
-      e.preventDefault();
-      const name = $('firstBotName').value.trim();
-      const initialPrompt = $('firstBotPrompt')?.value.trim() || '';
-      if (!name) return;
-      try {
-        const res = await api('/api/bots/upsert', { name, mascot: ui.firstMascot, color: ui.firstColor });
-        selectThread(res.bot.id);
-        if (initialPrompt) await sendText(initialPrompt);
-      } catch (err) { showToast(err.message); }
-    } else if (f.id === 'formBot') {
+    if (f.id === 'formBot') {
       e.preventDefault();
       const name = $('botDlgName').value.trim();
       if (!name) return;
-      const splitLines = (v) => String(v || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
       const payload = {
         name,
         label: $('botDlgLabel').value.trim(),
         mascot: ui.botDlg.mascot,
         color: ui.botDlg.color,
-        sectionId: $('botDlgSection').value || null,
-        pinned: Boolean($('botDlgPinned').checked),
-        instructions: $('botDlgInstructions')?.value.trim() ?? '',
-        model: $('botDlgModel')?.value || 'auto',
-        antiJobs: splitLines($('botDlgAntiJobs')?.value),
-        approvalBoundaries: splitLines($('botDlgBoundaries')?.value),
-        notifications: $('botDlgNotifications') ? Boolean($('botDlgNotifications').checked) : true
+        instructions: $('botDlgInstructions')?.value.trim() ?? ''
       };
-      if (ui.botDlg.id) payload.id = ui.botDlg.id;
+      if (ui.botDlg.id) {
+        payload.id = ui.botDlg.id;
+      } else if (ui.botDlg.sectionId) {
+        payload.sectionId = ui.botDlg.sectionId;
+      }
       try {
         const res = await api('/api/bots/upsert', payload);
         closeDlg('dlgBot');
@@ -1111,10 +1080,11 @@ function bindEvents() {
     } else if (f.id === 'formAddBotMem') {
       e.preventDefault();
       const cur = getSelected();
+      const owner = cur?.bot || (cur?.type === 'bot' ? cur.item : null);
       const val = $('newBotMemInput')?.value.trim();
-      if (cur?.type === 'bot' && val) {
-        api('/api/memories/upsert', { botId: cur.item.id, content: val, category: 'preference' })
-          .then(() => { if ($('newBotMemInput')) $('newBotMemInput').value = ''; showToast('Memory saved'); })
+      if (owner && val) {
+        api('/api/memories/upsert', { botId: owner.id, content: val, category: 'preference' })
+          .then(() => { if ($('newBotMemInput')) $('newBotMemInput').value = ''; showToast('Saved to memory'); })
           .catch((err) => showToast(err.message));
       }
     } else if (f.id === 'formAddSecMem') {
@@ -1123,21 +1093,20 @@ function bindEvents() {
       const val = $('newSecMemInput')?.value.trim();
       if (secId && val) {
         api('/api/section-memory/upsert', { sectionId: secId, content: val, category: 'convention' })
-          .then(() => { if ($('newSecMemInput')) $('newSecMemInput').value = ''; showToast('Section memory saved'); })
+          .then(() => { if ($('newSecMemInput')) $('newSecMemInput').value = ''; showToast('Section note saved'); })
           .catch((err) => showToast(err.message));
       }
     } else if (f.id === 'formEveryBotRules') {
       e.preventDefault();
-      const val = $('txtEveryBotRules')?.value ?? '';
-      api('/api/settings/update', { everyBotRules: val })
-        .then(() => showToast('Global Bot rules saved'))
+      api('/api/settings/update', { everyBotRules: $('txtEveryBotRules')?.value ?? '' })
+        .then(() => showToast('Guidelines saved'))
         .catch((err) => showToast(err.message));
     } else if (f.id === 'formAddSharedMem') {
       e.preventDefault();
       const val = $('newSharedMemInput')?.value.trim();
       if (val) {
         api('/api/shared-memory/upsert', { key: val.slice(0, 32), content: val, category: 'preference' })
-          .then(() => { if ($('newSharedMemInput')) $('newSharedMemInput').value = ''; showToast('Shared memory saved'); })
+          .then(() => { if ($('newSharedMemInput')) $('newSharedMemInput').value = ''; showToast('Shared note saved'); })
           .catch((err) => showToast(err.message));
       }
     } else if (f.id === 'formSection') {
@@ -1154,7 +1123,7 @@ function bindEvents() {
         const res = await api('/api/sections/upsert', payload);
         const cb = ui.sectionDlg.onSaved;
         closeDlg('dlgSection');
-        showToast(ui.sectionDlg.id ? `Updated section ${res.section.name}` : `Created section ${res.section.name}`);
+        showToast(ui.sectionDlg.id ? `Updated ${res.section.name}` : `Created section ${res.section.name}`);
         if (cb) await cb(res.section);
       } catch (err) { showToast(err.message); }
     } else if (f.id === 'formSubthread') {
@@ -1165,33 +1134,26 @@ function bindEvents() {
         if (ui.subthreadDlg.subthreadId) {
           await api('/api/subthreads/rename', { subthreadId: ui.subthreadDlg.subthreadId, title });
           closeDlg('dlgSubthread');
-          showToast('Thread renamed');
+          showToast('Topic renamed');
         } else {
           const res = await api('/api/subthreads/create', { botId: ui.subthreadDlg.botId, title, kind: 'topic' });
           closeDlg('dlgSubthread');
           selectThread(res.subthread.id);
-          showToast(`Started thread "${res.subthread.title}"`);
+          showToast(`Started "${res.subthread.title}"`);
         }
-      } catch (err) {
-        showToast(err.message);
-      }
+      } catch (err) { showToast(err.message); }
     } else if (f.id === 'formGroupBulletin') {
       e.preventDefault();
       const cur = getSelected();
       if (cur?.type === 'group') {
         api('/api/groups/upsert', { id: cur.item.id, instructions: $('drawerGroupBulletin')?.value ?? '' })
-          .then(() => showToast('Room bulletin saved'))
+          .then(() => showToast('Group notes saved'))
           .catch((err) => showToast(err.message));
       }
     } else if (f.dataset?.qForm) {
       e.preventDefault();
-      const inp = f.querySelector('input');
-      const val = inp?.value.trim();
-      if (val) {
-        api('/api/questions/answer', { questionId: f.dataset.qForm, answer: val })
-          .then(() => showToast('Answer sent'))
-          .catch((err) => showToast(err.message));
-      }
+      const val = f.querySelector('input')?.value.trim();
+      if (val) api('/api/questions/answer', { questionId: f.dataset.qForm, answer: val }).then(() => showToast('Reply sent')).catch((err) => showToast(err.message));
     } else if (f.id === 'formNewGroup') {
       e.preventDefault();
       try {
@@ -1202,9 +1164,6 @@ function bindEvents() {
     } else if (f.id === 'composerForm') {
       e.preventDefault();
       sendText($('composerInput').value);
-    } else if (f.id === 'inlineJobForm') {
-      e.preventDefault();
-      sendText($('inlineJobInput').value);
     } else if (f.id === 'formRoutineBuilder') {
       e.preventDefault();
       const ed = ui.routineEditor || {};
@@ -1212,102 +1171,93 @@ function bindEvents() {
       const payload = {
         ...(ed.id ? { id: ed.id } : {}),
         botId: $('rtBotSelect')?.value || ed.botId,
-        name: $('rtNameInput')?.value.trim() || 'Scheduled task',
+        name: $('rtNameInput')?.value.trim() || 'Scheduled check-in',
         prompt: $('rtPromptInput')?.value.trim() || '',
         accessMode: ed.accessMode || 'standard',
         quietWhenIdle: Boolean($('rtQuietChk')?.checked),
         doneWhen: $('rtDoneWhenInput')?.value.trim() || '',
         enabled: ed.id ? ed.enabled : true
       };
-      if (preset === 'weekdays') {
-        payload.triggerType = 'cron';
-        payload.cronExpression = '0 9 * * 1-5';
-      } else if (preset === 'daily') {
-        payload.triggerType = 'cron';
-        payload.cronExpression = '0 9 * * *';
-      } else if (preset === 'cron') {
-        payload.triggerType = 'cron';
-        payload.cronExpression = $('rtCronInput')?.value.trim() || '0 9 * * 1-5';
-      } else if (preset === 'interval') {
-        payload.triggerType = 'interval';
-        payload.intervalMinutes = Number($('rtIntervalSelect')?.value || ed.intervalMinutes || 60);
-      } else if (preset === 'once') {
-        payload.triggerType = 'once';
-        payload.delayMinutes = Number($('rtDelaySelect')?.value || ed.delayMinutes || 30);
-      } else if (preset === 'webhook') {
-        payload.triggerType = 'webhook';
-      }
+      if (preset === 'weekdays') { payload.triggerType = 'cron'; payload.cronExpression = '0 9 * * 1-5'; }
+      else if (preset === 'daily') { payload.triggerType = 'cron'; payload.cronExpression = '0 9 * * *'; }
+      else if (preset === 'cron') { payload.triggerType = 'cron'; payload.cronExpression = $('rtCronInput')?.value.trim() || '0 9 * * 1-5'; }
+      else if (preset === 'interval') { payload.triggerType = 'interval'; payload.intervalMinutes = Number($('rtIntervalSelect')?.value || ed.intervalMinutes || 60); }
+      else if (preset === 'once') { payload.triggerType = 'once'; payload.delayMinutes = Number($('rtDelaySelect')?.value || ed.delayMinutes || 30); }
+      else if (preset === 'webhook') { payload.triggerType = 'webhook'; }
       try {
         const res = await api('/api/routines/upsert', payload);
         ui.routineEditor = null;
         ui.activeRoutineId = res.routine.id;
         renderRoutineDlg();
         showToast(ed.id ? `Updated "${res.routine.name}"` : `Scheduled "${res.routine.name}"`);
-      } catch (err) {
-        showToast(err.message);
-      }
+      } catch (err) { showToast(err.message); }
     } else if (f.id === 'formAddRule') {
       e.preventDefault();
       const desc = $('newRuleDesc').value.trim();
       if (!desc) return;
       api('/api/rules/upsert', { description: desc, action: $('newRuleAction').value })
-        .then(() => { $('newRuleDesc').value = ''; showToast('Rule saved'); })
+        .then(() => { $('newRuleDesc').value = ''; showToast('Safety rule saved'); })
         .catch((err) => showToast(err.message));
     }
   });
 
-  // Change handlers (group checkboxes, auto-review switch, drawer inline name & section)
+  // Change handlers
   document.addEventListener('change', (e) => {
     const t = e.target;
+    const activeBot = () => {
+      const c = getSelected();
+      return c?.bot || (c?.type === 'bot' ? c.item : null);
+    };
     if (t.dataset?.ngBot) {
       if (t.checked) ui.ngSelected.add(t.dataset.ngBot); else ui.ngSelected.delete(t.dataset.ngBot);
       renderNgMembers();
+    } else if (t.id === 'selAppearance') {
+      api('/api/settings/update', { appearance: t.value });
+    } else if (t.id === 'chkSendWithMeta') {
+      ui.sendWithMeta = Boolean(t.checked);
+      savePref('sendWithMeta', ui.sendWithMeta);
+      showToast(ui.sendWithMeta ? 'Send with ⌘↵ enabled' : 'Send with Enter enabled');
+    } else if (t.id === 'chkAdvancedMode') {
+      const mode = t.checked ? 'advanced' : 'simple';
+      api('/api/settings/update', { interfaceMode: mode }).then(() => showToast(t.checked ? 'Advanced mode on' : 'Simple mode on'));
     } else if (t.id === 'chkAutoReview') {
       api('/api/settings/update', { autoReview: t.checked });
     } else if (t.id === 'selTimezone') {
       api('/api/settings/update', { timezone: t.value }).then(() => showToast('Time zone updated'));
+    } else if (t.id === 'chkDrawerPinBot') {
+      const b = activeBot();
+      if (b) api('/api/bots/upsert', { id: b.id, pinned: t.checked }).then(() => showToast(t.checked ? 'Pinned to top' : 'Unpinned'));
+    } else if (t.id === 'chkDrawerBotNotif') {
+      const b = activeBot();
+      if (b) api('/api/bots/upsert', { id: b.id, notifications: t.checked });
+    } else if (t.id === 'chkDrawerPinGroup') {
+      const cur = getSelected();
+      if (cur?.type === 'group') api('/api/groups/upsert', { id: cur.item.id, pinned: t.checked }).then(() => showToast(t.checked ? 'Pinned to top' : 'Unpinned'));
     } else if (t.id === 'drawerBotName') {
-      const cur = getSelected();
-      if (cur?.type === 'bot' && t.value.trim()) api('/api/bots/upsert', { id: cur.item.id, name: t.value.trim() });
+      const b = activeBot();
+      if (b && t.value.trim()) api('/api/bots/upsert', { id: b.id, name: t.value.trim() });
     } else if (t.id === 'drawerBotSection') {
-      const cur = getSelected();
-      if (cur?.type === 'bot') {
-        api('/api/bots/upsert', { id: cur.item.id, sectionId: t.value || null }).then(() => showToast('Section updated'));
-      }
+      const b = activeBot();
+      if (b) api('/api/bots/upsert', { id: b.id, sectionId: t.value || null }).then(() => showToast('Section updated'));
     } else if (t.id === 'drawerBotModel') {
-      const cur = getSelected();
-      if (cur?.type === 'bot') {
-        api('/api/bots/upsert', { id: cur.item.id, model: t.value || 'auto' }).then(() => showToast('Default model updated'));
-      }
-    } else if (t.id === 'composerModelSelect') {
-      const cur = getSelected();
-      if (cur) {
-        ui.threadModel = ui.threadModel || {};
-        ui.threadModel[cur.item.id] = t.value;
-      }
-    } else if (t.dataset?.muteMem) {
-      const cur = getSelected();
-      if (cur?.type === 'bot') {
-        api('/api/memories/upsert', { botId: cur.item.id, memoryId: t.dataset.muteMem, enabled: t.checked });
-      }
+      const b = activeBot();
+      if (b) api('/api/bots/upsert', { id: b.id, model: t.value || 'auto' }).then(() => showToast('Response style updated'));
     } else if (t.dataset?.toggleBotSkill) {
-      const cur = getSelected();
-      if (cur?.type === 'bot') {
+      const b = activeBot();
+      if (b) {
         const slug = t.dataset.toggleBotSkill;
-        const nextSkills = t.checked
-          ? Array.from(new Set([...(cur.item.skills || []), slug]))
-          : (cur.item.skills || []).filter((s) => s !== slug);
-        api('/api/bots/upsert', { id: cur.item.id, skills: nextSkills }).then(() => showToast(t.checked ? `Assigned /${slug}` : `Unassigned /${slug}`));
+        const nextSkills = t.checked ? Array.from(new Set([...(b.skills || []), slug])) : (b.skills || []).filter((s) => s !== slug);
+        api('/api/bots/upsert', { id: b.id, skills: nextSkills }).then(() => showToast(t.checked ? 'Skill enabled' : 'Skill disabled'));
       }
     } else if (t.id === 'drawerGroupName') {
       const cur = getSelected();
       if (cur?.type === 'group' && t.value.trim()) api('/api/groups/upsert', { id: cur.item.id, name: t.value.trim() });
     } else if (t.id === 'drawerGroupSection') {
       const cur = getSelected();
-      if (cur?.type === 'group') api('/api/groups/upsert', { id: cur.item.id, sectionId: t.value || null }).then(() => showToast('Group section updated'));
+      if (cur?.type === 'group') api('/api/groups/upsert', { id: cur.item.id, sectionId: t.value || null }).then(() => showToast('Section updated'));
     } else if (t.id === 'drawerGroupMode') {
       const cur = getSelected();
-      if (cur?.type === 'group') api('/api/groups/upsert', { id: cur.item.id, responderMode: t.value }).then(() => showToast('Responder mode updated'));
+      if (cur?.type === 'group') api('/api/groups/upsert', { id: cur.item.id, responderMode: t.value }).then(() => showToast('Updated'));
     } else if (t.id === 'drawerGroupLead') {
       const cur = getSelected();
       if (cur?.type === 'group') api('/api/groups/upsert', { id: cur.item.id, leadBotId: t.value });
@@ -1315,8 +1265,7 @@ function bindEvents() {
       ui.pkgDlg.scope = t.value;
       refreshPackageExport();
     } else if (t.id === 'pkgFileInput' && t.files?.[0] && ui.pkgDlg) {
-      const file = t.files[0];
-      file.text().then((txt) => {
+      t.files[0].text().then((txt) => {
         ui.pkgDlg.importText = txt;
         if ($('pkgImportInput')) $('pkgImportInput').value = txt;
         return api('/api/packages/import', { markdown: txt, dryRun: true });
@@ -1334,7 +1283,7 @@ function bindEvents() {
     if (cb) Promise.resolve(cb()).catch((err) => showToast(err.message));
   });
 
-  // Composer input
+  // Composer keyboard handling
   const ta = $('composerInput');
   ta.addEventListener('input', () => {
     autosize();
@@ -1349,7 +1298,12 @@ function bindEvents() {
       if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); insertMention(ui.mentionIdx); return; }
       if (e.key === 'Escape') { e.preventDefault(); $('mentionPicker').hidden = true; return; }
     }
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (ui.sendWithMeta) {
+      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+        e.preventDefault();
+        if (ta.value.trim()) sendText(ta.value);
+      }
+    } else if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       if (ta.value.trim()) sendText(ta.value);
     }
@@ -1367,9 +1321,25 @@ function bindEvents() {
   document.addEventListener('keydown', (e) => {
     const meta = e.metaKey || e.ctrlKey;
     const k = e.key.toLowerCase();
-    if (e.key === 'Escape') { closePopovers(); return; }
+    if (e.key === 'Escape') {
+      if (ui.findOpen) closeFindInChat();
+      closePopovers();
+      return;
+    }
     if (!meta) return;
     if (k === 'k') { e.preventDefault(); openPalette(); }
+    else if (k === 'f' && !e.shiftKey && (getBots().length || getGroups().length)) { e.preventDefault(); openFindInChat(); }
+    else if (k === 'b' && !e.shiftKey && (getBots().length || getGroups().length)) {
+      e.preventDefault();
+      ui.sidebarCollapsed = !ui.sidebarCollapsed;
+      savePref('sidebarCollapsed', ui.sidebarCollapsed);
+      syncShell();
+    }
+    else if (k === 't' && !e.shiftKey) {
+      const cur = getSelected();
+      const owner = cur?.bot || (cur?.type === 'bot' ? cur.item : null);
+      if (owner) { e.preventDefault(); openSubthreadDlg({ botId: owner.id }); }
+    }
     else if (k === 'r' && !e.shiftKey) { e.preventDefault(); openRoutinesHubDlg(); }
     else if (k === 'n' && e.shiftKey) { e.preventDefault(); openNewGroupDlg(); }
     else if (k === 'n') { e.preventDefault(); openCreateBotDlg(); }
@@ -1399,16 +1369,10 @@ function connectLiveEvents() {
     es.addEventListener('version', (ev) => {
       try {
         const d = JSON.parse(ev.data || '{}');
-        if (!snapshot || d.version !== snapshot.version || d.bootId !== snapshot.bootId) {
-          poll();
-        }
-      } catch {
-        poll();
-      }
+        if (!snapshot || d.version !== snapshot.version || d.bootId !== snapshot.bootId) poll();
+      } catch { poll(); }
     });
-  } catch {
-    // fallback polling remains active
-  }
+  } catch { /* polling fallback remains active */ }
 }
 
 bindEvents();

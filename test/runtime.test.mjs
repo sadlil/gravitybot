@@ -9,18 +9,28 @@ test.after(() => env.cleanup());
 
 const {
   answerQuestionCard,
+  appendMessage,
+  bindConversation,
   createBotSubthread,
   createQuestionCard,
   findBot,
   findGroup,
   findThread,
   loadState,
+  mutateState,
   upsertBot,
   upsertGroup
 } = await import('../src/store/index.mjs');
 const { createApprovalCard } = await import('../src/approvals/index.mjs');
 const { parseTranscriptTurns } = await import('../src/runtime/transcript.mjs');
-const { cancelThreadTurns, delegateTaskToSubthread, findMentionedBots, sendChatMessage } = await import('../src/runtime/executor.mjs');
+const {
+  cancelThreadTurns,
+  delegateTaskToSubthread,
+  findMentionedBots,
+  sendChatMessage,
+  syncConversationTranscript,
+  syncPendingTurns
+} = await import('../src/runtime/executor.mjs');
 
 test('transcript parser extracts tool steps, final reply, and library files/links', () => {
   const convId = 'conv-transcript-sample';
@@ -186,4 +196,136 @@ test('sub-thread delegation posts linked task card, smart group room routes by e
   const { result: answered } = answerQuestionCard(qCard.id, 'Expand/contract');
   assert.equal(answered.status, 'answered');
   assert.equal(answered.answer, 'Expand/contract');
+});
+
+test('follow-up SYSTEM_MESSAGE turns from send-message split cleanly and deliver without getting stuck', () => {
+  const convId = 'conv-followup-sysmsg';
+  const logsDir = join(env.brainDir, convId, '.system_generated', 'logs');
+  mkdirSync(logsDir, { recursive: true });
+  const transcriptFile = join(logsDir, 'transcript_full.jsonl');
+  const lines = [
+    { step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', created_at: '2026-11-23T16:43:00Z', content: 'Check email' },
+    { step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', tool_calls: [{ name: 'list_plugin_accounts', args: {} }] },
+    { step_index: 2, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', created_at: '2026-11-23T16:43:03Z', content: 'Add Gmail first.' },
+    // Low-priority host notice must NOT split turns
+    { step_index: 3, source: 'SYSTEM', type: 'SYSTEM_MESSAGE', status: 'DONE', content: '[Message] priority=MESSAGE_PRIORITY_LOW content=[BROWSER_HOST_FACTS]' },
+    // Real follow-up message sent via `agentapi send-message`
+    { step_index: 4, source: 'SYSTEM', type: 'SYSTEM_MESSAGE', status: 'DONE', created_at: '2026-11-23T16:59:11Z', content: '<SYSTEM_MESSAGE>\n[Message] timestamp=2026-11-23T16:59:11Z sender=system priority=MESSAGE_PRIORITY_HIGH content=okay added.\n</SYSTEM_MESSAGE>' },
+    { step_index: 5, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', tool_calls: [{ name: 'run_command', args: { toolSummary: 'Verify Gmail CLI' } }] },
+    { step_index: 6, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', created_at: '2026-11-23T16:59:24Z', content: 'Gmail is installed — please sign in.' }
+  ];
+  writeFileSync(transcriptFile, lines.map((l) => JSON.stringify(l)).join('\n') + '\n');
+
+  const turns = parseTranscriptTurns(convId, { transcriptPath: transcriptFile });
+  assert.equal(turns.length, 2);
+  assert.equal(turns[0].finalReply, 'Add Gmail first.');
+  assert.equal(turns[1].userStepIndex, 4);
+  assert.equal(turns[1].finalStepIndex, 6);
+  assert.equal(turns[1].finalReply, 'Gmail is installed — please sign in.');
+
+  // Wire a bot with a running turn 1 pointing at this conversation and verify syncConversationTranscript delivers it cleanly
+  const { result: bot } = upsertBot({ name: 'FollowUpBot', instructions: 'Test follow-ups' });
+  const { result: actMsg } = appendMessage(bot.id, {
+    role: 'activity',
+    fromBotId: bot.id,
+    text: '',
+    conversationId: convId,
+    activity: { state: 'working', startedAt: '2026-11-23T16:59:11Z', finishedAt: null, steps: [] }
+  });
+  mutateState((s) => {
+    const b = bindConversation(convId, { botId: bot.id, kind: 'direct', transcriptPath: transcriptFile }).result;
+    b.turns = [
+      { id: 't0', expectedTurnIndex: 0, status: 'done', deliveredStepIndex: 2, matchedUserStepIndex: 0 },
+      {
+        id: 't1',
+        expectedTurnIndex: 1,
+        afterStepIndex: 2,
+        activityMsgId: actMsg.id,
+        targetThreadId: bot.id,
+        targetType: 'bot',
+        botId: bot.id,
+        startedAt: '2026-11-23T16:59:11Z',
+        status: 'running',
+        syncedStepCount: 0
+      }
+    ];
+    findBot(s, bot.id).status = 'working';
+  });
+
+  const synced = syncConversationTranscript(convId);
+  assert.equal(synced?.length, 1);
+  assert.equal(synced[0].status, 'done');
+
+  const updatedBot = findBot(loadState(), bot.id);
+  assert.equal(updatedBot.status, 'idle');
+  assert.equal(updatedBot.messages.find((m) => m.id === actMsg.id)?.activity?.state, 'done');
+  assert.ok(updatedBot.messages.some((m) => m.role === 'bot' && m.text === 'Gmail is installed — please sign in.'));
+});
+
+test('stopped silent turns and orphaned working activities finalize cleanly instead of hanging', () => {
+  const convId = 'conv-silent-stop';
+  const logsDir = join(env.brainDir, convId, '.system_generated', 'logs');
+  mkdirSync(logsDir, { recursive: true });
+  const transcriptFile = join(logsDir, 'transcript_full.jsonl');
+  writeFileSync(
+    transcriptFile,
+    [
+      JSON.stringify({ step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', created_at: '2026-11-23T17:00:00Z', content: 'Run check' }),
+      JSON.stringify({ step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', tool_calls: [{ name: 'read_file', args: { Path: '/tmp/a.txt' } }] })
+    ].join('\n') + '\n'
+  );
+
+  const { result: bot } = upsertBot({ name: 'RecoveryBot', instructions: 'Recover stuck turns' });
+  const oldTs = new Date(Date.now() - 30_000).toISOString();
+  const { result: stopAct } = appendMessage(bot.id, {
+    role: 'activity',
+    fromBotId: bot.id,
+    text: '',
+    conversationId: convId,
+    activity: { state: 'working', startedAt: oldTs, finishedAt: null, steps: [] }
+  });
+  const { result: orphanAct } = appendMessage(bot.id, {
+    role: 'activity',
+    fromBotId: bot.id,
+    text: '',
+    conversationId: 'conv-gone',
+    activity: { state: 'working', startedAt: oldTs, finishedAt: null, steps: [] }
+  });
+
+  mutateState((s) => {
+    const b = bindConversation(convId, { botId: bot.id, kind: 'direct', transcriptPath: transcriptFile }).result;
+    b.turns = [
+      {
+        id: 't_stop',
+        expectedTurnIndex: 0,
+        afterStepIndex: -1,
+        activityMsgId: stopAct.id,
+        targetThreadId: bot.id,
+        targetType: 'bot',
+        botId: bot.id,
+        startedAt: oldTs,
+        status: 'running',
+        syncedStepCount: 0
+      }
+    ];
+    findBot(s, bot.id).status = 'working';
+  });
+
+  // Stop hook fires before any prose reply -> marks stopSeenAt
+  syncConversationTranscript(convId, { stopped: true });
+  const afterStop = loadState().conversationBindings[convId].turns[0];
+  assert.ok(afterStop.stopSeenAt);
+
+  // Simulate grace period elapsed -> syncPendingTurns finalizes both the stopped turn and the orphaned activity
+  mutateState((s) => {
+    s.conversationBindings[convId].turns[0].stopSeenAt = new Date(Date.now() - 10_000).toISOString();
+  });
+  syncPendingTurns();
+
+  const finalState = loadState();
+  const finalBot = findBot(finalState, bot.id);
+  assert.equal(finalState.conversationBindings[convId].turns[0].status, 'done');
+  assert.equal(finalBot.status, 'idle');
+  assert.equal(finalBot.messages.find((m) => m.id === stopAct.id)?.activity?.state, 'done');
+  assert.equal(finalBot.messages.find((m) => m.id === orphanAct.id)?.activity?.state, 'done');
 });

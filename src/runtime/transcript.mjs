@@ -136,8 +136,34 @@ function loadFullStepsByIndex(compactFilePath) {
   return byIdx;
 }
 
+function isFollowUpTurnStep(step, currentTurn) {
+  if (!step) return false;
+  if (step.type === 'USER_INPUT') return true;
+  if (step.type !== 'SYSTEM_MESSAGE') return false;
+  const content = String(step.content || '');
+  if (!content) return false;
+  // Ignore low-priority host telemetry / task cancellation notices
+  if (
+    content.includes('[BROWSER_HOST_FACTS') ||
+    /priority=MESSAGE_PRIORITY_LOW\b/i.test(content) ||
+    /Tool execution was canceled/i.test(content)
+  ) {
+    return false;
+  }
+  // Antigravity records `agentapi send-message` follow-ups as SYSTEM_MESSAGE with sender=system
+  if (/\[Message\]\s+timestamp=[^\s]+\s+sender=system\b/i.test(content)) {
+    return true;
+  }
+  // Any other high-priority message that wakes up a conversation after the previous turn already finished
+  if (currentTurn?.finalReply && /\[Message\]\s+timestamp=[^\s]+/i.test(content)) {
+    return true;
+  }
+  return false;
+}
+
 export function parseTranscriptTurns(conversationId, options = {}) {
   const explicitPath = typeof options === 'string' ? options : options?.transcriptPath || null;
+  const bypassCache = typeof options === 'object' && Boolean(options?.bypassCache);
   const filePath = getTranscriptPath(conversationId, { explicitPath, preferFull: false });
   if (!filePath) return [];
 
@@ -145,8 +171,10 @@ export function parseTranscriptTurns(conversationId, options = {}) {
   try {
     const st = statSync(filePath);
     cacheKey = `${st.mtimeMs}:${st.size}`;
-    const hit = transcriptCache.get(filePath);
-    if (hit && hit.key === cacheKey) return hit.turns;
+    if (!bypassCache) {
+      const hit = transcriptCache.get(filePath);
+      if (hit && hit.key === cacheKey) return hit.turns;
+    }
   } catch {
     return [];
   }
@@ -179,15 +207,17 @@ export function parseTranscriptTurns(conversationId, options = {}) {
       const hydrated = fullByIdx.get(idx);
       if (hydrated) step = hydrated;
     }
-    if (step.type === 'USER_INPUT') {
+    if (isFollowUpTurnStep(step, current)) {
       current = {
         turnIndex: turns.length,
         userStepIndex: idx,
+        maxStepIndex: idx,
         startedAt: step.created_at || null,
         finishedAt: null,
         steps: [],
         libraryItems: [],
         finalReply: null,
+        sawFinalStep: false,
         finalStepIndex: null,
         lastError: null,
         hadReplyAfterError: false
@@ -197,6 +227,7 @@ export function parseTranscriptTurns(conversationId, options = {}) {
       continue;
     }
     if (!current) continue;
+    if (idx > current.maxStepIndex) current.maxStepIndex = idx;
 
     if (step.type === 'ERROR_MESSAGE') {
       const errText = String(step.error || step.content || 'Execution error').trim();
@@ -218,13 +249,14 @@ export function parseTranscriptTurns(conversationId, options = {}) {
           }
         }
         current.hadReplyAfterError = true;
-      } else if (step.status === 'DONE' && typeof step.content === 'string' && step.content.trim()) {
+      } else if ((!step.status || step.status === 'DONE') && typeof step.content === 'string' && step.content.trim()) {
         const cleaned = cleanReplyText(step.content);
+        current.sawFinalStep = true;
+        current.finalStepIndex = idx;
+        current.finishedAt = step.created_at || null;
+        current.hadReplyAfterError = true;
         if (cleaned) {
           current.finalReply = cleaned;
-          current.finalStepIndex = idx;
-          current.finishedAt = step.created_at || null;
-          current.hadReplyAfterError = true;
           for (const link of extractLinksFromText(cleaned, conversationId)) {
             current.libraryItems.push(link);
           }

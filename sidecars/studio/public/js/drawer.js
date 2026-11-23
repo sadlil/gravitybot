@@ -264,34 +264,24 @@ function renderDrawer(force = false) {
           : ''
       }
 
-      <div class="gb-panel-section">
-        <span class="gb-sec-title">Computer</span>
-        <div class="gb-nav-group">
-          <div class="gb-nav-row">
-            <div class="gb-nav-row-left">
-              <span style="color:var(--text-3);display:inline-flex">${iconSvg('monitor', 15)}</span>
-              <div class="gb-nav-row-meta">
-                <span class="gb-nav-row-title">${esc(activeCompMeta.label)}${cur.item.computerOverride ? ` · Chat: ${esc(friendlyComputerMode(cur.item.computerOverride))}` : ''}</span>
-                <span class="gb-nav-row-sub">${
-                  pendingTakeovers.length
-                    ? esc(pendingTakeovers[0].title || 'Sign-in needed')
-                    : bot.status === 'working'
-                      ? esc(bot.statusText || comp.currentUrl || 'Working…')
-                      : comp.currentUrl
-                        ? esc(comp.currentUrl)
-                        : comp.mode === 'off'
-                          ? 'Chat only'
-                          : 'Ready'
-                }</span>
+      ${
+        pendingTakeovers.length || (comp.mode !== 'off' && bot.status === 'working' && (comp.currentUrl || comp.lastScreenPath))
+          ? `<div class="gb-panel-section">
+              <div class="gb-nav-group">
+                <div class="gb-nav-row">
+                  <div class="gb-nav-row-left">
+                    <span style="color:var(--text-3);display:inline-flex">${iconSvg('globe', 15)}</span>
+                    <div class="gb-nav-row-meta">
+                      <span class="gb-nav-row-title">${esc(pendingTakeovers.length ? pendingTakeovers[0].title || 'Sign in needed' : 'Using browser')}</span>
+                      <span class="gb-nav-row-sub">${esc(comp.currentUrl || bot.statusText || 'Active now')}</span>
+                    </div>
+                  </div>
+                  <button type="button" class="gb-btn gb-btn-primary gb-btn-sm" id="btnWatchConv" data-watch-comp="${esc(bot.id)}">${pendingTakeovers.length ? 'Sign in' : 'Watch'}</button>
+                </div>
               </div>
-            </div>
-            <div class="gb-receipt-actions">
-              ${comp.mode !== 'off' ? `<button type="button" class="gb-btn gb-btn-sm" id="btnWatchConv" data-watch-comp="${esc(bot.id)}">Watch</button>` : ''}
-              <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-drawer-tab="computer">Files &amp; setup</button>
-            </div>
-          </div>
-        </div>
-      </div>
+            </div>`
+          : ''
+      }
 
       <div class="gb-panel-section">
         <span class="gb-sec-title">Instructions</span>
@@ -352,130 +342,135 @@ function renderDrawer(force = false) {
     `;
   } else if (tab === 'computer') {
     const frames = Array.isArray(comp.screenHistory) ? comp.screenHistory : [];
-    const maxFrameIdx = Math.max(0, frames.length - 1);
-    const curFrameIdx = typeof ui.compFrameIdx === 'number' && ui.compFrameIdx >= 0 && ui.compFrameIdx <= maxFrameIdx ? ui.compFrameIdx : maxFrameIdx;
-    const activeFrame = frames[curFrameIdx] || (comp.lastScreenPath ? { path: comp.lastScreenPath, url: comp.currentUrl, label: comp.currentUrl || 'Screen preview' } : null);
+    const activeFrame = frames.at(-1) || (comp.lastScreenPath ? { path: comp.lastScreenPath, url: comp.currentUrl } : null);
     const frameSrc = activeFrame?.path ? withTokenUrl(`/api/artifact-embed?path=${encodeURIComponent(activeFrame.path)}`) : '';
+    const showLiveCard = Boolean(
+      comp.mode !== 'off' && (bot.status === 'working' || pendingTakeovers.length > 0 || frameSrc)
+    );
     const scope = ui.compScope === 'shared' ? 'shared' : 'bot';
     const subpath = ui.compSubpath || '';
-    const fileList = ui.compFiles && (ui.compFiles.scope === scope) ? ui.compFiles : null;
+    const fileList = ui.compFiles && ui.compFiles.scope === scope ? ui.compFiles : null;
     const entries = fileList?.entries || [];
-    const stagedList = fileList?.stagedUploads || [];
-    const recentCmds = (comp.recentCommands || []).slice(-6).reverse();
-    const visitedUrls = (comp.visitedOrigins || []).slice(-6).reverse();
+    const recentCmds = (comp.recentCommands || []).slice(-5).reverse();
+    const visitedUrls = (comp.visitedOrigins || []).slice(-5).reverse();
+
+    const visibleModes = isAdvanced || comp.mode === 'container'
+      ? compModes
+      : compModes.filter((m) => m.id !== 'container');
+
+    const modeHint =
+      comp.mode === 'off'
+        ? 'Chat and memory only'
+        : comp.mode === 'browser'
+          ? 'Web browsing and files'
+          : comp.mode === 'host'
+            ? comp.hostConsentGrantedAt
+              ? 'Can work in folders on this Mac'
+              : 'Asks once before working on this Mac'
+            : comp.mode === 'container'
+              ? comp.containerTarget || 'Isolated container or SSH host'
+              : 'Isolated workspace, browser & files';
 
     tabBodyHtml = `
-      <div class="gb-panel-section">
-        <div class="gb-panel-section-head">
-          <span class="gb-sec-title">Screen &amp; browser</span>
-          <div class="gb-receipt-actions">
-            ${comp.mode === 'host' && comp.hostConsentGrantedAt ? `<button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnCaptureHostScreen">Capture</button>` : ''}
-            ${comp.mode !== 'off' ? `<button type="button" class="gb-btn gb-btn-primary gb-btn-sm" data-watch-comp="${esc(bot.id)}">${iconSvg('monitor', 12)}<span>Watch &amp; control</span></button>` : ''}
-          </div>
-        </div>
-
-        <div class="gb-comp-screen-card" ${comp.mode !== 'off' ? `data-watch-comp="${esc(bot.id)}" style="cursor:pointer" title="Click to open ${esc(bot.name)}'s interactive Computer window"` : ''}>
-          <div class="gb-comp-chrome">
-            <span class="gb-comp-chrome-url" title="${esc(activeFrame?.url || comp.currentUrl || activeCompMeta.label)}">
-              ${iconSvg(comp.currentUrl ? 'globe' : 'monitor', 12)}
-              <span class="gb-mono">${esc(activeFrame?.url || comp.currentUrl || activeCompMeta.label)}</span>
-            </span>
-            <span class="gb-run-pill ${pendingTakeovers.length ? 'running' : comp.status === 'working' ? 'running' : 'succeeded'}">
-              ${esc(pendingTakeovers.length ? 'Sign-in needed' : comp.status === 'working' ? 'Working' : comp.mode === 'off' ? 'Off' : 'Ready')}
-            </span>
-          </div>
-          ${
-            frameSrc
-              ? `<div class="gb-comp-viewport">
-                  <img src="${esc(frameSrc)}" alt="Screen preview for ${esc(bot.name)}" loading="lazy" />
-                </div>`
-              : `<div class="gb-comp-empty">
-                  ${mascotSvg(bot.mascot, bot.color, 34)}
-                  <div class="gb-comp-empty-title">${esc(comp.mode === 'off' ? 'Computer is off' : `${bot.name}'s ${activeCompMeta.label}`)}</div>
-                  <div class="gb-comp-empty-sub">${esc(
-                    comp.mode === 'off'
-                      ? 'Switch Works on below when you want this Bot to browse, run scripts, or manage files.'
-                      : 'Live browser screenshots appear here automatically as your Bot navigates pages. Preview never grants host control.'
-                  )}</div>
-                </div>`
-          }
-          ${
-            frames.length > 1
-              ? `<div class="gb-comp-scrubber">
-                  <button type="button" class="gb-mini-btn" data-frame-step="-1" aria-label="Previous frame">${iconSvg('chevronDown', 12)}</button>
-                  <span class="gb-mono" style="font-size:11.5px;color:var(--text-2)">Frame ${curFrameIdx + 1} / ${frames.length}</span>
-                  <button type="button" class="gb-mini-btn" data-frame-step="1" aria-label="Next frame">${iconSvg('arrowUp', 12)}</button>
-                </div>`
-              : ''
-          }
-        </div>
-      </div>
-
       ${
-        cur.type !== 'group' && cur.item.computerOverride
-          ? `<div class="gb-idea-card">
-              <div class="gb-row-top">
-                <span class="gb-item-title">${iconSvg('monitor', 13)} This chat works on ${esc(friendlyComputerMode(cur.item.computerOverride))}</span>
-                <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-clear-comp-override="1">Follow Bot</button>
+        showLiveCard
+          ? `<div class="gb-panel-section">
+              <div class="gb-panel-section-head">
+                <span class="gb-sec-title">Live view</span>
+                <button type="button" class="gb-btn gb-btn-primary gb-btn-sm" data-watch-comp="${esc(bot.id)}">${pendingTakeovers.length ? 'Sign in' : 'Watch'}</button>
               </div>
-              <div class="gb-muted-copy">${esc(bot.name)}'s default remains ${esc(activeCompMeta.label)}.</div>
+              <div class="gb-comp-screen-card" data-watch-comp="${esc(bot.id)}" style="cursor:pointer">
+                <div class="gb-comp-chrome">
+                  <span class="gb-comp-chrome-url">
+                    ${iconSvg('globe', 12)}
+                    <span class="gb-mono">${esc(activeFrame?.url || comp.currentUrl || bot.statusText || 'Active session')}</span>
+                  </span>
+                  <span class="gb-run-pill running">${esc(pendingTakeovers.length ? 'Waiting for you' : 'Working')}</span>
+                </div>
+                ${
+                  frameSrc
+                    ? `<div class="gb-comp-viewport">
+                        <img src="${esc(frameSrc)}" alt="Live screen for ${esc(bot.name)}" loading="lazy" />
+                      </div>`
+                    : ''
+                }
+              </div>
             </div>`
           : ''
       }
 
       <div class="gb-panel-section">
-        <span class="gb-sec-title">Placement</span>
+        <span class="gb-sec-title">Setup</span>
         <div class="gb-nav-group">
           <div class="gb-nav-row">
-            <label for="drawerCompMode">Works on</label>
+            <div class="gb-nav-row-meta">
+              <label for="drawerCompMode" class="gb-nav-row-title">Works on</label>
+              <span class="gb-nav-row-sub">${esc(modeHint)}</span>
+            </div>
             <select id="drawerCompMode" class="gb-nav-select">
-              ${compModes.map((m) => `<option value="${esc(m.id)}" ${(comp.mode || 'workspace') === m.id ? 'selected' : ''}>${esc(m.label)}</option>`).join('')}
+              ${visibleModes.map((m) => `<option value="${esc(m.id)}" ${(comp.mode || 'workspace') === m.id ? 'selected' : ''}>${esc(m.label)}</option>`).join('')}
             </select>
           </div>
-          <div class="gb-nav-row">
-            <span class="gb-nav-row-sub" style="white-space:normal">${esc(activeCompMeta.summary)}</span>
-          </div>
-        </div>
 
-        ${
-          comp.mode === 'host'
-            ? `<div class="gb-comp-subbox">
-                <div class="gb-row-top">
-                  <span class="gb-item-title">${comp.hostConsentGrantedAt ? 'Approved on This Mac' : 'Needs your consent on This Mac'}</span>
+          ${
+            cur.type !== 'group' && cur.item.computerOverride
+              ? `<div class="gb-nav-row">
+                  <div class="gb-nav-row-meta">
+                    <span class="gb-nav-row-title">This chat</span>
+                    <span class="gb-nav-row-sub">${esc(friendlyComputerMode(cur.item.computerOverride))}</span>
+                  </div>
+                  <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-clear-comp-override="1">Reset</button>
+                </div>`
+              : ''
+          }
+
+          ${
+            comp.mode === 'host'
+              ? `<div class="gb-nav-row">
+                  <div class="gb-nav-row-meta">
+                    <span class="gb-nav-row-title">This Mac access</span>
+                    <span class="gb-nav-row-sub">${comp.hostConsentGrantedAt ? 'Approved under Auto-Review' : 'Needs one-time approval'}</span>
+                  </div>
                   ${
                     comp.hostConsentGrantedAt
                       ? `<button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnRevokeHostConsent">Revoke</button>`
-                      : `<button type="button" class="gb-btn gb-btn-primary gb-btn-sm" id="btnGrantHostConsent">Allow on This Mac</button>`
+                      : `<button type="button" class="gb-btn gb-btn-primary gb-btn-sm" id="btnGrantHostConsent">Allow</button>`
                   }
+                </div>`
+              : ''
+          }
+        </div>
+
+        ${
+          comp.mode === 'host' && (isAdvanced || (comp.allowedPaths || []).length > 0)
+            ? `<details class="gb-details" ${(comp.allowedPaths || []).length ? 'open' : ''}>
+                <summary>Folder scope${(comp.allowedPaths || []).length ? ` (${comp.allowedPaths.length})` : ''}</summary>
+                <div class="gb-stack" style="margin-top:8px">
+                  ${
+                    (comp.allowedPaths || []).length
+                      ? `<div class="gb-mem-badges">${comp.allowedPaths
+                          .map(
+                            (p) => `<span class="gb-chip"><span class="gb-mono" style="font-size:11px">${esc(p)}</span><button type="button" data-rm-host-path="${esc(p)}" aria-label="Remove ${esc(p)}">${iconSvg('close', 11)}</button></span>`
+                          )
+                          .join('')}</div>`
+                      : ''
+                  }
+                  <form id="formCompHostPath" class="gb-select-row">
+                    <label for="compHostPathInput" class="visually-hidden">Approved folder path</label>
+                    <input type="text" id="compHostPathInput" class="gb-input gb-mono" placeholder="/Users/you/Projects/app" />
+                    <button type="submit" class="gb-btn gb-btn-sm">Add</button>
+                  </form>
                 </div>
-                <span class="gb-item-sub" style="white-space:normal">Optional folder scope (leave empty to allow user-requested folders under Auto-Review):</span>
-                ${
-                  (comp.allowedPaths || []).length
-                    ? `<div class="gb-mem-badges">${comp.allowedPaths
-                        .map(
-                          (p) => `<span class="gb-chip"><span class="gb-mono" style="font-size:11px">${esc(p)}</span><button type="button" data-rm-host-path="${esc(p)}" aria-label="Remove ${esc(p)}">${iconSvg('close', 11)}</button></span>`
-                        )
-                        .join('')}</div>`
-                    : ''
-                }
-                <form id="formCompHostPath" class="gb-select-row">
-                  <label for="compHostPathInput" class="visually-hidden">Approved folder path</label>
-                  <input type="text" id="compHostPathInput" class="gb-input gb-mono" placeholder="/Users/you/Projects/app" />
-                  <button type="submit" class="gb-btn gb-btn-sm">Add</button>
-                </form>
-              </div>`
+              </details>`
             : ''
         }
 
         ${
           comp.mode === 'container'
-            ? `<form id="formCompContainer" class="gb-comp-subbox">
-                <label for="compContainerInput" class="gb-item-title">Container or SSH target</label>
-                <span class="gb-item-sub" style="white-space:normal">Format: <code class="gb-mono">docker:name</code>, <code class="gb-mono">podman:name</code>, or <code class="gb-mono">ssh:my-vps</code></span>
-                <div class="gb-select-row">
-                  <input type="text" id="compContainerInput" class="gb-input gb-mono" value="${esc(comp.containerTarget || '')}" placeholder="docker:gravitybot-sandbox" />
-                  <button type="submit" class="gb-btn gb-btn-sm">Save</button>
-                </div>
+            ? `<form id="formCompContainer" class="gb-select-row" style="margin-top:4px">
+                <label for="compContainerInput" class="visually-hidden">Container or SSH target</label>
+                <input type="text" id="compContainerInput" class="gb-input gb-mono" value="${esc(comp.containerTarget || '')}" placeholder="docker:sandbox or ssh:host" />
+                <button type="submit" class="gb-btn gb-btn-sm">Save</button>
               </form>`
             : ''
         }
@@ -485,29 +480,19 @@ function renderDrawer(force = false) {
         comp.mode !== 'off'
           ? `<div class="gb-panel-section">
               <div class="gb-panel-section-head">
-                <div class="gb-comp-scope-tabs" role="tablist" aria-label="Drive scope">
-                  <button type="button" class="gb-comp-scope-btn ${scope === 'bot' ? 'active' : ''}" data-comp-scope="bot" role="tab" aria-selected="${scope === 'bot'}">My files</button>
-                  <button type="button" class="gb-comp-scope-btn ${scope === 'shared' ? 'active' : ''}" data-comp-scope="shared" role="tab" aria-selected="${scope === 'shared'}">Team shared</button>
+                <div class="gb-comp-scope-tabs" role="tablist" aria-label="Files">
+                  <button type="button" class="gb-comp-scope-btn ${scope === 'bot' ? 'active' : ''}" data-comp-scope="bot" role="tab" aria-selected="${scope === 'bot'}">${esc(bot.name)}</button>
+                  <button type="button" class="gb-comp-scope-btn ${scope === 'shared' ? 'active' : ''}" data-comp-scope="shared" role="tab" aria-selected="${scope === 'shared'}">Shared</button>
                 </div>
-                <div class="gb-receipt-actions">
-                  <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnCompUpload">${iconSvg('upload', 12)}<span>Upload</span></button>
-                  <input type="file" id="compFileInput" hidden aria-label="Upload file to drive" />
-                </div>
+                <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnCompUpload">+ Add</button>
+                <input type="file" id="compFileInput" hidden aria-label="Add file" />
               </div>
 
               ${
                 subpath
                   ? `<div class="gb-comp-crumb">
-                      <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-comp-dir="">Root</button>
-                      <span class="gb-mono" style="font-size:11.5px;color:var(--text-3)">/ ${esc(subpath)}</span>
-                    </div>`
-                  : ''
-              }
-
-              ${
-                stagedList.length
-                  ? `<div class="gb-comp-staged-bar">
-                      <span>${iconSvg('globe', 12)} Staged for Browser upload: <strong>${esc(stagedList.join(', '))}</strong></span>
+                      <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-comp-dir="">← Back</button>
+                      <span class="gb-item-sub">${esc(subpath)}</span>
                     </div>`
                   : ''
               }
@@ -521,23 +506,23 @@ function renderDrawer(force = false) {
                           if (ent.kind === 'dir') {
                             return `<div class="gb-item-row click" data-comp-dir="${esc(ent.relPath)}">
                               <span class="gb-menu-label">${iconSvg('folder', 14)}<span class="gb-item-title">${esc(ent.name)}</span></span>
-                              <span class="gb-item-sub">Folder</span>
+                              <span class="gb-item-sub">${iconSvg('chevronRight', 12)}</span>
                             </div>`;
                           }
                           const dlHref = withTokenUrl(
                             `/api/computer/download?botId=${encodeURIComponent(bot.id)}&scope=${encodeURIComponent(scope)}&path=${encodeURIComponent(ent.relPath)}`
                           );
                           return `<div class="gb-item-row">
-                            <button type="button" class="gb-btn-ghost" style="border:none;padding:0;text-align:start;flex:1;min-width:0;display:flex;align-items:center;gap:7px" data-comp-preview="${esc(ent.relPath)}" title="Preview ${esc(ent.name)}">
+                            <button type="button" class="gb-btn-ghost" style="border:none;padding:0;text-align:start;flex:1;min-width:0;display:flex;align-items:center;gap:7px" data-comp-preview="${esc(ent.relPath)}">
                               ${iconSvg('file', 13)}
-                              <div style="min-width:0;flex:1">
-                                <div class="gb-item-title">${esc(ent.name)}</div>
-                                <div class="gb-item-sub">${esc(formatFileSize(ent.size))}</div>
-                              </div>
+                              <span class="gb-item-title">${esc(ent.name)}</span>
                             </button>
                             <div class="gb-receipt-actions">
-                              <button type="button" class="gb-mini-btn" data-comp-stage="${esc(ent.relPath)}" title="Stage for Browser upload" aria-label="Stage ${esc(ent.name)} for Browser">${iconSvg('globe', 12)}</button>
-                              <button type="button" class="gb-mini-btn" data-comp-share="${esc(ent.relPath)}" title="${scope === 'bot' ? 'Share to Team Drive' : `Copy to ${bot.name}'s Drive`}" aria-label="${scope === 'bot' ? 'Share to Team Drive' : 'Copy to Bot Drive'}">${iconSvg('share', 12)}</button>
+                              ${
+                                scope === 'bot'
+                                  ? `<button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-comp-share="${esc(ent.relPath)}" title="Share with all Bots">Share</button>`
+                                  : ''
+                              }
                               <a class="gb-mini-btn" href="${esc(dlHref)}" download="${esc(ent.name)}" title="Download" aria-label="Download ${esc(ent.name)}">${iconSvg('download', 12)}</a>
                               <button type="button" class="gb-mini-btn danger" data-comp-del="${esc(ent.relPath)}" title="Delete" aria-label="Delete ${esc(ent.name)}">${iconSvg('trash', 12)}</button>
                             </div>
@@ -545,22 +530,22 @@ function renderDrawer(force = false) {
                         })
                         .join('')}
                     </div>`
-                  : `<p class="gb-muted-copy">${scope === 'shared' ? 'Shared Team Drive is empty — drop files here so any Bot can read them.' : `No files in ${subpath || 'this folder'} yet.`}</p>`
+                  : `<p class="gb-muted-copy">${scope === 'shared' ? 'Shared files are available to every Bot.' : `Files ${esc(bot.name)} saves or downloads appear here.`}</p>`
               }
 
               ${
                 ui.compPreview && ui.compPreview.scope === scope
                   ? `<div class="gb-comp-preview-box">
                       <div class="gb-row-top">
-                        <span class="gb-item-title gb-mono">${esc(ui.compPreview.name)}</span>
+                        <span class="gb-item-title">${esc(ui.compPreview.name)}</span>
                         <button type="button" class="gb-mini-btn" id="btnCloseCompPreview" aria-label="Close preview">${iconSvg('close', 12)}</button>
                       </div>
                       ${
                         ui.compPreview.isImage
                           ? `<img class="gb-comp-preview-img" src="${esc(withTokenUrl(`/api/artifact-embed?path=${encodeURIComponent(ui.compPreview.absPath)}`))}" alt="${esc(ui.compPreview.name)}" />`
                           : ui.compPreview.content !== null
-                            ? `<pre class="gb-comp-preview-pre">${esc(ui.compPreview.content.slice(0, 4000))}${ui.compPreview.truncated || ui.compPreview.content.length > 4000 ? '\n…' : ''}</pre>`
-                            : `<div class="gb-item-sub">Binary file (${esc(formatFileSize(ui.compPreview.size))}) — use Download to inspect.</div>`
+                            ? `<pre class="gb-comp-preview-pre" tabindex="0"><code>${esc(ui.compPreview.content.slice(0, 4000))}${ui.compPreview.truncated || ui.compPreview.content.length > 4000 ? '\n…' : ''}</code></pre>`
+                            : `<div class="gb-item-sub">${esc(formatFileSize(ui.compPreview.size))} — click Download to open.</div>`
                       }
                     </div>`
                   : ''
@@ -570,9 +555,9 @@ function renderDrawer(force = false) {
       }
 
       ${
-        recentCmds.length || visitedUrls.length
+        isAdvanced && (recentCmds.length || visitedUrls.length)
           ? `<details class="gb-details">
-              <summary>Recent computer activity (${recentCmds.length + visitedUrls.length})</summary>
+              <summary>Recent activity (${recentCmds.length + visitedUrls.length})</summary>
               <div class="gb-list-stack" style="margin-top:8px">
                 ${visitedUrls
                   .map((u) => `<div class="gb-item-row"><span class="gb-menu-label" style="min-width:0">${iconSvg('globe', 12)}<span class="gb-item-sub gb-mono" style="color:var(--text-1)">${esc(u)}</span></span></div>`)

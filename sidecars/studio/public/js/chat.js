@@ -358,7 +358,7 @@ function renderTakeoverCard(m) {
         <span class="gb-apr-status ${statusCls}">${iconSvg(pending ? 'alert' : 'check', 11)}<span>${esc(statusLabel)}</span></span>
       </div>
       <div class="gb-apr-body">
-        ${shotUrl ? `<div class="gb-takeover-shot"><img src="${esc(shotUrl)}" alt="Paused browser view for ${esc(tk.origin || tk.title)}" loading="lazy" /></div>` : ''}
+        ${pending && shotUrl ? `<div class="gb-takeover-shot"><img src="${esc(shotUrl)}" alt="Paused browser view for ${esc(tk.origin || tk.title)}" loading="lazy" /></div>` : ''}
         ${tk.origin ? `<div class="gb-apr-target">${esc(tk.origin)}</div>` : ''}
         ${tk.reason ? `<div class="gb-apr-reason" dir="auto">${esc(tk.reason)}</div>` : ''}
         ${

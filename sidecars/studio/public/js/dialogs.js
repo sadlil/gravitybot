@@ -1375,12 +1375,12 @@ function renderComputerWindow() {
             ? `<button type="button" class="gb-btn gb-btn-primary gb-btn-sm" data-resolve-tko="${esc(pendingTko.id)}" data-tko-status="completed">Done — Continue</button>`
             : ''
         }
+        ${liveConv && window.sidecar?.ui?.toggleConversation ? `<button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-open-conv="${esc(liveConv)}" title="Open this session in Antigravity Hub">Open in Hub</button>` : ''}
         ${
           !isStandalone
             ? `<button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnPopOutComputer" title="Pop out in a separate window">${iconSvg('external', 12)}<span>Pop out</span></button>`
             : ''
         }
-        ${liveConv ? `<button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-open-conv="${esc(liveConv)}" title="View raw Antigravity transcript">Logs</button>` : ''}
         ${
           !isStandalone
             ? `<button type="button" class="gb-icon-btn" id="btnCloseComputerWin" aria-label="Close Computer window">${iconSvg('close', 15)}</button>`
@@ -1433,21 +1433,20 @@ function renderComputerWindow() {
     </div>
 
     ${
-      comp.mode !== 'off'
+      comp.mode !== 'off' && (frameSrc || st?.running)
         ? `<footer class="gb-cwin-foot">
-            <span class="gb-cwin-hint">${iconSvg('monitor', 12)}<span>Interactive control active — click or scroll on screen, or send text to the focused input:</span></span>
+            <span class="gb-cwin-hint">${iconSvg('monitor', 12)}<span>Click or scroll on screen, or send text:</span></span>
             <form id="formCompWinType" class="gb-cwin-typebar">
               <label for="compWinTypeInput" class="visually-hidden">Type or paste text into page</label>
               <input
                 type="${ui.compWinMaskInput ? 'password' : 'text'}"
                 id="compWinTypeInput"
                 class="gb-input"
-                autocomplete="off"
-                placeholder="Type or paste text / password into focused field…"
+                ${ui.compWinMaskInput ? 'autocomplete="current-password"' : ''}
+                placeholder="Type or paste into focused field…"
               />
-              <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnToggleMaskCompInput" title="Mask text (for passwords)">${ui.compWinMaskInput ? 'Show' : 'Mask'}</button>
-              <button type="submit" class="gb-btn gb-btn-sm">Type</button>
-              <button type="button" class="gb-btn gb-btn-primary gb-btn-sm" id="btnCompWinTypeEnter">Type + Enter</button>
+              <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnToggleMaskCompInput" title="Mask text">${ui.compWinMaskInput ? 'Show' : 'Mask'}</button>
+              <button type="submit" class="gb-btn gb-btn-primary gb-btn-sm">Send</button>
             </form>
           </footer>`
         : ''

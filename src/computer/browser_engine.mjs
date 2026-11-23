@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, wri
 import { join } from 'node:path';
 import { getBotComputerDir, getDataDir, isDryRun } from '../core/paths.mjs';
 import {
+  clearBotComputerTransientState,
   createTakeoverCard,
   ensureBotComputerDirs,
   findBot,
@@ -892,6 +893,16 @@ class BotBrowserSession {
     }
     this.port = 0;
   }
+
+  resetEphemeralState() {
+    this.lastFrameBuffer = null;
+    this.lastFramePath = null;
+    this.lastUrl = 'about:blank';
+    this.lastTitle = '';
+    this.dryHistory = ['about:blank'];
+    this.dryIdx = 0;
+    this.dryInputs = {};
+  }
 }
 
 // Singleton manager inside the active process
@@ -973,7 +984,14 @@ export async function runBotBrowserAction(args = {}, options = {}) {
   }
   if (action === 'close' || action === 'stop') {
     await session.stop();
+    session.resetEphemeralState();
     return { ok: true, stopped: true, botId: bot.id };
+  }
+  if (action === 'cleanup') {
+    await session.stop();
+    session.resetEphemeralState();
+    clearBotComputerTransientState(bot.id, { force: Boolean(args.force) });
+    return { ok: true, cleaned: true, stopped: true, botId: bot.id };
   }
   if (action === 'human_input') {
     return session.dispatchHumanInput(args);
@@ -986,6 +1004,56 @@ export async function stopAllBotBrowsers() {
   const all = [...sessions.values()];
   sessions.clear();
   await Promise.allSettled(all.map((s) => s.stop()));
+}
+
+/**
+ * Cleans up a Bot's live browser session and transient preview screenshots once a task finishes,
+ * unless a pending Sign-in / Takeover card or another running turn requires keeping it alive.
+ */
+export async function cleanupBotBrowserSession(botId, { force = false } = {}) {
+  const state = loadState();
+  const bot = findBot(state, botId);
+  const resolvedId = bot?.id || String(botId || '').trim();
+  if (!resolvedId) return { ok: false };
+
+  if (!force) {
+    const hasPendingTakeover = (state.takeovers || []).some((tk) => tk.botId === resolvedId && tk.status === 'pending');
+    const hasRunningTurn = Object.values(state.conversationBindings || {}).some(
+      (b) => b?.botId === resolvedId && (b.turns || []).some((t) => t.status === 'running')
+    );
+    if (hasPendingTakeover || hasRunningTurn) {
+      return { ok: true, preserved: true, botId: resolvedId };
+    }
+  }
+
+  const localSession = sessions.get(resolvedId);
+  if (localSession) {
+    await localSession.stop();
+    localSession.resetEphemeralState();
+    sessions.delete(resolvedId);
+  }
+
+  const runtimePath = getStudioBridgeRuntimePath();
+  if (existsSync(runtimePath)) {
+    try {
+      const info = JSON.parse(readFileSync(runtimePath, 'utf-8'));
+      if (info?.port && info.pid && info.pid !== process.pid) {
+        await fetch(`http://127.0.0.1:${info.port}/api/computer/browser`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(info.token ? { 'X-Sidecar-Token': info.token } : {})
+          },
+          body: JSON.stringify({ botId: resolvedId, action: 'cleanup', force })
+        }).catch(() => {});
+      }
+    } catch {
+      // ignore runtime descriptor read errors
+    }
+  }
+
+  clearBotComputerTransientState(resolvedId, { force });
+  return { ok: true, cleaned: true, botId: resolvedId };
 }
 
 export function getStudioBridgeRuntimePath() {

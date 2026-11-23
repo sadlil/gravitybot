@@ -279,6 +279,7 @@ function renderAll(forceScroll = false) {
   if ($('dlgRoutine')?.open && !ui.routineEditor) renderRoutineDlg();
   if ($('dlgRoutinesHub')?.open) renderRoutinesHubDlg();
   if ($('dlgSettings')?.open && !hasActiveInputInside($('dlgSettings'))) renderSettingsDlg();
+  syncComputerWindowLifecycle();
   if ($('dlgComputer')?.open && !hasActiveInputInside($('dlgComputer'))) renderComputerWindow();
 }
 
@@ -994,6 +995,7 @@ function bindEvents() {
     const cwinLaunch = t.closest('[data-cwin-launch]');
     if (cwinLaunch && ui.compWinBotId) {
       cwinLaunch.disabled = true;
+      ui.compWinManual = true;
       api('/api/computer/browser', { botId: ui.compWinBotId, action: 'open', url: cwinLaunch.dataset.cwinLaunch })
         .then((res) => {
           ui.compWinStatus = { ...(ui.compWinStatus || {}), botId: ui.compWinBotId, running: true, url: res.url, title: res.title };
@@ -1678,6 +1680,7 @@ function bindEvents() {
       e.preventDefault();
       const rawUrl = $('compWinUrlInput')?.value.trim();
       if (!rawUrl) return;
+      if (getBot(ui.compWinBotId)?.status !== 'working') ui.compWinManual = true;
       api('/api/computer/browser', { botId: ui.compWinBotId, action: 'open', url: rawUrl })
         .then((res) => {
           ui.compWinStatus = { ...(ui.compWinStatus || {}), botId: ui.compWinBotId, running: true, url: res.url, title: res.title };
@@ -1912,7 +1915,22 @@ function bindEvents() {
 
   // Interactive wheel & keyboard passthrough when #dlgComputer stage is focused/hovered
   let wheelTimer = null;
-  $('dlgComputer')?.addEventListener('close', () => stopComputerWindowStream());
+  $('dlgComputer')?.addEventListener('close', () => {
+    stopComputerWindowStream();
+    const closedBotId = ui.compWinBotId;
+    ui.compWinManual = false;
+    ui.compWinWasWorking = false;
+    ui.compWinHasFrame = false;
+    ui.compWinLastFrameSrc = '';
+    ui.compWinStatus = null;
+    if (closedBotId) {
+      const b = getBot(closedBotId);
+      const hasPendingTko = (snapshot?.takeovers || []).some((tk) => tk.botId === closedBotId && tk.status === 'pending');
+      if (b?.status !== 'working' && !hasPendingTko) {
+        api('/api/computer/browser', { botId: closedBotId, action: 'cleanup' }).catch(() => {});
+      }
+    }
+  });
   $('dlgComputer')?.addEventListener(
     'wheel',
     (ev) => {

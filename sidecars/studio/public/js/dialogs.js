@@ -1136,7 +1136,9 @@ function openCtxMenu(x, y, id, type) {
     const b = getBot(id);
     if (!b) return;
     const sections = getSections();
-    items.push({ label: 'Open Computer', icon: 'monitor', fn: () => openComputerWindow(b.id) });
+    if (b.status === 'working' || (snapshot?.takeovers || []).some((tk) => tk.botId === b.id && tk.status === 'pending')) {
+      items.push({ label: 'Watch Computer', icon: 'monitor', fn: () => openComputerWindow(b.id) });
+    }
     items.push({ label: b.pinned ? 'Unpin' : 'Pin to top', icon: b.pinned ? 'pinFilled' : 'pin', fn: () => api('/api/bots/upsert', { id: b.id, pinned: !b.pinned }) });
     items.push({ label: 'New topic…', icon: 'plus', fn: () => openSubthreadDlg({ botId: b.id }) });
     items.push({ label: 'Edit Bot', icon: 'edit', fn: () => openEditBotDlg(b.id) });
@@ -1253,10 +1255,39 @@ async function refreshComputerWindowStatus(botId = ui.compWinBotId) {
   }
 }
 
-function openComputerWindow(botId) {
+function syncComputerWindowLifecycle() {
+  const dlg = $('dlgComputer');
+  if (!dlg || !dlg.open || !ui.compWinBotId) return;
+  const bot = getBot(ui.compWinBotId);
+  if (!bot) return;
+  const hasPendingTko = (snapshot?.takeovers || []).some((tk) => tk.botId === bot.id && tk.status === 'pending');
+  const isActive = Boolean(bot.status === 'working' || hasPendingTko);
+  if (isActive) {
+    ui.compWinWasWorking = true;
+    return;
+  }
+  if (ui.compWinWasWorking && !ui.compWinManual) {
+    stopComputerWindowStream();
+    ui.compWinWasWorking = false;
+    ui.compWinHasFrame = false;
+    ui.compWinLastFrameSrc = '';
+    ui.compWinStatus = null;
+    if (window.location.pathname === '/computer') {
+      try { window.close(); } catch {}
+      renderComputerWindow();
+    } else {
+      closeDlg('dlgComputer');
+    }
+  }
+}
+
+function openComputerWindow(botId, { manual = false } = {}) {
   const b = getBot(botId) || getSelected()?.bot || (getSelected()?.type === 'bot' ? getSelected().item : null);
   if (!b) return;
+  const hasPendingTko = (snapshot?.takeovers || []).some((tk) => tk.botId === b.id && tk.status === 'pending');
   ui.compWinBotId = b.id;
+  ui.compWinWasWorking = Boolean(b.status === 'working' || hasPendingTko);
+  ui.compWinManual = Boolean(manual);
   ui.compWinHasFrame = Boolean(b.computer?.lastScreenPath);
   ui.compWinLastFrameSrc = b.computer?.lastScreenPath
     ? withTokenUrl(`/api/artifact-embed?path=${encodeURIComponent(b.computer.lastScreenPath)}`)
@@ -1273,6 +1304,8 @@ function openComputerWindow(botId) {
       if (!dlg?.open) stopComputerWindowStream();
       return;
     }
+    syncComputerWindowLifecycle();
+    if (!dlg.open) return;
     const curBot = getBot(ui.compWinBotId);
     if (!curBot) return;
     if (ui.compWinStatus?.running || curBot.status === 'working') {

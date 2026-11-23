@@ -340,6 +340,42 @@ function renderQuestionCard(m) {
   `;
 }
 
+function renderErrorEventCard(m) {
+  const raw = String(m.text || 'Something went wrong.').trim();
+  const isRawCmd = /^Command failed:/i.test(raw);
+  let summary = raw;
+  let hasDetails = false;
+  if (isRawCmd) {
+    const jsonErr = /"error"\s*:\s*"([^"]+)"/.exec(raw);
+    summary = jsonErr
+      ? jsonErr[1]
+      : /ANTIGRAVITY_LS_ADDRESS/i.test(raw)
+        ? 'Antigravity connection unavailable — make sure GravityBot Studio is open.'
+        : 'Could not start Bot run.';
+    hasDetails = true;
+  } else if (raw.length > 150 || raw.includes('\n')) {
+    const firstLine = raw.split(/\r?\n/).find((l) => l.trim()) || raw;
+    summary = firstLine.length > 140 ? `${firstLine.slice(0, 137)}…` : firstLine;
+    hasDetails = true;
+  }
+  return `
+    <div class="gb-error-card" role="alert">
+      <div class="gb-error-head">
+        <span class="gb-error-icon" aria-hidden="true">${iconSvg('alert', 14)}</span>
+        <span class="gb-error-summary" dir="auto">${esc(summary)}</span>
+      </div>
+      ${
+        hasDetails
+          ? `<details class="gb-error-details">
+              <summary>Details</summary>
+              <pre class="gb-error-raw">${esc(raw.slice(0, 1600))}${raw.length > 1600 ? '\n…' : ''}</pre>
+            </details>`
+          : ''
+      }
+    </div>
+  `;
+}
+
 function renderTaskLinkCard(m) {
   const status = m.taskStatus || 'running';
   const pillCls = status === 'completed' ? 'succeeded' : status === 'failed' ? 'failed' : 'running';
@@ -504,7 +540,11 @@ function renderTranscript(forceScroll = false) {
       continue;
     }
     if (m.role === 'event') {
-      html += `<div class="gb-event-pill ${m.kind === 'error' ? 'error' : ''}">${esc(m.text)}</div>`;
+      if (m.kind === 'error') {
+        html += renderErrorEventCard(m);
+      } else {
+        html += `<div class="gb-event-pill">${esc(m.text)}</div>`;
+      }
       continue;
     }
 

@@ -1,13 +1,14 @@
 // GravityBot Studio HTTP sidecar server.
 
 import { createServer } from 'node:http';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { extname, join, resolve } from 'node:path';
 import { timingSafeEqual } from 'node:crypto';
 import {
   BOT_COLORS,
   BOT_MASCOTS,
   BOT_TEMPLATES,
+  getCandidateBrainDirs,
   getPluginRoot,
   isDryRun,
   listSkillsOnDisk,
@@ -25,6 +26,7 @@ import { decorateRoutine } from '../routines/service.mjs';
 import { RoutineScheduler } from '../routines/scheduler.mjs';
 import { runRoutineNow, syncPendingTurns } from '../runtime/executor.mjs';
 import { bundleStudioJs, loadPreloadJs, readStudioCss, renderStudioHtml } from './assets.mjs';
+import { listInstalledPlugins } from './plugins.mjs';
 import { createStudioRoutes } from './routes.mjs';
 
 const SERVER_BOOT_ID = Date.now().toString(36);
@@ -91,6 +93,7 @@ export function buildBootstrapSnapshot() {
     receipts: (state.receipts || []).slice(0, 60),
     auditLog: (state.auditLog || []).slice(0, 40),
     skills: listSkillsOnDisk(state),
+    installedPlugins: listInstalledPlugins(),
     templates: BOT_TEMPLATES,
     nextIdentity: pickNextBotIdentity(state.bots),
     onboardingOptions: suggestOnboardingOptions(state),
@@ -306,6 +309,75 @@ export function createStudioServer({ port, token } = {}) {
         sseClients.add(res);
         req.on('close', () => sseClients.delete(res));
         return;
+      }
+
+      // Safe brain-scoped artifact embed endpoint for Antigravity <agent-embed> HTML widgets & artifact images
+      if (method === 'GET' && urlObj.pathname === '/api/artifact-embed') {
+        const rawPath = String(urlObj.searchParams.get('path') || '').trim();
+        const themeParam = urlObj.searchParams.get('theme') === 'light' ? 'light' : 'dark';
+        const embedId = String(urlObj.searchParams.get('embedId') || '').replace(/[^a-zA-Z0-9_-]/g, '');
+        if (!rawPath) return sendJson(res, 400, { error: 'path is required' });
+        let fsPath = rawPath;
+        if (fsPath.startsWith('file://')) {
+          try { fsPath = decodeURIComponent(new URL(fsPath).pathname); } catch { return sendJson(res, 400, { error: 'invalid file URI' }); }
+        }
+        const resolved = resolve(fsPath);
+        if (!existsSync(resolved)) return sendJson(res, 404, { error: 'Artifact not found' });
+        let realTarget = resolved;
+        try { realTarget = realpathSync(resolved); } catch { return sendJson(res, 404, { error: 'Artifact not found' }); }
+        const allowedRoots = getCandidateBrainDirs()
+          .map((d) => {
+            try { return existsSync(d) ? realpathSync(d) : resolve(d); } catch { return resolve(d); }
+          });
+        const inBrain = allowedRoots.some((root) => realTarget === root || realTarget.startsWith(`${root}/`));
+        if (!inBrain) return sendJson(res, 403, { error: 'Artifact outside allowed brain directory' });
+
+        const ext = extname(realTarget).toLowerCase();
+        const IMAGE_MIMES = {
+          '.png': 'image/png',
+          '.jpg': 'image/jpeg',
+          '.jpeg': 'image/jpeg',
+          '.webp': 'image/webp',
+          '.gif': 'image/gif',
+          '.svg': 'image/svg+xml; charset=utf-8'
+        };
+        if (IMAGE_MIMES[ext]) {
+          res.writeHead(200, { 'Content-Type': IMAGE_MIMES[ext], 'Cache-Control': 'no-store' });
+          res.end(readFileSync(realTarget));
+          return;
+        }
+        if (ext === '.html' || ext === '.htm') {
+          let htmlContent = readFileSync(realTarget, 'utf-8');
+          const tokenShim = `<style id="gb-embed-tokens">
+:root{color-scheme:${themeParam};--background:${themeParam === 'light' ? '#ffffff' : '#111113'};--content:${themeParam === 'light' ? '#ffffff' : '#111113'};--card:${themeParam === 'light' ? '#f7f7f9' : '#1c1c20'};--sidebar:${themeParam === 'light' ? '#f7f7f8' : '#0d0d0f'};--border:${themeParam === 'light' ? 'rgba(17,24,39,0.1)' : 'rgba(255,255,255,0.09)'};--card-border:${themeParam === 'light' ? 'rgba(17,24,39,0.1)' : 'rgba(255,255,255,0.09)'};--foreground:${themeParam === 'light' ? '#111827' : '#ececf1'};--muted-foreground:${themeParam === 'light' ? '#4b5563' : '#9ca3af'};--placeholder:${themeParam === 'light' ? '#9ca3af' : '#6b7280'};--code-foreground:${themeParam === 'light' ? '#1f2937' : '#e5e7eb'};--primary:#3b82f6;--primary-foreground:#ffffff;--secondary:${themeParam === 'light' ? '#eef0f4' : '#26262c'};--secondary-foreground:${themeParam === 'light' ? '#111827' : '#ececf1'};--accent:#3b82f6;--link:${themeParam === 'light' ? '#2563eb' : '#60a5fa'};--success:#10b981;--warning:#f59e0b;--error:#ef4444;--chart-1:#3b82f6;--chart-2:#8b5cf6;--chart-3:#10b981;--chart-4:#f59e0b;--chart-5:#ec4899;--chart-6:#06b6d4;}
+html,body{margin:0;padding:0;background:transparent;color:var(--foreground);font:14px/1.5 "Google Sans",system-ui,sans-serif;}
+</style>
+<script>
+(function(){
+  var eid=${JSON.stringify(embedId)};
+  function report(){
+    try{
+      var h=Math.max(document.documentElement.scrollHeight,document.body?document.body.scrollHeight:0);
+      window.parent&&window.parent.postMessage({type:'gb-embed-resize',embedId:eid,height:Math.min(Math.max(h,60),520)},'*');
+    }catch(e){}
+  }
+  window.addEventListener('load',report);
+  if(typeof ResizeObserver==='function'){new ResizeObserver(report).observe(document.documentElement);}
+  setTimeout(report,120);setTimeout(report,400);
+})();
+</script>`;
+          htmlContent = /<head[^>]*>/i.test(htmlContent)
+            ? htmlContent.replace(/<head[^>]*>/i, (m) => `${m}\n${tokenShim}`)
+            : `${tokenShim}\n${htmlContent}`;
+          res.writeHead(200, {
+            'Content-Type': 'text/html; charset=utf-8',
+            'Cache-Control': 'no-store',
+            'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline' https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; frame-ancestors 'self';"
+          });
+          res.end(htmlContent);
+          return;
+        }
+        return sendJson(res, 415, { error: 'Unsupported artifact type for inline embed' });
       }
 
       const handler = routes.get(`${method}:${urlObj.pathname}`);

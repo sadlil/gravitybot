@@ -263,6 +263,19 @@ test('Studio HTTP API E2E: sections, pinned highlights, editing, chat onboarding
     assert.equal(tlRes.ok, true);
     assert.ok(Array.isArray(tlRes.days));
 
+    // 7d. Antigravity plugin-card API & brain-scoped artifact-embed guard
+    const { data: instPlug } = await post('/api/plugins/install', {
+      catalogId: 'antigravity-plugins-official/plugin/gdocs'
+    });
+    assert.equal(instPlug.ok, true);
+    assert.equal(instPlug.info.displayName, 'Google Docs');
+    assert.ok(instPlug.snapshot.installedPlugins.some((p) => p.name === 'gdocs' && p.enabled));
+
+    const forbiddenEmbed = await fetch(`${base}/api/artifact-embed?path=${encodeURIComponent('/etc/hosts')}`, {
+      headers: { 'X-Sidecar-Token': token }
+    });
+    assert.equal(forbiddenEmbed.status, 403);
+
     // 8. Rendered Studio HTML & public brand/app-icon assets resolve cleanly
     const pageHtml = await (await fetch(`${base}/?token=${token}`)).text();
     assert.match(pageHtml, /Google Sans/);
@@ -323,4 +336,70 @@ test('MCP server exposes section and model self-configuration tools', async () =
 
   const ruleCall = JSON.parse(lines.find((m) => m.id === 4).result.content[0].text);
   assert.equal(ruleCall.status, 'saved');
+});
+
+test('Antigravity UI components render natively and self-referential GravityBot Studio links are stripped', async () => {
+  const { cleanReplyText } = await import('../src/core/utils.mjs');
+  const cleaned = cleanReplyText(
+    [
+      'Done updating your Bot.',
+      '',
+      '[Open GravityBot Studio](sidecar://gravitybot/studio/)',
+      '',
+      'You can also open [Calendar](sidecar://gcalendar/panel/).'
+    ].join('\n')
+  );
+  assert.doesNotMatch(cleaned, /sidecar:\/\/gravitybot\/studio/i);
+  assert.match(cleaned, /\[Calendar\]\(sidecar:\/\/gcalendar\/panel\/\)/);
+
+  const mdSrc = readFileSync(join(process.cwd(), 'sidecars', 'studio', 'public', 'js', 'markdown.js'), 'utf-8');
+  const iconsSrc = readFileSync(join(process.cwd(), 'sidecars', 'studio', 'public', 'js', 'icons.js'), 'utf-8');
+  const fn = new Function(
+    'document',
+    'window',
+    'snapshot',
+    'withTokenUrl',
+    `${iconsSrc}\n${mdSrc}\nreturn { renderMd, stripMd };`
+  );
+  const { renderMd, stripMd } = fn(
+    { documentElement: { dataset: { theme: 'dark' } } },
+    {},
+    { installedPlugins: [{ name: 'gcalendar', enabled: true, description: 'Manage Google Calendar' }] },
+    (p) => p
+  );
+
+  const sample = [
+    'Use this plugin to edit Docs:',
+    '',
+    '<plugin-card catalog-id="antigravity-plugins-official/plugin/gdocs"></plugin-card>',
+    '',
+    '<plugin-card catalog-id="antigravity-plugins-official/plugin/gcalendar"></plugin-card>',
+    '',
+    'Open [Dashboard](sidecar://demo-plugin/panel/) or [notes.md](file:///tmp/notes.md#L1-L5) or [prev chat](conversation://conv_123).',
+    '',
+    '[Open GravityBot Studio](sidecar://gravitybot/studio/)',
+    '',
+    '> [!TIP]',
+    '> Everything renders cleanly inline.',
+    '',
+    '- [x] Support plugin cards',
+    '- [ ] More widgets'
+  ].join('\n');
+
+  const html = renderMd(sample);
+  assert.match(html, /class="gb-plugin-card"/);
+  assert.match(html, /Google Docs/);
+  assert.match(html, /data-plugin-install="antigravity-plugins-official\/plugin\/gdocs"/);
+  assert.match(html, /Google Calendar/);
+  assert.match(html, /gb-plugin-status installed/);
+  assert.match(html, /class="gb-ag-pill"[^>]*data-open-sidecar="sidecar:\/\/demo-plugin\/panel\/"/);
+  assert.match(html, /class="gb-file-link"[^>]*data-open-file="file:\/\/\/tmp\/notes\.md#L1-L5"/);
+  assert.match(html, /class="gb-conv-link"[^>]*data-open-conv="conv_123"/);
+  assert.match(html, /class="gb-alert gb-alert-tip"/);
+  assert.match(html, /class="gb-task-item done"/);
+  assert.doesNotMatch(html, /Open GravityBot Studio/);
+  assert.doesNotMatch(html, /sidecar:\/\/gravitybot\/studio/);
+
+  const preview = stripMd('<plugin-card catalog-id="antigravity-plugins-official/plugin/gdocs"></plugin-card>\n[Open GravityBot Studio](sidecar://gravitybot/studio/)');
+  assert.equal(preview, '[Plugin: Google Docs]');
 });

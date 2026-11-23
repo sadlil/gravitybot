@@ -1108,6 +1108,204 @@ kbd {
 
 .gb-thread-ref { display: inline; padding: 1px 6px; border-radius: 6px; border: none; background: color-mix(in srgb, #3b82f6 12%, transparent); color: var(--link); font-weight: 500; }
 
+/* ---------------- ANTIGRAVITY NATIVE UI COMPONENTS IN CHAT ---------------- */
+
+/* <plugin-card> */
+.gb-plugin-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 10px 0;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+}
+.gb-plugin-card:first-child { margin-top: 2px; }
+.gb-plugin-card:last-child { margin-bottom: 2px; }
+.gb-plugin-card-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  background: color-mix(in srgb, #3b82f6 14%, var(--bg-elevated));
+  color: var(--link);
+  flex-shrink: 0;
+}
+.gb-plugin-card-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.gb-plugin-card-top { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
+.gb-plugin-card-name { font-size: 14px; font-weight: 600; color: var(--text-1); }
+.gb-plugin-card-badge {
+  font-size: 11px;
+  font-weight: 500;
+  padding: 1px 7px;
+  border-radius: 99px;
+  background: var(--bg-elevated);
+  color: var(--text-3);
+}
+.gb-plugin-card-desc {
+  font-size: 12px;
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gb-plugin-card-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.gb-plugin-status.installed {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 3px 9px;
+  border-radius: 99px;
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+/* <agent-embed> inline interactive HTML widgets */
+.gb-agent-embed-wrap {
+  margin: 10px 0;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  overflow: hidden;
+}
+.gb-agent-embed {
+  display: block;
+  width: 100%;
+  height: 220px;
+  border: none;
+  background: transparent;
+}
+.gb-agent-embed-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 10px 5px 12px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-card);
+}
+.gb-agent-embed-label { font-size: 12px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Sidecar UI Plugin Navigation Pill, File Link & Conversation Link */
+.gb-ag-pill,
+.gb-file-link,
+.gb-conv-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  vertical-align: baseline;
+  padding: 1px 8px;
+  margin: 0 1px;
+  border-radius: 99px;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--link);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.5;
+  transition: background 110ms ease, border-color 110ms ease;
+}
+.gb-ag-pill {
+  border-color: color-mix(in srgb, #3b82f6 32%, var(--border));
+  background: color-mix(in srgb, #3b82f6 10%, var(--bg-surface));
+}
+.gb-ag-pill:hover,
+.gb-file-link:hover,
+.gb-conv-link:hover {
+  background: var(--bg-elevated);
+  border-color: var(--border-strong);
+}
+
+/* GitHub / Antigravity Alerts (> [!NOTE], [!TIP], [!IMPORTANT], [!WARNING], [!CAUTION]) */
+.gb-alert {
+  margin: 10px 0;
+  padding: 10px 13px;
+  border-radius: 12px;
+  border: 1px solid var(--border-subtle);
+  border-inline-start: 3px solid var(--link);
+  background: var(--bg-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.gb-alert-title { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--link); }
+.gb-alert-body { font-size: 13.5px; color: var(--text-1); line-height: 1.5; }
+.gb-alert-tip { border-inline-start-color: var(--success); }
+.gb-alert-tip .gb-alert-title { color: var(--success); }
+.gb-alert-important { border-inline-start-color: #8b5cf6; }
+.gb-alert-important .gb-alert-title { color: #a78bfa; }
+.gb-alert-warning { border-inline-start-color: var(--attention); }
+.gb-alert-warning .gb-alert-title { color: var(--attention); }
+.gb-alert-caution { border-inline-start-color: var(--danger); }
+.gb-alert-caution .gb-alert-title { color: var(--danger); }
+
+/* Task Lists (- [x] / - [ ]) */
+.gb-task-list { list-style: none; padding-inline-start: 2px !important; }
+.gb-task-item { display: flex; align-items: flex-start; gap: 8px; }
+.gb-task-box {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin-top: 3px;
+  border-radius: 5px;
+  border: 1.5px solid var(--border-strong);
+  background: transparent;
+  color: #ffffff;
+  flex-shrink: 0;
+}
+.gb-task-item.done .gb-task-box { background: #3b82f6; border-color: #3b82f6; }
+.gb-task-item.done > span:last-child { color: var(--text-3); text-decoration: line-through; }
+
+/* Inline Figures, Carousels & Mermaid Diagram Cards */
+.gb-md-figure { margin: 10px 0; display: flex; flex-direction: column; gap: 5px; }
+.gb-md-img { max-width: 100%; max-height: 360px; object-fit: contain; border-radius: 12px; border: 1px solid var(--border); background: var(--bg-surface); }
+.gb-md-figcaption { font-size: 12px; color: var(--text-3); }
+
+.gb-carousel {
+  margin: 10px 0;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  overflow: hidden;
+}
+.gb-carousel-stage { padding: 12px 14px; }
+.gb-carousel-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-card);
+}
+.gb-carousel-count { font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+
+.gb-mermaid-card {
+  margin: 10px 0;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: #0d0e12;
+  overflow: hidden;
+}
+.gb-mermaid-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  color: #9ca3af;
+  font-size: 12px;
+  font-weight: 500;
+}
+.gb-mermaid-title { display: inline-flex; align-items: center; gap: 6px; }
+.gb-code-copy-inline { position: static; opacity: 0.9; }
+.gb-mermaid-card pre { margin: 0; border: none; border-radius: 0; }
+
 /* ---------------- INLINE INTERACTIVE CARDS ---------------- */
 
 .gb-activity-card { align-self: flex-start; max-width: 100%; border-radius: 12px; border: 1px solid var(--border-subtle); background: var(--bg-card); overflow: hidden; }

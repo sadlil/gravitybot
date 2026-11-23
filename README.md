@@ -13,7 +13,7 @@ Create a Bot, tell it its job in plain language, and collaborate with it over ti
 
 ## Key Capabilities
 
-- **Conversational configuration + transparent inspection:** Bots run on Antigravity's fast, lightweight **Gemini 4 Hydrogen (Low)** (`gemini-4-hydrogen-low`) model by default and maintain their own role, memory, custom approval rules, skills, and schedules directly from chat — while every instruction, model tier, boundary, memory, skill, worklog entry, and audit event stays inspectable and editable in Studio.
+- **Conversational configuration + transparent inspection:** Bots run on Antigravity's fast **Gemini 4 Hydrogen (Medium)** (`gemini-4-hydrogen-medium`) model by default and maintain their own role, memory, custom approval rules, skills, and schedules directly from chat — while every instruction, model tier, boundary, memory, skill, worklog entry, and audit event stays inspectable and editable in Studio.
 - **Organized roster:** Starts clean with zero pre-created Bots. Group teammates into **collapsible, reorderable sections**, **pin & highlight** priority Bots and Group chats (2–6 members), and search across Bots, skills, routines, and messages via `⌘K`.
 - **Native Gemini visual identity:** Crisp vector iconography, **Google Sans** UI typography paired with **Fira Code** for code blocks and command targets, and five Gemini-inspired Bot avatars (`gemini`, `twin`, `nova`, `bloom`, `hex`).
 - **Scoped to `gravitybot/studio` & persisted in `PLUGIN_DATA`:** Every Bot conversation runs inside Antigravity's dedicated `gravitybot/studio` project, while runtime state (`gravitybot_state.json`) and user-taught skills persist safely in Antigravity's `${PLUGIN_DATA}` directory across plugin updates.
@@ -95,7 +95,7 @@ GRAVITYBOT_DRY_RUN=1 GRAVITYBOT_DATA_DIR=/tmp/gb-dev ANTIGRAVITY_SIDECAR_WEB_POR
 | `GRAVITYBOT_AGENTS_DIR` | `<pluginRoot>/agents` | Output directory for synced `bot-*.md` subagent profiles |
 | `GRAVITYBOT_BRAIN_DIR` | `~/.gemini/<product>/brain` | Override for Antigravity conversation transcript directory |
 | `GRAVITYBOT_PROJECT_ID` | Auto-resolved `gravitybot/studio` | Explicit Antigravity project ID lock |
-| `GRAVITYBOT_DEFAULT_MODEL` | `gemini-4-hydrogen-low` | Default model when a Bot is set to `auto` |
+| `GRAVITYBOT_DEFAULT_MODEL` | `gemini-4-hydrogen-medium` | Default model when a Bot is set to `auto` |
 | `GRAVITYBOT_APPROVAL_TTL_MS` | `1740000` (29m) | Expiration window for pending Auto-Review approval cards |
 | `GRAVITYBOT_APPROVAL_WAIT_MS` | `1740000` (29m) | Max synchronous hook wait time in `PreToolUse` |
 | `GRAVITYBOT_DRY_RUN` | `0` | Simulate Bot turns locally without invoking `agentapi` |

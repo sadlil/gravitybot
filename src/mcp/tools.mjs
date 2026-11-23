@@ -115,7 +115,7 @@ export function buildMcpTools() {
           model: {
             type: 'string',
             description:
-              'Model tier or ID ("auto" defaults to fast "gemini-4-hydrogen-low"; also supports "gemini-4-hydrogen-medium", "gemini-4-hydrogen-high", "flash_lite", "flash", "pro").'
+              'Model tier or ID ("auto" defaults to fast "gemini-4-hydrogen-medium"; also supports "gemini-4-hydrogen-high", "gemini-4-hydrogen-low", "flash_lite", "flash", "pro").'
           },
           instructions: { type: 'string', description: 'Bot job and working instructions.' },
           antiJobs: { type: 'array', items: { type: 'string' }, description: 'Actions the Bot must never take.' },

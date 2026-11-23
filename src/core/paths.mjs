@@ -4,7 +4,7 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync,
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { STUDIO_PROJECT_NAME } from './constants.mjs';
+import { DEFAULT_BOT_MODEL, STUDIO_PROJECT_NAME } from './constants.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const BUNDLED_SKILL_SLUGS = new Set(['gravitybot']);
@@ -202,25 +202,27 @@ export function resolveStudioProjectId() {
 }
 
 const MODEL_ALIASES = {
-  hydrogen: 'gemini-4-hydrogen-low',
-  'hydrogen-low': 'gemini-4-hydrogen-low',
-  hydrogen_low: 'gemini-4-hydrogen-low',
+  hydrogen: 'gemini-4-hydrogen-medium',
+  'hydrogen-mid': 'gemini-4-hydrogen-medium',
+  hydrogen_mid: 'gemini-4-hydrogen-medium',
   'hydrogen-medium': 'gemini-4-hydrogen-medium',
   hydrogen_medium: 'gemini-4-hydrogen-medium',
   'hydrogen-high': 'gemini-4-hydrogen-high',
   hydrogen_high: 'gemini-4-hydrogen-high',
   'hydrogen-xhigh': 'gemini-4-hydrogen-xhigh',
-  hydrogen_xhigh: 'gemini-4-hydrogen-xhigh'
+  hydrogen_xhigh: 'gemini-4-hydrogen-xhigh',
+  'hydrogen-low': 'gemini-4-hydrogen-low',
+  hydrogen_low: 'gemini-4-hydrogen-low'
 };
 
 /**
- * Resolves the model passed to `agentapi`. Defaults to Antigravity's fast,
- * lightweight Gemini 4 Hydrogen (Low) model (`gemini-4-hydrogen-low`).
+ * Resolves the model passed to `agentapi`. Defaults to Antigravity's fast
+ * Gemini 4 Hydrogen (Medium) model (`gemini-4-hydrogen-medium`).
  */
 export function resolveModel(bot) {
   const override = process.env.GRAVITYBOT_DEFAULT_MODEL?.trim();
   const raw = String(bot?.model || 'auto').trim();
-  if (!raw || raw === 'auto' || raw === 'default') return override || 'gemini-4-hydrogen-low';
+  if (!raw || raw === 'auto' || raw === 'default') return override || DEFAULT_BOT_MODEL;
   return MODEL_ALIASES[raw.toLowerCase()] || raw;
 }
 

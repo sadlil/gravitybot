@@ -32,7 +32,7 @@ const {
 const { syncAllBotAgents } = await import('../src/runtime/agent_sync.mjs');
 const { upsertRoutine } = await import('../src/routines/service.mjs');
 
-test('starts clean with schema v5, fast hydrogen-low default model, and studio project lock', () => {
+test('starts clean with schema v5, fast hydrogen-medium default model, and studio project lock', () => {
   const state = loadState();
   assert.equal(state.schemaVersion, SCHEMA_VERSION);
   assert.equal(state.bots.length, 0);
@@ -47,9 +47,10 @@ test('starts clean with schema v5, fast hydrogen-low default model, and studio p
   assert.equal(bot.mascot, 'gemini');
   assert.equal(bot.pinned, false);
   assert.equal(bot.sectionId, null);
-  assert.equal(resolveModel(bot), 'gemini-4-hydrogen-low');
-  assert.equal(resolveModel({ model: 'hydrogen' }), 'gemini-4-hydrogen-low');
-  assert.equal(resolveModel({ model: 'hydrogen_medium' }), 'gemini-4-hydrogen-medium');
+  assert.equal(resolveModel(bot), 'gemini-4-hydrogen-medium');
+  assert.equal(resolveModel({ model: 'hydrogen' }), 'gemini-4-hydrogen-medium');
+  assert.equal(resolveModel({ model: 'hydrogen-mid' }), 'gemini-4-hydrogen-medium');
+  assert.equal(resolveModel({ model: 'hydrogen_high' }), 'gemini-4-hydrogen-high');
   assert.equal(bot.computer.mode, 'workspace');
 
   // Legacy mascot names gracefully default to 'gemini'

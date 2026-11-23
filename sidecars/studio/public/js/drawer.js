@@ -139,11 +139,11 @@ function renderDrawer(force = false) {
   );
   const ideas = (bot.suggestedIdeas || []).filter((i) => !i.dismissed);
   const MODEL_LABELS = {
-    auto: 'Auto (Hydrogen Low)',
-    'gemini-4-hydrogen-low': 'Hydrogen Low',
+    auto: 'Auto (Hydrogen Med)',
     'gemini-4-hydrogen-medium': 'Hydrogen Med',
     'gemini-4-hydrogen-high': 'Hydrogen High',
     'gemini-4-hydrogen-xhigh': 'Hydrogen XHigh',
+    'gemini-4-hydrogen-low': 'Hydrogen Low',
     flash_lite: 'Flash Lite',
     flash: 'Flash',
     pro: 'Pro'
@@ -274,10 +274,10 @@ function renderDrawer(force = false) {
           <button type="button" class="gb-btn gb-btn-sm" id="btnDrawerNewSection" title="New section">New</button>
         </div>
         <select id="drawerBotModel" class="gb-select" aria-label="Default model tier">
-          <option value="auto" ${!bot.model || bot.model === 'auto' ? 'selected' : ''}>Model: Auto (Hydrogen Low — Fast)</option>
-          <option value="gemini-4-hydrogen-low" ${bot.model === 'gemini-4-hydrogen-low' ? 'selected' : ''}>Model: Hydrogen Low</option>
+          <option value="auto" ${!bot.model || bot.model === 'auto' ? 'selected' : ''}>Model: Auto (Hydrogen Medium — Fast)</option>
           <option value="gemini-4-hydrogen-medium" ${bot.model === 'gemini-4-hydrogen-medium' ? 'selected' : ''}>Model: Hydrogen Medium</option>
           <option value="gemini-4-hydrogen-high" ${bot.model === 'gemini-4-hydrogen-high' ? 'selected' : ''}>Model: Hydrogen High</option>
+          <option value="gemini-4-hydrogen-low" ${bot.model === 'gemini-4-hydrogen-low' ? 'selected' : ''}>Model: Hydrogen Low</option>
           <option value="flash_lite" ${bot.model === 'flash_lite' ? 'selected' : ''}>Model: Flash Lite</option>
           <option value="flash" ${bot.model === 'flash' ? 'selected' : ''}>Model: Flash</option>
           <option value="pro" ${bot.model === 'pro' ? 'selected' : ''}>Model: Pro</option>

@@ -330,9 +330,7 @@ function deliverCompletedTurn({
         timestamp: ts,
         reactions: []
       });
-      if (turn.routineId || binding.trigger === 'handoff') {
-        bot.unreadCount = (Number(bot.unreadCount) || 0) + 1;
-      }
+      bot.unreadCount = (Number(bot.unreadCount) || 0) + 1;
     }
 
     if (turn.routineId && turn.runId) {

@@ -1073,36 +1073,121 @@ function bindEvents() {
     }
     openSidebarCtxMenu(e.clientX, e.clientY);
   });
+  // Drag-and-drop reordering (within Pinned, within sections, and across sections)
+  let draggingThread = null;
+  const clearDropMarkers = () => {
+    $('rosterList')?.querySelectorAll('.drag-over, .drop-before, .drop-after, .is-dragging').forEach((el) => {
+      el.classList.remove('drag-over', 'drop-before', 'drop-after', 'is-dragging');
+    });
+  };
+
   $('rosterList').addEventListener('dragstart', (e) => {
     const el = e.target.closest('.gb-row[data-thread-id], .gb-pin-tile[data-thread-id]');
     if (!el || !['bot', 'group'].includes(el.dataset.threadType)) return;
-    e.dataTransfer?.setData('text/plain', JSON.stringify({ id: el.dataset.threadId, type: el.dataset.threadType }));
+    draggingThread = { id: el.dataset.threadId, type: el.dataset.threadType, scope: el.dataset.reorderScope || '__none__' };
+    el.classList.add('is-dragging');
+    e.dataTransfer?.setData('text/plain', JSON.stringify(draggingThread));
+    if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
   });
+
+  $('rosterList').addEventListener('dragend', () => {
+    draggingThread = null;
+    clearDropMarkers();
+  });
+
   $('rosterList').addEventListener('dragover', (e) => {
-    const zone = e.target.closest('[data-drop-section]');
-    if (!zone) return;
+    const row = e.target.closest('.gb-row[data-thread-id], .gb-pin-tile[data-thread-id]');
+    const zone = e.target.closest('[data-drop-section], [data-drop-pinned]');
+    if (!row && !zone) return;
     e.preventDefault();
-    zone.classList.add('drag-over');
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+
+    $('rosterList').querySelectorAll('.drag-over, .drop-before, .drop-after').forEach((el) => {
+      el.classList.remove('drag-over', 'drop-before', 'drop-after');
+    });
+
+    if (row && ['bot', 'group'].includes(row.dataset.threadType) && row.dataset.threadId !== draggingThread?.id) {
+      const rect = row.getBoundingClientRect();
+      const isTile = row.classList.contains('gb-pin-tile');
+      const before = isTile
+        ? e.clientX < rect.left + rect.width / 2
+        : e.clientY < rect.top + rect.height / 2;
+      row.classList.add(before ? 'drop-before' : 'drop-after');
+    } else if (zone) {
+      zone.classList.add('drag-over');
+    }
   });
+
   $('rosterList').addEventListener('dragleave', (e) => {
-    const zone = e.target.closest('[data-drop-section]');
+    const zone = e.target.closest('[data-drop-section], [data-drop-pinned]');
     if (zone && !zone.contains(e.relatedTarget)) zone.classList.remove('drag-over');
   });
+
   $('rosterList').addEventListener('drop', (e) => {
-    const zone = e.target.closest('[data-drop-section]');
-    $('rosterList').querySelectorAll('.drag-over').forEach((el) => el.classList.remove('drag-over'));
-    if (!zone) return;
+    const row = e.target.closest('.gb-row[data-thread-id], .gb-pin-tile[data-thread-id]');
+    const pinZone = e.target.closest('[data-drop-pinned]');
+    const secZone = e.target.closest('[data-drop-section]');
+    if (!row && !pinZone && !secZone) return;
     e.preventDefault();
-    try {
-      const data = JSON.parse(e.dataTransfer?.getData('text/plain') || '{}');
-      if (!data.id || !['bot', 'group'].includes(data.type)) return;
-      const targetSecId = zone.dataset.dropSection === '__none__' ? null : zone.dataset.dropSection;
-      const ep = data.type === 'group' ? '/api/groups/upsert' : '/api/bots/upsert';
-      api(ep, { id: data.id, sectionId: targetSecId }).then(() => {
-        const sec = targetSecId ? getSection(targetSecId) : null;
-        showToast(sec ? `Moved to ${sec.name}` : 'Removed from section');
-      });
-    } catch { /* ignore */ }
+
+    let data = draggingThread;
+    if (!data) {
+      try { data = JSON.parse(e.dataTransfer?.getData('text/plain') || '{}'); } catch { data = null; }
+    }
+    const isBefore = row?.classList.contains('drop-before');
+    clearDropMarkers();
+    draggingThread = null;
+    if (!data?.id || !['bot', 'group'].includes(data.type)) return;
+
+    // Dropped onto a specific Bot/Group row or pinned tile -> insert right before or after it
+    if (row && ['bot', 'group'].includes(row.dataset.threadType) && row.dataset.threadId !== data.id) {
+      const targetScope = row.dataset.reorderScope || '__none__';
+      const isPinnedTarget = targetScope === 'pinned';
+      const container = isPinnedTarget
+        ? row.closest('[data-drop-pinned]')
+        : row.closest('[data-drop-section]');
+      const siblingEls = [...(container?.querySelectorAll(`[data-reorder-scope="${CSS.escape(targetScope)}"]`) || [])];
+      const ordered = siblingEls.map((el) => el.dataset.threadId).filter((id) => id && id !== data.id);
+      const targetIdx = ordered.indexOf(row.dataset.threadId);
+      const insertAt = targetIdx < 0 ? ordered.length : isBefore ? targetIdx : targetIdx + 1;
+      ordered.splice(insertAt, 0, data.id);
+
+      const payload = { draggedId: data.id, orderedIds: ordered };
+      if (isPinnedTarget) {
+        payload.pinned = true;
+      } else {
+        payload.pinned = false;
+        payload.sectionId = targetScope === '__none__' || targetScope === '__groups__' ? null : targetScope;
+      }
+      api('/api/threads/reorder', payload).catch((err) => showToast(err.message));
+      return;
+    }
+
+    // Dropped onto the Pinned grid container -> pin and append
+    if (pinZone) {
+      const existing = [...pinZone.querySelectorAll('.gb-pin-tile[data-thread-id]')].map((el) => el.dataset.threadId).filter((id) => id && id !== data.id);
+      existing.push(data.id);
+      api('/api/threads/reorder', { draggedId: data.id, pinned: true, orderedIds: existing })
+        .then(() => showToast('Pinned to top'))
+        .catch((err) => showToast(err.message));
+      return;
+    }
+
+    // Dropped onto a section header/empty area -> move to that section and append at the end
+    if (secZone) {
+      const targetSecId = secZone.dataset.dropSection === '__none__' ? null : secZone.dataset.dropSection;
+      const scopeKey = targetSecId || '__none__';
+      const existing = [...secZone.querySelectorAll(`[data-reorder-scope="${CSS.escape(scopeKey)}"]`)]
+        .map((el) => el.dataset.threadId)
+        .filter((id) => id && id !== data.id);
+      existing.push(data.id);
+      api('/api/threads/reorder', { draggedId: data.id, pinned: false, sectionId: targetSecId, orderedIds: existing })
+        .then(() => {
+          const sec = targetSecId ? getSection(targetSecId) : null;
+          showToast(sec ? `Moved to ${sec.name}` : 'Moved to Bots');
+        })
+        .catch((err) => showToast(err.message));
+    }
   });
 
   // Inline rename

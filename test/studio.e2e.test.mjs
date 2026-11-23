@@ -263,6 +263,19 @@ test('Studio HTTP API E2E: sections, pinned highlights, editing, chat onboarding
     assert.equal(tlRes.ok, true);
     assert.ok(Array.isArray(tlRes.days));
 
+    const { data: reorderRes } = await post('/api/threads/reorder', {
+      draggedId: fromTpl.bot.id,
+      orderedIds: [fromTpl.bot.id, fromEgg.bot.id],
+      sectionId: null,
+      pinned: false
+    });
+    assert.equal(reorderRes.ok, true);
+    const orderedFirst = reorderRes.snapshot.bots.find((b) => b.id === fromTpl.bot.id);
+    const orderedSecond = reorderRes.snapshot.bots.find((b) => b.id === fromEgg.bot.id);
+    assert.equal(orderedFirst.order, 0);
+    assert.equal(orderedSecond.order, 1);
+    assert.equal(orderedFirst.sectionId, null);
+
     // 7d. Antigravity plugin-card API & brain-scoped artifact-embed guard
     const { data: instPlug } = await post('/api/plugins/install', {
       catalogId: 'antigravity-plugins-official/plugin/gdocs'

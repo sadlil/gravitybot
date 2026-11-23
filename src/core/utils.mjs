@@ -37,11 +37,22 @@ export function toStringList(value) {
   return [];
 }
 
-export function cleanReplyText(raw) {
+export function stripSelfStudioLinks(raw) {
   return String(raw || '')
+    // Remove standalone lines whose only content is a self-referential GravityBot Studio link (with optional short lead-in like "Open:" / "Manage in:")
+    .replace(/^[ \t]*(?:(?:[-*•]\s*)?(?:open|view|manage|see)?[^.\n]{0,42}?[:\-–—]\s*)?\[[^\]]*\]\(sidecar:\/\/gravitybot\/studio\/?[^)]*\)[ \t.!]*$/gim, '')
+    // Remove inline occurrences of the self-referential Studio link
+    .replace(/[ \t]*\[[^\]]*\]\(sidecar:\/\/gravitybot\/studio\/?[^)]*\)/gi, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+export function cleanReplyText(raw) {
+  const withoutTags = String(raw || '')
     .replace(/<thought>[\s\S]*?<\/thought>/gi, '')
     .replace(/<\/?final>/gi, '')
     .trim();
+  return stripSelfStudioLinks(withoutTags);
 }
 
 export function humanizeSlug(slug) {

@@ -29,7 +29,8 @@ const {
 const { upsertRoutine } = await import('../src/routines/service.mjs');
 
 test('expanded mascots, deterministic avatarSeed colors, cozy identity picker, and dynamic onboarding options', () => {
-  assert.equal(BOT_MASCOTS.length, 10);
+  assert.equal(BOT_MASCOTS.length, 11);
+  assert.ok(BOT_MASCOTS.includes('egg'));
   assert.equal(BOT_COLORS.length, 12);
 
   const c1 = colorFromSeed('bot-atlas');
@@ -75,6 +76,20 @@ test('Ready-Bot template creation, profile revision rollback, and dry-run reset 
   assert.equal(resetPlan.preservedMemories, 1);
   assert.equal(resetPlan.preservedRoutines, 1);
   assert.ok(resetPlan.messageCount >= 1);
+
+  // Dr Eggbot (Bot Maker & Auditor) ready teammate template
+  const eggbot = createBotFromTemplate('bot-maker');
+  assert.equal(eggbot.bot.name, 'Dr Eggbot');
+  assert.equal(eggbot.bot.label, 'Bot Maker & Auditor');
+  assert.equal(eggbot.bot.mascot, 'egg');
+  assert.equal(eggbot.bot.color, '#EAB308');
+  assert.match(eggbot.bot.instructions, /catchy/i);
+  assert.match(eggbot.bot.instructions, /audit/i);
+  assert.match(eggbot.bot.messages[0].text, /Dr Eggbot/);
+  assert.ok(eggbot.bot.antiJobs.length >= 3);
+  assert.ok(eggbot.bot.approvalBoundaries.length >= 3);
+  assert.equal(eggbot.routines.length, 1);
+  assert.equal(eggbot.routines[0].enabled, false);
 });
 
 test('portable Team Markdown package export strips secrets/memories and imports transactionally', () => {

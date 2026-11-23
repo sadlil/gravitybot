@@ -164,7 +164,13 @@ test('Studio HTTP API E2E: sections, pinned highlights, editing, chat onboarding
 
     // 7b. Starter Gallery template install, portable package export/import, and Undo receipt API
     const { data: tplList } = await get('/api/templates');
-    assert.ok(tplList.templates.length >= 8);
+    assert.ok(tplList.templates.length >= 9);
+    const eggTpl = tplList.templates.find((t) => t.id === 'bot-maker');
+    assert.equal(eggTpl?.name, 'Dr Eggbot');
+    assert.equal(eggTpl?.mascot, 'egg');
+    const { data: fromEgg } = await post('/api/bots/from-template', { templateId: 'bot-maker' });
+    assert.equal(fromEgg.bot.name, 'Dr Eggbot');
+    assert.equal(fromEgg.bot.mascot, 'egg');
     const { data: fromTpl } = await post('/api/bots/from-template', { templateId: 'risk-auditor', sectionId: secRes.section.id });
     assert.equal(fromTpl.bot.mascot, 'shield');
 

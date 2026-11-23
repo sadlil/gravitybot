@@ -76,7 +76,7 @@ export function pickNextBotIdentity(existingBots = []) {
     STARTER_BOT_NAMES.find((n) => !usedNames.has(n.toLowerCase())) ||
     `Bot ${(existingBots || []).length + 1}`;
   const mascot =
-    BOT_MASCOTS.find((m) => m !== 'crown' && !usedMascots.has(m)) ||
+    BOT_MASCOTS.find((m) => m !== 'crown' && m !== 'egg' && !usedMascots.has(m)) ||
     BOT_MASCOTS[(existingBots || []).length % BOT_MASCOTS.length];
   const color =
     BOT_COLORS.find((c) => !usedColors.has(c.toUpperCase())) ||

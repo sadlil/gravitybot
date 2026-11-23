@@ -1,6 +1,6 @@
 // Crisp SVG iconography and Gemini-inspired Bot avatar shapes.
 
-const MASCOTS = ['gemini', 'twin', 'nova', 'bloom', 'hex', 'orb', 'shield', 'spark', 'prism', 'crown'];
+const MASCOTS = ['gemini', 'twin', 'nova', 'bloom', 'hex', 'orb', 'shield', 'spark', 'prism', 'crown', 'egg'];
 const MASCOT_LABELS = {
   gemini: 'Gemini Bot',
   twin: 'Twin Spark',
@@ -11,7 +11,8 @@ const MASCOT_LABELS = {
   shield: 'Shield Bot',
   spark: 'Spark Bot',
   prism: 'Prism Bot',
-  crown: 'Lead Crown'
+  crown: 'Lead Crown',
+  egg: 'Egg Bot'
 };
 const COLORS = [
   '#3B82F6',
@@ -299,6 +300,14 @@ function mascotSvg(shape = 'gemini', color = '#3B82F6', size = 34) {
       <path d="M5.4 11.2 11.8 17 18 7.2 24.2 17l6.4-5.8-2.6 17.2a3.2 3.2 0 0 1-3.1 2.7H11.1a3.2 3.2 0 0 1-3.1-2.7L5.4 11.2Z" fill="url(#${uid}-st)"/>
       <circle cx="18" cy="6.2" r="2" fill="url(#${uid}-sp)"/>
       ${geminiVisorFace(18, 22, 0.92)}
+    </svg>`;
+  }
+
+  if (shape === 'egg') {
+    return `<svg width="${s}" height="${s}" viewBox="0 0 36 36" fill="none" aria-hidden="true">${defs}
+      <path d="M18 3.6C24.4 3.6 29.8 12.6 29.8 21.4C29.8 28.2 24.7 32.4 18 32.4C11.3 32.4 6.2 28.2 6.2 21.4C6.2 12.6 11.6 3.6 18 3.6Z" fill="url(#${uid}-st)"/>
+      <ellipse cx="14.2" cy="11.6" rx="3.2" ry="5" transform="rotate(-18 14.2 11.6)" fill="${dot}" fill-opacity="0.42"/>
+      ${geminiVisorFace(18, 20.2, 1.02)}
     </svg>`;
   }
 

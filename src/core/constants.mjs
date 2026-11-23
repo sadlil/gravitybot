@@ -25,7 +25,7 @@ export const MAX_MEMORY_JOURNAL = 50;
 export const MAX_ARCHIVED_MEMORIES = 100;
 export const MAX_FORGOTTEN_HASHES = 300;
 
-export const BOT_MASCOTS = ['gemini', 'twin', 'nova', 'bloom', 'hex', 'orb', 'shield', 'spark', 'prism', 'crown'];
+export const BOT_MASCOTS = ['gemini', 'twin', 'nova', 'bloom', 'hex', 'orb', 'shield', 'spark', 'prism', 'crown', 'egg'];
 export const BOT_COLORS = [
   '#3B82F6',
   '#8B5CF6',

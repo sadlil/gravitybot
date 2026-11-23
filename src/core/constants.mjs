@@ -50,7 +50,18 @@ export const STARTER_BOT_NAMES = [
   'Vale', 'Wren', 'Xeno', 'Yara', 'Zuri', 'Cinder', 'Drift', 'Flint'
 ];
 
-export const VALID_MODEL_TIERS = new Set(['auto', 'pro', 'flash', 'flash_lite']);
+export const DEFAULT_BOT_MODEL = 'gemini-4-hydrogen-low';
+export const VALID_MODEL_TIERS = new Set([
+  'auto',
+  'gemini-4-hydrogen-low',
+  'gemini-4-hydrogen-medium',
+  'gemini-4-hydrogen-high',
+  'gemini-4-hydrogen-xhigh',
+  'hydrogen',
+  'flash_lite',
+  'flash',
+  'pro'
+]);
 export const MEMORY_CATEGORIES = new Set(['preference', 'rule', 'fact']);
 export const SECTION_MEMORY_CATEGORIES = new Set(['person', 'decision', 'convention', 'resource', 'term']);
 export const SHARED_CATEGORIES = new Set(['about-you', 'convention', 'resource', 'architecture', 'preference']);

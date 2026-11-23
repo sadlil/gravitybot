@@ -467,7 +467,16 @@ function syncComposerModelSelect() {
   if (!sel || !cur) return;
   const override = ui.threadModel?.[cur.item.id];
   const b = cur.bot || (cur.type === 'bot' ? cur.item : null);
-  const fallback = b && ['auto', 'pro', 'flash', 'flash_lite'].includes(b.model) ? b.model : 'auto';
+  const knownModels = [
+    'auto',
+    'gemini-4-hydrogen-low',
+    'gemini-4-hydrogen-medium',
+    'gemini-4-hydrogen-high',
+    'flash_lite',
+    'flash',
+    'pro'
+  ];
+  const fallback = b && knownModels.includes(b.model) ? b.model : 'auto';
   sel.value = override || fallback;
 }
 

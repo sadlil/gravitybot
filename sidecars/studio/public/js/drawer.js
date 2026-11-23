@@ -138,7 +138,17 @@ function renderDrawer(force = false) {
     (a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned))
   );
   const ideas = (bot.suggestedIdeas || []).filter((i) => !i.dismissed);
-  const modelLabel = !bot.model || bot.model === 'auto' ? 'Auto (Pro)' : bot.model;
+  const MODEL_LABELS = {
+    auto: 'Auto (Hydrogen Low)',
+    'gemini-4-hydrogen-low': 'Hydrogen Low',
+    'gemini-4-hydrogen-medium': 'Hydrogen Med',
+    'gemini-4-hydrogen-high': 'Hydrogen High',
+    'gemini-4-hydrogen-xhigh': 'Hydrogen XHigh',
+    flash_lite: 'Flash Lite',
+    flash: 'Flash',
+    pro: 'Pro'
+  };
+  const modelLabel = MODEL_LABELS[bot.model || 'auto'] || bot.model;
 
   if (tab === 'overview' && isAdvanced) ensurePromptPreviewLoaded(bot);
 
@@ -264,10 +274,13 @@ function renderDrawer(force = false) {
           <button type="button" class="gb-btn gb-btn-sm" id="btnDrawerNewSection" title="New section">New</button>
         </div>
         <select id="drawerBotModel" class="gb-select" aria-label="Default model tier">
-          <option value="auto" ${!bot.model || bot.model === 'auto' ? 'selected' : ''}>Model: Auto (Scaled Pro)</option>
-          <option value="pro" ${bot.model === 'pro' ? 'selected' : ''}>Model: Pro</option>
-          <option value="flash" ${bot.model === 'flash' ? 'selected' : ''}>Model: Flash</option>
+          <option value="auto" ${!bot.model || bot.model === 'auto' ? 'selected' : ''}>Model: Auto (Hydrogen Low — Fast)</option>
+          <option value="gemini-4-hydrogen-low" ${bot.model === 'gemini-4-hydrogen-low' ? 'selected' : ''}>Model: Hydrogen Low</option>
+          <option value="gemini-4-hydrogen-medium" ${bot.model === 'gemini-4-hydrogen-medium' ? 'selected' : ''}>Model: Hydrogen Medium</option>
+          <option value="gemini-4-hydrogen-high" ${bot.model === 'gemini-4-hydrogen-high' ? 'selected' : ''}>Model: Hydrogen High</option>
           <option value="flash_lite" ${bot.model === 'flash_lite' ? 'selected' : ''}>Model: Flash Lite</option>
+          <option value="flash" ${bot.model === 'flash' ? 'selected' : ''}>Model: Flash</option>
+          <option value="pro" ${bot.model === 'pro' ? 'selected' : ''}>Model: Pro</option>
         </select>
       </div>
 

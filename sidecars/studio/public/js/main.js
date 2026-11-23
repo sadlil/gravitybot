@@ -1698,7 +1698,7 @@ function bindEvents() {
         action: 'human_input',
         kind: 'text',
         text: txt,
-        submit: false,
+        submit: true,
         persistFrame: true
       })
         .then(() => preloadComputerLiveFrame(ui.compWinBotId, { fresh: false }))

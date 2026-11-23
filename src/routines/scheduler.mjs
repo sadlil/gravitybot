@@ -9,6 +9,7 @@ export class RoutineScheduler {
   #syncTimer = null;
   #onRun = null;
   #lastTidyDay = '';
+  #lastTickMs = 0;
 
   constructor({ onRun } = {}) {
     this.#onRun = onRun || null;
@@ -45,8 +46,10 @@ export class RoutineScheduler {
     }
   }
 
-  async tick(now = new Date()) {
-    const dayKey = now.toISOString().slice(0, 10);
+  async tick(now = new Date(), { ignoreDowntime = false } = {}) {
+    const nowMs = now.getTime();
+    const nowIsoStr = now.toISOString();
+    const dayKey = nowIsoStr.slice(0, 10);
     if (this.#lastTidyDay !== dayKey) {
       this.#lastTidyDay = dayKey;
       try {
@@ -55,29 +58,82 @@ export class RoutineScheduler {
         console.error('[gravitybot scheduler] memory tidy error:', err);
       }
     }
+
+    const prevTickMs = this.#lastTickMs;
+    this.#lastTickMs = nowMs;
     const state = loadState();
     const slot = `${now.getUTCFullYear()}-${now.getUTCMonth() + 1}-${now.getUTCDate()}T${now.getUTCHours()}:${now.getUTCMinutes()}`;
-    const dueIds = [];
+
+    // Skip catch-up bursts after laptop sleep / process suspension (>5m gap between ticks)
+    if (!ignoreDowntime && prevTickMs > 0 && nowMs - prevTickMs > 5 * 60_000) {
+      const hasOverdue = (state.routines || []).some((r) => r.enabled && r.triggerType !== 'webhook');
+      if (hasOverdue) {
+        mutateState((s) => {
+          s.schedulerLastTickAt = nowIsoStr;
+          for (const r of s.routines || []) {
+            if (!r.enabled || r.triggerType === 'webhook') continue;
+            r.lastFiredSlot = slot;
+            if (r.triggerType === 'once' && r.runAt && Date.parse(r.runAt) < nowMs - 60_000) {
+              r.enabled = false;
+              r.health = 'auto_paused';
+              r.pausedReason = 'Skipped missed window while computer was asleep';
+            }
+          }
+        });
+      }
+      return [];
+    }
+
+    const bindings = Object.values(state.conversationBindings || {});
+    const dueItems = [];
 
     for (const r of state.routines || []) {
-      if (!r.enabled || r.triggerType !== 'cron' || r.exportNativeSidecar) continue;
+      if (!r.enabled || r.triggerType === 'webhook' || r.exportNativeSidecar) continue;
       if (r.lastFiredSlot === slot) continue;
-      const tz = routineTimezone(r, state.settings);
-      if (matchesCron(r.cronExpression, now, tz)) dueIds.push(r.id);
+
+      // Prevent overlapping runs of the same routine
+      const routineRunning =
+        r.lastRunStatus === 'running' ||
+        bindings.some((b) => (b.turns || []).some((t) => t.status === 'running' && t.routineId === r.id));
+      if (routineRunning) continue;
+
+      // Defer routine while owning Bot is busy in an interactive foreground chat
+      const botBusyForeground = bindings.some(
+        (b) => b.botId === r.botId && b.kind !== 'routine' && (b.turns || []).some((t) => t.status === 'running')
+      );
+      if (botBusyForeground) continue;
+
+      if (r.triggerType === 'cron') {
+        const tz = routineTimezone(r, state.settings);
+        if (matchesCron(r.cronExpression, now, tz)) dueItems.push({ id: r.id, trigger: 'cron' });
+      } else if (r.triggerType === 'interval') {
+        const stepMs = Math.max(5, Number(r.intervalMinutes) || 60) * 60_000;
+        const anchorMs = r.lastRunAt ? Date.parse(r.lastRunAt) : Date.parse(r.createdAt || nowIsoStr);
+        if (!Number.isFinite(anchorMs) || nowMs - anchorMs >= stepMs) {
+          dueItems.push({ id: r.id, trigger: 'interval' });
+        }
+      } else if (r.triggerType === 'once') {
+        const runMs = r.runAt ? Date.parse(r.runAt) : NaN;
+        if (Number.isFinite(runMs) && nowMs >= runMs) {
+          dueItems.push({ id: r.id, trigger: 'once' });
+        }
+      }
     }
 
     const fired = [];
-    for (const id of dueIds) {
+    for (const item of dueItems) {
       let claimed = false;
       mutateState((s) => {
-        const r = s.routines.find((x) => x.id === id);
+        s.schedulerLastTickAt = nowIsoStr;
+        const r = s.routines.find((x) => x.id === item.id);
         if (r && r.enabled && r.lastFiredSlot !== slot) {
           r.lastFiredSlot = slot;
+          if (r.triggerType === 'once') r.enabled = false;
           claimed = true;
         }
       });
       if (!claimed) continue;
-      const res = await runRoutineNow(id, { trigger: 'cron' });
+      const res = await runRoutineNow(item.id, { trigger: item.trigger });
       fired.push(res);
       if (this.#onRun) this.#onRun(res);
     }

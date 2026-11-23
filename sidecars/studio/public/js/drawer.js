@@ -430,15 +430,26 @@ function renderDrawer(force = false) {
         ${
           routines.length
             ? `<div class="gb-list-stack">${routines
-                .map(
-                  (r) => `<div class="gb-item-row click" data-open-rt="${esc(r.id)}">
+                .map((r) => {
+                  const healthBadge =
+                    r.health === 'needs_input'
+                      ? `<span class="gb-run-pill running">Needs input</span>`
+                      : r.health === 'auto_paused'
+                        ? `<span class="gb-run-pill failed">Auto-paused</span>`
+                        : r.accessMode === 'read_only'
+                          ? `<span class="gb-tpl-tag">read-only</span>`
+                          : '';
+                  return `<div class="gb-item-row click" data-open-rt="${esc(r.id)}">
                     <div style="min-width:0;flex:1">
-                      <div class="gb-item-title">${esc(r.name)}</div>
-                      <div class="gb-item-sub">${esc(r.scheduleText)}</div>
+                      <div class="gb-row-top" style="margin-bottom:2px">
+                        <span class="gb-item-title">${esc(r.name)}</span>
+                        ${healthBadge}
+                      </div>
+                      <div class="gb-item-sub">${esc(r.scheduleText)}${r.quietWhenIdle ? ' · quiet' : ''}</div>
                     </div>
                     <label class="gb-switch" data-stop="1"><input type="checkbox" aria-label="Enable ${esc(r.name)}" ${r.enabled ? 'checked' : ''} data-rt-toggle="${esc(r.id)}" data-on="${r.enabled ? '1' : '0'}" /><span class="gb-switch-track"></span></label>
-                  </div>`
-                )
+                  </div>`;
+                })
                 .join('')}</div>`
             : `<p class="gb-muted-copy">No routines yet — click + Schedule or ask ${esc(bot.name)} in chat.</p>`
         }

@@ -335,11 +335,162 @@ function renderNgMembers() {
 
 function openRoutineDlg(routineId) {
   ui.activeRoutineId = routineId;
+  ui.routineEditor = null;
   renderRoutineDlg();
   openDlg('dlgRoutine');
 }
 
+function inferPresetFromRoutine(r) {
+  if (!r) return 'weekdays';
+  if (r.triggerType === 'interval') return 'interval';
+  if (r.triggerType === 'once') return 'once';
+  if (r.triggerType === 'webhook') return 'webhook';
+  if (r.cronExpression === '0 9 * * 1-5') return 'weekdays';
+  if (r.cronExpression === '0 9 * * *') return 'daily';
+  return 'cron';
+}
+
+function openRoutineEditorDlg({ routineId = null, botId = null, prefillPrompt = '', prefillName = '' } = {}) {
+  const existing = routineId ? (snapshot?.routines || []).find((x) => x.id === routineId) : null;
+  const fallbackBotId = botId || existing?.botId || (getSelected()?.type === 'bot' ? getSelected().item.id : getBots()[0]?.id || '');
+  if (!fallbackBotId) {
+    showToast('Create a Bot first.');
+    return;
+  }
+  ui.activeRoutineId = existing?.id || null;
+  ui.routineEditor = {
+    id: existing?.id || null,
+    botId: fallbackBotId,
+    name: existing?.name || prefillName || '',
+    prompt: existing?.prompt || prefillPrompt || '',
+    preset: inferPresetFromRoutine(existing),
+    cronExpression: existing?.cronExpression || '0 9 * * 1-5',
+    intervalMinutes: existing?.intervalMinutes || 60,
+    delayMinutes: 30,
+    accessMode: existing?.accessMode || 'standard',
+    quietWhenIdle: existing ? Boolean(existing.quietWhenIdle) : false,
+    doneWhen: existing?.doneWhen || '',
+    enabled: existing ? Boolean(existing.enabled) : true
+  };
+  renderRoutineDlg();
+  openDlg('dlgRoutine');
+  $('rtNameInput')?.focus();
+}
+
 function renderRoutineDlg() {
+  if (ui.routineEditor) {
+    const ed = ui.routineEditor;
+    const bots = getBots();
+    $('dlgRoutineTitle').textContent = ed.id ? 'Edit routine' : 'Schedule automation';
+    const presets = [
+      ['weekdays', 'Weekdays 9 AM'],
+      ['daily', 'Daily 9 AM'],
+      ['interval', 'Interval'],
+      ['once', 'Once'],
+      ['webhook', 'Webhook'],
+      ['cron', 'Custom Cron']
+    ];
+    $('dlgRoutineBody').innerHTML = `
+      <form id="formRoutineBuilder" class="gb-stack">
+        <div class="gb-field-row">
+          <label for="rtBotSelect" class="gb-field-label">Who runs this</label>
+          <select id="rtBotSelect" class="gb-select">
+            ${bots.map((b) => `<option value="${esc(b.id)}" ${b.id === ed.botId ? 'selected' : ''}>${esc(b.name)}${b.label ? ` (${esc(b.label)})` : ''}</option>`).join('')}
+          </select>
+        </div>
+
+        <div class="gb-field-row">
+          <label for="rtNameInput" class="gb-field-label">Automation name</label>
+          <input type="text" id="rtNameInput" class="gb-input" placeholder="e.g. Morning PR &amp; CI check-in" value="${esc(ed.name)}" maxlength="60" required />
+        </div>
+
+        <div class="gb-field-row">
+          <label for="rtPromptInput" class="gb-field-label">What to do</label>
+          <textarea id="rtPromptInput" class="gb-textarea" rows="3" placeholder="Describe what to check, summarize, or prepare…" required>${esc(ed.prompt)}</textarea>
+        </div>
+
+        <div class="gb-field-row">
+          <span class="gb-field-label">Starts</span>
+          <div class="gb-preset-chips" role="group" aria-label="Schedule trigger">
+            ${presets
+              .map(([k, label]) => `<button type="button" class="gb-chip-btn ${ed.preset === k ? 'active' : ''}" data-rt-preset="${k}" aria-pressed="${ed.preset === k}">${esc(label)}</button>`)
+              .join('')}
+          </div>
+          ${
+            ed.preset === 'interval'
+              ? `<div style="margin-top:6px">
+                  <label for="rtIntervalSelect" class="visually-hidden">Interval</label>
+                  <select id="rtIntervalSelect" class="gb-select">
+                    ${[
+                      [15, 'Every 15 minutes'],
+                      [30, 'Every 30 minutes'],
+                      [60, 'Every hour'],
+                      [120, 'Every 2 hours'],
+                      [240, 'Every 4 hours'],
+                      [720, 'Every 12 hours'],
+                      [1440, 'Every 24 hours']
+                    ]
+                      .map(([v, lbl]) => `<option value="${v}" ${Number(ed.intervalMinutes) === v ? 'selected' : ''}>${lbl}</option>`)
+                      .join('')}
+                  </select>
+                </div>`
+              : ed.preset === 'once'
+                ? `<div style="margin-top:6px">
+                    <label for="rtDelaySelect" class="visually-hidden">Run once after</label>
+                    <select id="rtDelaySelect" class="gb-select">
+                      ${[
+                        [15, 'In 15 minutes'],
+                        [30, 'In 30 minutes'],
+                        [60, 'In 1 hour'],
+                        [180, 'In 3 hours'],
+                        [1440, 'Tomorrow (in 24 hours)']
+                      ]
+                        .map(([v, lbl]) => `<option value="${v}" ${Number(ed.delayMinutes) === v ? 'selected' : ''}>${lbl}</option>`)
+                        .join('')}
+                    </select>
+                  </div>`
+                : ed.preset === 'cron'
+                  ? `<div style="margin-top:6px">
+                      <label for="rtCronInput" class="visually-hidden">5-field cron expression</label>
+                      <input type="text" id="rtCronInput" class="gb-input gb-mono" value="${esc(ed.cronExpression)}" placeholder="0 9 * * 1-5" />
+                    </div>`
+                  : ''
+          }
+        </div>
+
+        <div class="gb-field-row">
+          <span class="gb-field-label">Access level</span>
+          <div class="gb-seg">
+            <button type="button" class="${ed.accessMode !== 'read_only' ? 'active' : ''}" data-rt-access="standard">Standard</button>
+            <button type="button" class="${ed.accessMode === 'read_only' ? 'active' : ''}" data-rt-access="read_only">Read-only check-in</button>
+          </div>
+        </div>
+
+        <div class="gb-setting-row" style="padding:4px 0">
+          <div>
+            <label for="rtQuietChk" class="gb-setting-label">Quiet when nothing new</label>
+            <div class="gb-setting-sub">Stay silent in chat when output is <code>NOTHING NEW</code></div>
+          </div>
+          <label class="gb-switch">
+            <input type="checkbox" id="rtQuietChk" ${ed.quietWhenIdle ? 'checked' : ''} />
+            <span class="gb-switch-track"></span>
+          </label>
+        </div>
+
+        <div class="gb-field-row">
+          <label for="rtDoneWhenInput" class="gb-field-label">Goal / stopping condition (optional)</label>
+          <input type="text" id="rtDoneWhenInput" class="gb-input" placeholder="e.g. Until PR #42 merges or deploy succeeds" value="${esc(ed.doneWhen || '')}" maxlength="180" />
+        </div>
+
+        <footer class="gb-dlg-foot">
+          <button type="button" class="gb-btn gb-btn-ghost" data-close-dlg="dlgRoutine">Cancel</button>
+          <button type="submit" class="gb-btn gb-btn-primary">${ed.id ? 'Save routine' : 'Schedule'}</button>
+        </footer>
+      </form>
+    `;
+    return;
+  }
+
   const r = (snapshot?.routines || []).find((x) => x.id === ui.activeRoutineId);
   if (!r) { closeDlg('dlgRoutine'); return; }
   const bot = getBot(r.botId);
@@ -347,12 +498,37 @@ function renderRoutineDlg() {
   $('dlgRoutineTitle').textContent = r.name;
   $('dlgRoutineBody').innerHTML = `
     <div class="gb-stack">
+      ${
+        r.health === 'needs_input'
+          ? `<div class="gb-health-banner warn">
+              <div>
+                <strong>Needs your input</strong>
+                <div>${esc(r.needsInputQuestion || 'This routine asked a clarifying question.')}</div>
+              </div>
+              <button type="button" class="gb-btn gb-btn-primary gb-btn-sm" data-rt-answer="${esc(r.id)}">Answer</button>
+            </div>`
+          : r.health === 'auto_paused'
+            ? `<div class="gb-health-banner danger">
+                <div>
+                  <strong>Paused automatically</strong>
+                  <div>${esc(r.pausedReason || 'Paused after repeated errors.')}</div>
+                </div>
+                <button type="button" class="gb-btn gb-btn-sm" data-rt-toggle="${esc(r.id)}" data-on="0">Resume</button>
+              </div>`
+            : ''
+      }
       <div class="gb-setting-row" style="padding-top:0">
         <div>
           <div class="gb-setting-label">${esc(bot?.name || 'Bot')} · ${esc(r.scheduleText)}</div>
+          ${r.sentence ? `<div class="gb-rt-sentence">${esc(r.sentence)}</div>` : ''}
           ${r.nextRunAt ? `<div class="gb-setting-sub">Next run: ${esc(new Date(r.nextRunAt).toLocaleString())}</div>` : ''}
         </div>
         <label class="gb-switch"><input type="checkbox" ${r.enabled ? 'checked' : ''} data-rt-toggle="${esc(r.id)}" data-on="${r.enabled ? '1' : '0'}" /><span class="gb-switch-track"></span></label>
+      </div>
+      <div class="gb-mem-badges">
+        <span class="gb-tpl-tag">${r.accessMode === 'read_only' ? 'read-only check-in' : 'standard access'}</span>
+        ${r.quietWhenIdle ? `<span class="gb-tpl-tag">quiet (${r.skippedSilentCount || 0} silent)</span>` : ''}
+        ${r.doneWhen ? `<span class="gb-tpl-tag">goal: ${esc(r.doneWhen)}</span>` : ''}
       </div>
       <div style="font-size:13px;padding:10px 12px;border-radius:9px;background:var(--bg-elevated);color:var(--text-1)">${esc(r.prompt)}</div>
       ${
@@ -371,20 +547,135 @@ function renderRoutineDlg() {
           ? `<div>
               <div class="gb-sec-title">Recent runs</div>
               <div class="gb-list-stack">${r.history
-                .slice(0, 5)
-                .map((h) => `<div class="gb-item-row"><span class="gb-run-pill ${h.status}">${esc(h.status)}</span><span class="gb-item-sub" style="flex:1">${esc(h.summary || h.error || relTime(h.timestamp))}</span></div>`)
+                .slice(0, 6)
+                .map((h) => `<div class="gb-item-row"><span class="gb-run-pill ${h.status === 'succeeded_quiet' ? 'succeeded' : h.status}">${esc(h.status === 'succeeded_quiet' ? 'quiet' : h.status)}</span><span class="gb-item-sub" style="flex:1">${esc(h.summary || h.error || relTime(h.timestamp))}</span></div>`)
                 .join('')}</div>
             </div>`
           : ''
       }
       <footer class="gb-dlg-foot" style="justify-content:space-between">
         <button type="button" class="gb-btn-danger-link" data-rt-del="${esc(r.id)}">Delete</button>
-        <div style="display:flex;gap:8px">
-          <button type="button" class="gb-btn gb-btn-sm" data-rt-chat="${esc(r.id)}">Edit in chat</button>
+        <div style="display:flex;gap:6px">
+          <button type="button" class="gb-btn gb-btn-sm" data-rt-edit="${esc(r.id)}">Edit</button>
+          <button type="button" class="gb-btn gb-btn-sm" data-rt-chat="${esc(r.id)}">In chat</button>
           <button type="button" class="gb-btn gb-btn-primary gb-btn-sm" data-rt-test="${esc(r.id)}">Test</button>
         </div>
       </footer>
     </div>
+  `;
+}
+
+async function openRoutinesHubDlg({ tab = 'list' } = {}) {
+  ui.routinesHubTab = tab;
+  renderRoutinesHubDlg();
+  openDlg('dlgRoutinesHub');
+  if (tab === 'timeline') {
+    await refreshRoutinesTimeline();
+  }
+}
+
+async function refreshRoutinesTimeline() {
+  try {
+    ui.routinesTimeline = await api('/api/routines/timeline?days=7');
+    if ($('dlgRoutinesHub')?.open && ui.routinesHubTab === 'timeline') {
+      renderRoutinesHubDlg();
+    }
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+function renderRoutinesHubDlg() {
+  const body = $('dlgRoutinesHubBody');
+  if (!body) return;
+  const tab = ui.routinesHubTab || 'list';
+  const routines = [...(snapshot?.routines || [])];
+  const rank = (r) =>
+    r.health === 'needs_input' ? 0 : r.health === 'auto_paused' ? 1 : r.enabled ? 2 : 3;
+  routines.sort((a, b) => rank(a) - rank(b));
+
+  const headerBar = `
+    <div class="gb-bot-mode-bar">
+      <div class="gb-seg" role="tablist" aria-label="Automations view">
+        <button type="button" class="${tab === 'list' ? 'active' : ''}" data-hub-tab="list">Automations (${routines.length})</button>
+        <button type="button" class="${tab === 'timeline' ? 'active' : ''}" data-hub-tab="timeline">7-Day Schedule</button>
+      </div>
+      <button type="button" class="gb-btn gb-btn-primary gb-btn-sm" data-open-rt-editor="1">+ New</button>
+    </div>
+  `;
+
+  if (tab === 'timeline') {
+    const tl = ui.routinesTimeline;
+    const days = tl?.days || [];
+    body.innerHTML = `
+      ${headerBar}
+      ${
+        !tl
+          ? `<p class="gb-muted-copy">Loading upcoming 7-day schedule…</p>`
+          : days.length === 0
+            ? `<p class="gb-muted-copy">No scheduled runs over the next 7 days. Enable or create an automation to see its timeline.</p>`
+            : `<div class="gb-stack" style="gap:12px">
+                ${days
+                  .map(
+                    (d) => `<div class="gb-timeline-day">
+                      <div class="gb-sec-title">${esc(d.date)} (${d.items.length})</div>
+                      <div class="gb-list-stack">
+                        ${d.items
+                          .slice(0, 12)
+                          .map((it) => {
+                            const tStr = new Date(it.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                            return `<div class="gb-item-row click" data-open-rt="${esc(it.routineId)}">
+                              <span class="gb-mono gb-item-sub" style="min-width:64px">${esc(tStr)}</span>
+                              ${mascotSvg(it.botMascot || 'gemini', it.botColor || '#3B82F6', 18)}
+                              <div style="flex:1;min-width:0">
+                                <div class="gb-item-title">${esc(it.routineName)}</div>
+                                <div class="gb-item-sub">${esc(it.botName)}${it.accessMode === 'read_only' ? ' · read-only' : ''}${it.quietWhenIdle ? ' · quiet' : ''}</div>
+                              </div>
+                            </div>`;
+                          })
+                          .join('')}
+                      </div>
+                    </div>`
+                  )
+                  .join('')}
+              </div>`
+      }
+    `;
+    return;
+  }
+
+  body.innerHTML = `
+    ${headerBar}
+    ${
+      routines.length === 0
+        ? `<p class="gb-muted-copy">No automations yet. Schedule recurring check-ins, intervals, follow-ups, or webhooks for any Bot.</p>`
+        : `<div class="gb-list-stack">
+            ${routines
+              .map((r) => {
+                const bot = getBot(r.botId);
+                return `<div class="gb-item-row click" data-open-rt="${esc(r.id)}">
+                  ${mascotSvg(bot?.mascot || 'gemini', bot?.color || '#3B82F6', 24)}
+                  <div style="flex:1;min-width:0">
+                    <div class="gb-row-top">
+                      <span class="gb-item-title">${esc(r.name)}</span>
+                      ${
+                        r.health === 'needs_input'
+                          ? `<span class="gb-run-pill running">Needs input</span>`
+                          : r.health === 'auto_paused'
+                            ? `<span class="gb-run-pill failed">Auto-paused</span>`
+                            : r.health === 'completed'
+                              ? `<span class="gb-tpl-tag">completed</span>`
+                              : ''
+                      }
+                    </div>
+                    <div class="gb-item-sub" style="white-space:normal">${esc(r.sentence || `${bot?.name || 'Bot'} · ${r.scheduleText}`)}</div>
+                  </div>
+                  <label class="gb-switch" data-stop="1"><input type="checkbox" aria-label="Enable ${esc(r.name)}" ${r.enabled ? 'checked' : ''} data-rt-toggle="${esc(r.id)}" data-on="${r.enabled ? '1' : '0'}" /><span class="gb-switch-track"></span></label>
+                </div>`;
+              })
+              .join('')}
+          </div>`
+    }
   `;
 }
 
@@ -554,6 +845,7 @@ function openShortcutsDlg() {
     ['⌘ K', 'Search'],
     ['⌘ N', 'New Bot'],
     ['⇧ ⌘ N', 'New group'],
+    ['⌘ R', 'Automations & 7-day schedule'],
     ['⌘ ⇧ I', 'Workspace panel'],
     ['⌘ ,', 'Settings'],
     ['⌘ [ / ]', 'Previous / next chat']
@@ -607,6 +899,7 @@ function buildPalette(raw) {
   if (!q) {
     items.push({ title: 'New Bot', sub: '⌘N', fn: () => openCreateBotDlg() });
     items.push({ title: 'Starter gallery', sub: 'Ready-Bot templates', fn: () => openCreateBotDlg({ mode: 'gallery' }) });
+    items.push({ title: 'Automations & 7-day schedule', sub: '⌘R', fn: () => openRoutinesHubDlg() });
     items.push({ title: 'Team packages (.md)', sub: 'Import or export playbooks', fn: () => openPackageDlg() });
     items.push({ title: 'New section', sub: 'Organize Bots', fn: () => openSectionDlg() });
     if (getBots().length >= 2) items.push({ title: 'New group', sub: '⇧⌘N', fn: () => openNewGroupDlg() });

@@ -23,6 +23,9 @@ const ui = {
   showAllMem: false,
   renamingId: null,
   activeRoutineId: null,
+  routineEditor: null,
+  routinesHubTab: 'list',
+  routinesTimeline: null,
   sending: false,
   firstMascot: 'gemini',
   firstColor: COLORS[0],
@@ -110,6 +113,11 @@ function syncShell() {
   $('emptyScreen').hidden = hasThreads;
   $('chatShell').hidden = !hasThreads;
   $('menuNewGroup').hidden = getBots().length < 2;
+  if ($('routinesHubDot')) {
+    $('routinesHubDot').hidden = !(snapshot?.routines || []).some(
+      (r) => r.health === 'needs_input' || r.health === 'auto_paused'
+    );
+  }
   syncMobileBackBadge();
 }
 
@@ -159,7 +167,8 @@ function renderAll(forceScroll = false) {
   renderTranscript(forceScroll);
   renderComposerChips();
   renderDrawer();
-  if ($('dlgRoutine')?.open) renderRoutineDlg();
+  if ($('dlgRoutine')?.open && !ui.routineEditor) renderRoutineDlg();
+  if ($('dlgRoutinesHub')?.open) renderRoutinesHubDlg();
   if ($('dlgSettings')?.open && !hasActiveInputInside($('dlgSettings'))) renderSettingsDlg();
 }
 
@@ -522,12 +531,7 @@ function bindEvents() {
     }
     if (t.closest('#btnDrawerAskRoutine')) {
       const cur = getSelected();
-      if (cur?.type === 'bot') {
-        $('composerInput').value = 'Every weekday at 9am ';
-        autosize();
-        updateSendBtn();
-        $('composerInput').focus();
-      }
+      openRoutineEditorDlg({ botId: cur?.type === 'bot' ? cur.item.id : null });
       return;
     }
     const restRev = t.closest('[data-restore-rev]');
@@ -586,10 +590,12 @@ function bindEvents() {
       const cur = getSelected();
       if (cur?.type === 'bot') {
         api('/api/bots/dismiss-idea', { botId: cur.item.id, ideaId: applyIdea.dataset.applyIdea }).catch(() => {});
-        $('composerInput').value = `Every weekday at 9am: ${applyIdea.dataset.ideaPrompt}`;
-        autosize();
-        updateSendBtn();
-        $('composerInput').focus();
+        const ideaPrompt = applyIdea.dataset.ideaPrompt || '';
+        openRoutineEditorDlg({
+          botId: cur.item.id,
+          prefillName: ideaPrompt.slice(0, 42),
+          prefillPrompt: ideaPrompt
+        });
       }
       return;
     }
@@ -715,12 +721,70 @@ function bindEvents() {
     const gRem = t.closest('[data-grp-rem]');
     if (gRem) { const cur = getSelected(); if (cur?.type === 'group') api('/api/groups/upsert', { id: cur.item.id, memberIds: cur.item.memberIds.filter((x) => x !== gRem.dataset.grpRem) }); return; }
 
-    // Routines
+    // Routines & Automations Hub
     if (t.closest('[data-stop]')) return;
+    const hubTab = t.closest('[data-hub-tab]');
+    if (hubTab) {
+      ui.routinesHubTab = hubTab.dataset.hubTab;
+      renderRoutinesHubDlg();
+      if (ui.routinesHubTab === 'timeline') refreshRoutinesTimeline();
+      return;
+    }
+    if (t.closest('[data-open-rt-editor]')) {
+      closeDlg('dlgRoutinesHub');
+      openRoutineEditorDlg();
+      return;
+    }
     const openRt = t.closest('[data-open-rt]');
-    if (openRt) { openRoutineDlg(openRt.dataset.openRt); return; }
+    if (openRt) { closeDlg('dlgRoutinesHub'); openRoutineDlg(openRt.dataset.openRt); return; }
+    const rtEdit = t.closest('[data-rt-edit]');
+    if (rtEdit) { openRoutineEditorDlg({ routineId: rtEdit.dataset.rtEdit }); return; }
+    const syncRtEditorDraft = () => {
+      if (!ui.routineEditor) return;
+      if ($('rtBotSelect')) ui.routineEditor.botId = $('rtBotSelect').value;
+      if ($('rtNameInput')) ui.routineEditor.name = $('rtNameInput').value;
+      if ($('rtPromptInput')) ui.routineEditor.prompt = $('rtPromptInput').value;
+      if ($('rtCronInput')) ui.routineEditor.cronExpression = $('rtCronInput').value;
+      if ($('rtIntervalSelect')) ui.routineEditor.intervalMinutes = Number($('rtIntervalSelect').value);
+      if ($('rtDelaySelect')) ui.routineEditor.delayMinutes = Number($('rtDelaySelect').value);
+      if ($('rtQuietChk')) ui.routineEditor.quietWhenIdle = Boolean($('rtQuietChk').checked);
+      if ($('rtDoneWhenInput')) ui.routineEditor.doneWhen = $('rtDoneWhenInput').value;
+    };
+    const rtPreset = t.closest('[data-rt-preset]');
+    if (rtPreset && ui.routineEditor) {
+      syncRtEditorDraft();
+      ui.routineEditor.preset = rtPreset.dataset.rtPreset;
+      renderRoutineDlg();
+      return;
+    }
+    const rtAccess = t.closest('[data-rt-access]');
+    if (rtAccess && ui.routineEditor) {
+      syncRtEditorDraft();
+      ui.routineEditor.accessMode = rtAccess.dataset.rtAccess;
+      renderRoutineDlg();
+      return;
+    }
+    const rtAnswer = t.closest('[data-rt-answer]');
+    if (rtAnswer) {
+      const r = (snapshot?.routines || []).find((x) => x.id === rtAnswer.dataset.rtAnswer);
+      if (r) {
+        closeDlg('dlgRoutine');
+        closeDlg('dlgRoutinesHub');
+        selectThread(r.botId);
+        $('composerInput').value = `For routine "${r.name}": `;
+        autosize();
+        updateSendBtn();
+        $('composerInput').focus();
+      }
+      return;
+    }
     const rtTog = t.closest('[data-rt-toggle]');
-    if (rtTog) { api('/api/routines/toggle', { routineId: rtTog.dataset.rtToggle, enabled: rtTog.dataset.on !== '1' }); return; }
+    if (rtTog) {
+      api('/api/routines/toggle', { routineId: rtTog.dataset.rtToggle, enabled: rtTog.dataset.on !== '1' }).then(() => {
+        if ($('dlgRoutinesHub')?.open && ui.routinesHubTab === 'timeline') refreshRoutinesTimeline();
+      });
+      return;
+    }
     const rtTest = t.closest('[data-rt-test]');
     if (rtTest) {
       rtTest.disabled = true; rtTest.textContent = 'Running…';
@@ -772,6 +836,7 @@ function bindEvents() {
 
   // Top-level controls
   $('btnOpenPalette').addEventListener('click', openPalette);
+  $('btnOpenRoutinesHub')?.addEventListener('click', () => openRoutinesHubDlg());
   $('newMenu').addEventListener('toggle', (e) => {
     if (e.newState === 'open') positionNewMenuFallback();
   });
@@ -789,6 +854,7 @@ function bindEvents() {
     hidePopoverEl($('newMenu'));
     if (act === 'bot') openCreateBotDlg();
     else if (act === 'gallery') openCreateBotDlg({ mode: 'gallery' });
+    else if (act === 'routines') openRoutinesHubDlg();
     else if (act === 'package') openPackageDlg();
     else if (act === 'section') openSectionDlg();
     else if (act === 'group') openNewGroupDlg();
@@ -967,6 +1033,47 @@ function bindEvents() {
     } else if (f.id === 'inlineJobForm') {
       e.preventDefault();
       sendText($('inlineJobInput').value);
+    } else if (f.id === 'formRoutineBuilder') {
+      e.preventDefault();
+      const ed = ui.routineEditor || {};
+      const preset = ed.preset || 'weekdays';
+      const payload = {
+        ...(ed.id ? { id: ed.id } : {}),
+        botId: $('rtBotSelect')?.value || ed.botId,
+        name: $('rtNameInput')?.value.trim() || 'Scheduled task',
+        prompt: $('rtPromptInput')?.value.trim() || '',
+        accessMode: ed.accessMode || 'standard',
+        quietWhenIdle: Boolean($('rtQuietChk')?.checked),
+        doneWhen: $('rtDoneWhenInput')?.value.trim() || '',
+        enabled: ed.id ? ed.enabled : true
+      };
+      if (preset === 'weekdays') {
+        payload.triggerType = 'cron';
+        payload.cronExpression = '0 9 * * 1-5';
+      } else if (preset === 'daily') {
+        payload.triggerType = 'cron';
+        payload.cronExpression = '0 9 * * *';
+      } else if (preset === 'cron') {
+        payload.triggerType = 'cron';
+        payload.cronExpression = $('rtCronInput')?.value.trim() || '0 9 * * 1-5';
+      } else if (preset === 'interval') {
+        payload.triggerType = 'interval';
+        payload.intervalMinutes = Number($('rtIntervalSelect')?.value || ed.intervalMinutes || 60);
+      } else if (preset === 'once') {
+        payload.triggerType = 'once';
+        payload.delayMinutes = Number($('rtDelaySelect')?.value || ed.delayMinutes || 30);
+      } else if (preset === 'webhook') {
+        payload.triggerType = 'webhook';
+      }
+      try {
+        const res = await api('/api/routines/upsert', payload);
+        ui.routineEditor = null;
+        ui.activeRoutineId = res.routine.id;
+        renderRoutineDlg();
+        showToast(ed.id ? `Updated "${res.routine.name}"` : `Scheduled "${res.routine.name}"`);
+      } catch (err) {
+        showToast(err.message);
+      }
     } else if (f.id === 'formAddRule') {
       e.preventDefault();
       const desc = $('newRuleDesc').value.trim();
@@ -1077,6 +1184,7 @@ function bindEvents() {
     if (e.key === 'Escape') { closePopovers(); return; }
     if (!meta) return;
     if (k === 'k') { e.preventDefault(); openPalette(); }
+    else if (k === 'r' && !e.shiftKey) { e.preventDefault(); openRoutinesHubDlg(); }
     else if (k === 'n' && e.shiftKey) { e.preventDefault(); openNewGroupDlg(); }
     else if (k === 'n') { e.preventDefault(); openCreateBotDlg(); }
     else if (k === ',') { e.preventDefault(); openSettingsDlg(); }

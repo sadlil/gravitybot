@@ -48,7 +48,14 @@ import {
 } from '../store/index.mjs';
 import { syncAllBotAgents } from '../runtime/agent_sync.mjs';
 import { decideApproval, expireOpenApprovals } from '../approvals/index.mjs';
-import { deleteRoutine, rotateWebhookKey, setRoutineEnabled } from '../routines/service.mjs';
+import {
+  decorateRoutine,
+  deleteRoutine,
+  projectUpcomingRuns,
+  rotateWebhookKey,
+  setRoutineEnabled,
+  upsertRoutine
+} from '../routines/service.mjs';
 import { cancelThreadTurns, execAgentApi, handoffBetweenBots, runRoutineNow, sendChatMessage } from '../runtime/executor.mjs';
 
 export function createStudioRoutes({ bootId, buildSnapshot }) {
@@ -350,6 +357,20 @@ export function createStudioRoutes({ bootId, buildSnapshot }) {
     ],
 
     // Routines
+    [
+      'GET:/api/routines/timeline',
+      async ({ query }) => {
+        const days = Math.max(1, Math.min(14, Number(query.days) || 7));
+        return { ok: true, ...projectUpcomingRuns(loadState(), { days }) };
+      }
+    ],
+    [
+      'POST:/api/routines/upsert',
+      async ({ body }) => {
+        const { state, result: routine } = upsertRoutine(body);
+        return { ok: true, routine: decorateRoutine(routine, state.settings, state.bots), snapshot: buildSnapshot() };
+      }
+    ],
     [
       'POST:/api/routines/toggle',
       async ({ body }) => ({ ok: true, routine: setRoutineEnabled(body.routineId, body.enabled).result, snapshot: buildSnapshot() })

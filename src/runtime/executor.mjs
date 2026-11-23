@@ -162,14 +162,21 @@ function deliverCompletedTurn({ conversationId, turnId, replyText, steps, librar
     const bot = findBot(state, turn.botId);
     const ts = nowIso();
     const clean = cleanReplyText(replyText || '');
+    const isQuietNothingNew = Boolean(turn.routineId && !error && /^NOTHING\s+NEW[.!\s]*$/i.test(clean.trim()));
+    const needsInputMatch = turn.routineId && !error ? /(?:^|\n)\s*NEEDS\s+INPUT:\s*(.+)/i.exec(clean) : null;
 
     const target = findThread(state, turn.targetThreadId);
     if (target && turn.activityMsgId) {
-      const actMsg = target.thread.messages.find((m) => m.id === turn.activityMsgId);
-      if (actMsg?.activity) {
-        if (Array.isArray(steps)) actMsg.activity.steps = steps;
-        actMsg.activity.state = error && !clean ? 'failed' : 'done';
-        actMsg.activity.finishedAt = ts;
+      if (isQuietNothingNew) {
+        const idx = target.thread.messages.findIndex((m) => m.id === turn.activityMsgId);
+        if (idx !== -1) target.thread.messages.splice(idx, 1);
+      } else {
+        const actMsg = target.thread.messages.find((m) => m.id === turn.activityMsgId);
+        if (actMsg?.activity) {
+          if (Array.isArray(steps)) actMsg.activity.steps = steps;
+          actMsg.activity.state = error && !clean ? 'failed' : 'done';
+          actMsg.activity.finishedAt = ts;
+        }
       }
     }
 
@@ -200,6 +207,23 @@ function deliverCompletedTurn({ conversationId, turnId, replyText, steps, librar
 
     turn.status = 'done';
     if (bot && libraryItems.length) addLibraryItems(state, bot.id, libraryItems);
+
+    if (isQuietNothingNew) {
+      if (turn.routineId && turn.runId) {
+        finishRunRecord(state, turn.routineId, turn.runId, {
+          status: 'succeeded_quiet',
+          summary: 'Quiet check-in: nothing new',
+          conversationId
+        });
+      }
+      updateBotWorklog(turn.botId, turn.worklogId, {
+        status: 'completed',
+        summary: 'Quiet check-in: nothing new',
+        conversationId
+      });
+      if (bot) refreshBotStatus(state, bot.id);
+      return;
+    }
 
     if (turn.replyToBotId && bot) {
       recordHandoff({ fromBotId: bot.id, toBotId: turn.replyToBotId, text: clean, conversationId, isReply: true });
@@ -245,7 +269,12 @@ function deliverCompletedTurn({ conversationId, turnId, replyText, steps, librar
     }
 
     if (turn.routineId && turn.runId) {
-      finishRunRecord(state, turn.routineId, turn.runId, { status: 'succeeded', summary: clean.slice(0, 220), conversationId });
+      finishRunRecord(state, turn.routineId, turn.runId, {
+        status: 'succeeded',
+        summary: clean.slice(0, 220),
+        conversationId,
+        needsInputQuestion: needsInputMatch ? needsInputMatch[1].trim() : ''
+      });
     }
     updateBotWorklog(turn.botId, turn.worklogId, {
       status: 'completed',
@@ -362,6 +391,7 @@ export async function launchBotTurn({
   routineName,
   routineId = null,
   runId = null,
+  routineAccess = 'standard',
   webhookPayload = null,
   quietWhenIdle = false,
   previousRunSummary = '',
@@ -439,6 +469,7 @@ export async function launchBotTurn({
         botId: bot.id,
         groupId: group?.id || null,
         kind: routineId ? 'routine' : senderBot ? 'handoff' : group ? 'group' : 'direct',
+        routineAccess: routineId ? routineAccess : 'standard',
         background: true,
         trigger,
         title: convTitle,
@@ -597,6 +628,7 @@ export async function launchBotTurn({
       botId: bot.id,
       groupId: group?.id || null,
       kind: routineId ? 'routine' : senderBot ? 'handoff' : group ? 'group' : 'direct',
+      routineAccess: routineId ? routineAccess : 'standard',
       background: true,
       trigger,
       title: convTitle,
@@ -789,21 +821,30 @@ export async function runRoutineNow(routineId, { trigger = 'manual', payload = n
   if (!bot) throw new Error(`Owning Bot not found: ${routine.botId}`);
 
   const { result: run } = startRunRecord(routine.id, { trigger });
-  appendMessage(bot.id, {
-    role: 'event',
-    kind: 'routine',
-    routineId: routine.id,
-    text: `Routine "${routine.name}" started`
-  });
+  if (!routine.quietWhenIdle) {
+    appendMessage(bot.id, {
+      role: 'event',
+      kind: 'routine',
+      routineId: routine.id,
+      text: `Routine "${routine.name}" started`
+    });
+  }
+
+  const promptWithDoneGoal = routine.doneWhen
+    ? `${routine.prompt}\n\n[Completion goal: ${routine.doneWhen}]`
+    : routine.prompt;
 
   const launch = await launchBotTurn({
     botId: bot.id,
-    prompt: routine.prompt,
+    prompt: promptWithDoneGoal,
     title: `[Routine] ${bot.name}: ${routine.name}`,
     skillSlug: routine.skillSlug || undefined,
     routineName: routine.name,
     routineId: routine.id,
     runId: run?.id || null,
+    routineAccess: routine.accessMode || 'standard',
+    quietWhenIdle: Boolean(routine.quietWhenIdle),
+    previousRunSummary: routine.continuity !== false ? routine.lastOutputSummary || '' : '',
     webhookPayload: payload,
     reuseThread: false,
     trigger: `routine:${trigger}`

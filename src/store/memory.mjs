@@ -424,6 +424,7 @@ export function bindConversation(conversationId, fields = {}) {
       botId: bot.id,
       groupId: fields.groupId !== undefined ? fields.groupId : existing.groupId || null,
       kind: fields.kind || existing.kind || 'direct',
+      routineAccess: fields.routineAccess || existing.routineAccess || 'standard',
       background: fields.background !== undefined ? Boolean(fields.background) : existing.background !== undefined ? existing.background : true,
       trigger: fields.trigger || existing.trigger || 'chat',
       title: fields.title || existing.title || `[Bot] ${bot.name}`,

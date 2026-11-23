@@ -83,7 +83,7 @@ export function buildBootstrapSnapshot() {
     bots: state.bots || [],
     groups: state.groups || [],
     sharedMemory: state.sharedMemory || [],
-    routines: (state.routines || []).map((r) => decorateRoutine(r, state.settings)),
+    routines: (state.routines || []).map((r) => decorateRoutine(r, state.settings, state.bots)),
     approvals: state.approvals || [],
     receipts: (state.receipts || []).slice(0, 60),
     auditLog: (state.auditLog || []).slice(0, 40),
@@ -188,6 +188,8 @@ export function createStudioServer({ port, token } = {}) {
         const key = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
         if (!safeTokenCompare(key, routine.webhookKey)) return sendJson(res, 401, { error: 'Invalid Bearer key.' });
         if (!routine.enabled) return sendJson(res, 409, { error: 'Routine is paused.' });
+        const activeRuns = (routine.history || []).filter((h) => h.status === 'running').length;
+        if (activeRuns >= 3) return sendJson(res, 429, { error: 'Too many concurrent webhook runs.' });
         const payload = await readJsonBody(req);
         const run = await runRoutineNow(routine.id, { trigger: 'webhook', payload });
         return sendJson(res, 200, { ok: true, routineId: routine.id, runId: run.run?.id || null });

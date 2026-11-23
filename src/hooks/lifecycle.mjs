@@ -116,7 +116,7 @@ function handlePreToolUse(payload) {
   if (!bot) return { decision: 'allow' };
 
   const toolCall = payload.toolCall || {};
-  const verdict = evaluateToolCall({ state, bot, toolCall });
+  const verdict = evaluateToolCall({ state, bot, toolCall, binding });
 
   if (verdict.verdict === 'allow') return { decision: 'allow' };
 

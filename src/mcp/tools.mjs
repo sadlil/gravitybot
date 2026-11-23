@@ -80,7 +80,7 @@ export function buildMcpTools() {
           customRules: state.settings.customRules || [],
           skills: listSkillsOnDisk(state).map((s) => ({ slug: s.slug, title: s.title, description: s.description })),
           routines: state.routines.map((r) => {
-            const { webhookKey: _secret, ...safe } = decorateRoutine(r, state.settings);
+            const { webhookKey: _secret, ...safe } = decorateRoutine(r, state.settings, state.bots);
             return safe;
           }),
           pendingApprovals: state.approvals.filter((a) => a.status === 'pending')
@@ -494,7 +494,7 @@ export function buildMcpTools() {
     },
     {
       name: 'bot_routine_upsert',
-      description: 'Creates or updates a scheduled or webhook routine for a Bot (schedules must be >=5 min apart).',
+      description: 'Creates or updates a scheduled (cron, interval, once) or webhook routine for a Bot (schedules must be >=5 min apart).',
       inputSchema: {
         type: 'object',
         properties: {
@@ -502,8 +502,14 @@ export function buildMcpTools() {
           name: { type: 'string' },
           botId: { type: 'string' },
           prompt: { type: 'string' },
-          triggerType: { type: 'string', enum: ['cron', 'webhook'] },
+          triggerType: { type: 'string', enum: ['cron', 'interval', 'once', 'webhook'] },
           cronExpression: { type: 'string' },
+          intervalMinutes: { type: 'number', description: 'Interval in minutes (5–1440) when triggerType is "interval".' },
+          runAt: { type: 'string', description: 'ISO timestamp when triggerType is "once".' },
+          accessMode: { type: 'string', enum: ['standard', 'read_only'], description: 'Use "read_only" for safe check-in routines.' },
+          quietWhenIdle: { type: 'boolean', description: 'Skip posting to chat when output is NOTHING NEW.' },
+          continuity: { type: 'boolean', description: 'Carry forward previous run summary to avoid duplicate updates.' },
+          doneWhen: { type: 'string', description: 'Optional goal or stopping condition.' },
           timezone: { type: 'string' },
           enabled: { type: 'boolean' }
         },
@@ -513,7 +519,7 @@ export function buildMcpTools() {
         const prev = args.id ? loadState().routines.find((r) => r.id === args.id) : null;
         const prevCopy = prev ? JSON.parse(JSON.stringify(prev)) : null;
         const { state, result: routine } = upsertRoutine(args);
-        const decorated = decorateRoutine(routine, state.settings);
+        const decorated = decorateRoutine(routine, state.settings, state.bots);
         recordConfigReceipt({
           botId: routine.botId,
           kind: 'routine',
@@ -529,6 +535,47 @@ export function buildMcpTools() {
       }
     },
     {
+      name: 'bot_followup_schedule',
+      description: 'Schedules a one-time delayed follow-up check-in for a Bot (auto-completes after running once).',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          botId: { type: 'string' },
+          name: { type: 'string', description: 'Short label for the follow-up.' },
+          prompt: { type: 'string', description: 'What to check or follow up on.' },
+          delayMinutes: { type: 'number', description: 'Minutes from now to run (e.g. 30, 120).' },
+          runAt: { type: 'string', description: 'Optional exact ISO timestamp instead of delayMinutes.' },
+          accessMode: { type: 'string', enum: ['standard', 'read_only'] },
+          quietWhenIdle: { type: 'boolean' }
+        },
+        required: ['botId', 'name', 'prompt']
+      },
+      handler: async (args) => {
+        const { state, result: routine } = upsertRoutine({
+          name: args.name,
+          botId: args.botId,
+          prompt: args.prompt,
+          triggerType: 'once',
+          delayMinutes: args.delayMinutes ?? (args.runAt ? undefined : 30),
+          runAt: args.runAt,
+          accessMode: args.accessMode || 'standard',
+          quietWhenIdle: Boolean(args.quietWhenIdle),
+          enabled: true
+        });
+        const decorated = decorateRoutine(routine, state.settings, state.bots);
+        recordConfigReceipt({
+          botId: routine.botId,
+          kind: 'routine',
+          routineId: routine.id,
+          summary: `Scheduled follow-up "${routine.name}"`,
+          detail: decorated.scheduleText,
+          undoAction: { type: 'delete_routine', routineId: routine.id }
+        });
+        const { webhookKey: _secret, ...safeRoutine } = decorated;
+        return { status: 'scheduled', routine: safeRoutine, uiLink: UI_LINK };
+      }
+    },
+    {
       name: 'bot_routine_toggle',
       description: 'Pauses or resumes a routine by ID.',
       inputSchema: {
@@ -538,7 +585,7 @@ export function buildMcpTools() {
       },
       handler: async (args) => {
         const { state, result: routine } = setRoutineEnabled(args.routineId, args.enabled);
-        return { status: routine.enabled ? 'resumed' : 'paused', routine: decorateRoutine(routine, state.settings) };
+        return { status: routine.enabled ? 'resumed' : 'paused', routine: decorateRoutine(routine, state.settings, state.bots) };
       }
     },
     {

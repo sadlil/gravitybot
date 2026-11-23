@@ -16,6 +16,7 @@ const INTERNAL_SAFE_TOOLS = new Set([
   'bot_routine_upsert',
   'bot_routine_toggle',
   'bot_routine_delete',
+  'bot_followup_schedule',
   'bot_send_message',
   'bot_activate_in_conversation',
   'group_post_message',
@@ -184,11 +185,28 @@ function extractUnwrappedArgs(toolCall = {}) {
   return raw;
 }
 
-export function evaluateToolCall({ state, bot, toolCall }) {
+export function evaluateToolCall({ state, bot, toolCall, binding = null }) {
   const toolName = extractEffectiveToolName(toolCall);
   const target = extractToolTarget(toolCall);
   const args = extractUnwrappedArgs(toolCall);
   const combined = `${toolName} ${target}`;
+
+  // Enforce strict read-only confinement on check-in routines
+  if (binding?.routineAccess === 'read_only') {
+    const readSafeMcp = new Set(['bot_roster_list', 'bot_memory_search', 'bot_approval_list']);
+    if (toolName === 'read_file' || toolName === 'search_web' || readSafeMcp.has(toolName)) {
+      return { verdict: 'allow', toolName, target };
+    }
+    if (toolName === 'run_command' && READ_ONLY_SHELL_RE.test(target)) {
+      return { verdict: 'allow', toolName, target };
+    }
+    return {
+      verdict: 'deny',
+      toolName,
+      target,
+      reason: 'Blocked by read-only check-in confinement on this routine.'
+    };
+  }
 
   if (INTERNAL_SAFE_TOOLS.has(toolName)) {
     return { verdict: 'allow', toolName, target };

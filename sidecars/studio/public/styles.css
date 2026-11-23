@@ -1415,6 +1415,55 @@ kbd {
 .gb-mem-row-muted {
   opacity: 0.55;
 }
+.gb-hub-btn {
+  position: relative;
+}
+.gb-hub-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 99px;
+  background: var(--attention);
+}
+.gb-preset-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.gb-chip-btn.active {
+  border-color: var(--text-1);
+  background: var(--bg-active);
+  color: var(--text-1);
+  font-weight: 500;
+}
+.gb-rt-sentence {
+  font-size: 12px;
+  color: var(--text-2);
+  margin-top: 3px;
+  line-height: 1.4;
+}
+.gb-health-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 9px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.gb-health-banner.warn {
+  background: var(--attention-soft);
+  color: var(--attention);
+  border: 1px solid color-mix(in srgb, var(--attention) 35%, transparent);
+}
+.gb-health-banner.danger {
+  background: var(--danger-soft);
+  color: var(--danger);
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
+}
 
 .gb-jump-latest {
   position: absolute;

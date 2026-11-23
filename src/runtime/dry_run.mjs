@@ -148,7 +148,8 @@ export function scheduleDryRunTurn({
       if (riskyTool) {
         const freshState = loadState();
         const curBot = findBot(freshState, bot.id) || bot;
-        const verdict = evaluateToolCall({ state: freshState, bot: curBot, toolCall: riskyTool });
+        const curBinding = freshState.conversationBindings?.[conversationId] || null;
+        const verdict = evaluateToolCall({ state: freshState, bot: curBot, toolCall: riskyTool, binding: curBinding });
 
         if (verdict.verdict === 'deny') {
           pushStep({ id: shortId('st'), kind: 'error', label: 'Stopped by boundary', detail: verdict.reason });
@@ -196,8 +197,13 @@ export function scheduleDryRunTurn({
         }
       }
 
+      const needsInputDry = /\[DRY_NEEDS_INPUT:\s*([^\]]+)\]/i.exec(String(prompt || ''));
       const replyText = routineName
-        ? `### ${routineName}\n\nChecked everything — no blockers found.`
+        ? /\[DRY_NOTHING_NEW\]/i.test(String(prompt || ''))
+          ? 'NOTHING NEW'
+          : needsInputDry
+            ? `NEEDS INPUT: ${needsInputDry[1].trim()}`
+            : `### ${routineName}\n\nChecked everything — no blockers found.`
         : senderBot
           ? `Thanks ${senderBot.name} — looked into "${String(prompt).slice(0, 70)}". Here's the summary.`
           : `Done on **"${String(prompt).slice(0, 80)}"**.\n\n- Reviewed the workspace and saved notes.\n- Reference: https://antigravity.google/docs`;

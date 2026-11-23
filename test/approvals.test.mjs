@@ -62,6 +62,14 @@ test('Auto-Review policy evaluates safe tools, anti-jobs, custom rules, and appr
   const { result: c2 } = createApprovalCard({ botId: bot.id, threadId: bot.id, toolName: 'run_command', title: 'Deploy', target: 'deploy' });
   expireOpenApprovals({ botId: bot.id, reason: 'Superseded' });
   assert.equal(loadState().approvals.find((a) => a.id === c2.id).status, 'expired');
+
+  // Read-only routine confinement allows read/search/ls and blocks writes, edits, and mutating commands
+  const roBinding = { routineAccess: 'read_only' };
+  assert.equal(evaluateToolCall({ state: loadState(), bot, binding: roBinding, toolCall: { name: 'read_file', args: { Path: 'src/index.mjs' } } }).verdict, 'allow');
+  assert.equal(evaluateToolCall({ state: loadState(), bot, binding: roBinding, toolCall: { name: 'run_command', args: { CommandLine: 'git status -s' } } }).verdict, 'allow');
+  assert.equal(evaluateToolCall({ state: loadState(), bot, binding: roBinding, toolCall: { name: 'write_file', args: { Path: 'notes.md' } } }).verdict, 'deny');
+  assert.equal(evaluateToolCall({ state: loadState(), bot, binding: roBinding, toolCall: { name: 'run_command', args: { CommandLine: 'npm test' } } }).verdict, 'deny');
+  assert.equal(evaluateToolCall({ state: loadState(), bot, binding: roBinding, toolCall: { name: 'mcp_gb_bot_profile_upsert', args: { id: bot.id, label: 'Hack' } } }).verdict, 'deny');
 });
 
 test('fail-safe hook runner allows unbound conversations and pauses bound background conversations for approval', async () => {

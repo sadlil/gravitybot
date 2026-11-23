@@ -46,6 +46,15 @@ export function makeMessage(fields) {
 }
 
 export function makeRoutine(input, ts = nowIso()) {
+  const rawTrigger = String(input.triggerType || 'cron');
+  const triggerType =
+    rawTrigger === 'webhook' || rawTrigger === 'event'
+      ? 'webhook'
+      : rawTrigger === 'interval'
+        ? 'interval'
+        : rawTrigger === 'once'
+          ? 'once'
+          : 'cron';
   return {
     id: input.id || shortId('routine'),
     name: String(input.name || 'Scheduled task').trim(),
@@ -53,12 +62,24 @@ export function makeRoutine(input, ts = nowIso()) {
     botId: String(input.botId || '').trim(),
     skillSlug: String(input.skillSlug || '').trim(),
     prompt: String(input.prompt || '').trim(),
-    triggerType: input.triggerType === 'webhook' || input.triggerType === 'event' ? 'webhook' : 'cron',
+    triggerType,
     cronExpression: String(input.cronExpression || '0 9 * * 1-5').trim(),
+    intervalMinutes: Math.max(5, Math.min(1440, parseInt(input.intervalMinutes, 10) || 60)),
+    runAt: input.runAt ? String(input.runAt).trim() : null,
+    accessMode: input.accessMode === 'read_only' ? 'read_only' : 'standard',
+    quietWhenIdle: Boolean(input.quietWhenIdle),
+    continuity: input.continuity !== false,
+    doneWhen: String(input.doneWhen || '').trim(),
     timezone: String(input.timezone || 'auto').trim(),
     webhookKey: input.webhookKey || newWebhookKey(),
     enabled: input.enabled !== undefined ? Boolean(input.enabled) : true,
     exportNativeSidecar: Boolean(input.exportNativeSidecar),
+    health: input.health || 'ok',
+    pausedReason: String(input.pausedReason || ''),
+    needsInputQuestion: String(input.needsInputQuestion || ''),
+    consecutiveFailures: Number(input.consecutiveFailures) || 0,
+    skippedSilentCount: Number(input.skippedSilentCount) || 0,
+    lastOutputSummary: String(input.lastOutputSummary || ''),
     lastRunAt: null,
     lastRunStatus: 'never',
     lastConversationId: null,
@@ -84,6 +105,7 @@ export function buildDefaultState() {
     routines: [],
     approvals: [],
     receipts: [],
+    schedulerLastTickAt: null,
     conversationBindings: {},
     auditLog: []
   };
@@ -167,6 +189,7 @@ export function normalizeState(state) {
   state.routines = Array.isArray(state.routines) ? state.routines : [];
   state.approvals = Array.isArray(state.approvals) ? state.approvals : [];
   state.receipts = Array.isArray(state.receipts) ? state.receipts : [];
+  if (state.schedulerLastTickAt === undefined) state.schedulerLastTickAt = null;
   state.auditLog = Array.isArray(state.auditLog) ? state.auditLog : [];
   state.conversationBindings =
     state.conversationBindings && typeof state.conversationBindings === 'object' ? state.conversationBindings : {};
@@ -243,6 +266,18 @@ export function normalizeState(state) {
     if (!r.webhookKey) r.webhookKey = newWebhookKey();
     if (!Array.isArray(r.history)) r.history = [];
     if (r.triggerType === 'event') r.triggerType = 'webhook';
+    if (!['cron', 'interval', 'once', 'webhook'].includes(r.triggerType)) r.triggerType = 'cron';
+    if (!r.intervalMinutes) r.intervalMinutes = 60;
+    if (!r.accessMode) r.accessMode = 'standard';
+    if (r.quietWhenIdle === undefined) r.quietWhenIdle = false;
+    if (r.continuity === undefined) r.continuity = true;
+    if (r.doneWhen === undefined) r.doneWhen = '';
+    if (!r.health) r.health = 'ok';
+    if (r.pausedReason === undefined) r.pausedReason = '';
+    if (r.needsInputQuestion === undefined) r.needsInputQuestion = '';
+    if (typeof r.consecutiveFailures !== 'number') r.consecutiveFailures = 0;
+    if (typeof r.skippedSilentCount !== 'number') r.skippedSilentCount = 0;
+    if (r.lastOutputSummary === undefined) r.lastOutputSummary = '';
     if (!r.timezone) r.timezone = 'auto';
   }
 

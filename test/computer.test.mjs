@@ -474,3 +474,135 @@ test(
     }
   }
 );
+
+test('Hub-first browser subagent fallback stays in one turn and post-task cleanup clears transient frames', async () => {
+  const bundled = bundleStudioJs();
+  assert.match(bundled, /syncComputerWindowLifecycle/);
+
+  const { result: bot } = upsertBot({ name: 'Voyager', instructions: 'Research web recipes.' });
+  const convId = 'bbbbbbbb-cccc-dddd-eeee-ffffffffffff';
+  const subId = '12121212-3434-5656-7878-909090909090';
+  const convLogsDir = join(env.brainDir, convId, '.system_generated', 'logs');
+  mkdirSync(convLogsDir, { recursive: true });
+
+  // Seed a real user deliverable plus a transient browser preview frame in Bot Drive
+  const deliverable = writeComputerFile({
+    botId: bot.id,
+    scope: 'bot',
+    relPath: 'outputs/recipe-notes.md',
+    content: '# Rice Recipe\n2 cups water to 1 cup rice.\n'
+  });
+  const tempShotPath = join(getBotComputerDir(bot.id), 'outputs', 'browser-1700000001.jpg');
+  writeFileSync(tempShotPath, Buffer.from('ffd8ffe000104a464946', 'hex'));
+
+  // Default interactive prompt encourages Hub browser first with bot_browser fallback;
+  // preferBotBrowser switches straight to bot_browser
+  const hubFirstPrompt = compileBotPrompt(bot, 'Find a rice recipe', { timezone: 'UTC' });
+  assert.match(hubFirstPrompt.volatile, /Antigravity Hub first/);
+  const directFallbackPrompt = compileBotPrompt(bot, 'Find a rice recipe', {
+    timezone: 'UTC',
+    preferBotBrowser: true
+  });
+  assert.match(directFallbackPrompt.volatile, /not open in an Antigravity Hub window/);
+
+  // Simulate real trajectory: invoke_subagent("browser") -> interim reply -> Hub unavailable callback -> bot_browser -> final reply
+  const lines = [
+    JSON.stringify({ step_index: 0, type: 'USER_INPUT', content: 'Open a browser and search rice recipe' }),
+    JSON.stringify({
+      step_index: 1,
+      source: 'MODEL',
+      type: 'PLANNER_RESPONSE',
+      status: 'DONE',
+      tool_calls: [{ name: 'invoke_subagent', args: { TypeName: 'browser', Model: 'flash', Role: 'Recipe Searcher', Prompt: 'Search rice recipe' } }]
+    }),
+    JSON.stringify({
+      step_index: 2,
+      source: 'MODEL',
+      type: 'GENERIC',
+      status: 'DONE',
+      content: `Created the following subagent:\n{\n  "conversationId": "${subId}"\n}`
+    }),
+    JSON.stringify({
+      step_index: 3,
+      source: 'MODEL',
+      type: 'PLANNER_RESPONSE',
+      status: 'DONE',
+      content: 'Opening a browser window now — I will share the recipe shortly.'
+    }),
+    JSON.stringify({
+      step_index: 4,
+      source: 'SYSTEM',
+      type: 'SYSTEM_MESSAGE',
+      content: `[Message] timestamp=2026-11-23T20:10:07Z sender=${subId} priority=MESSAGE_PRIORITY_HIGH content=BLOCKED / BROWSER_UNAVAILABLE\nconversation is not open in any Hub window; please open this conversation in a Hub window and try again.`
+    }),
+    JSON.stringify({
+      step_index: 5,
+      source: 'MODEL',
+      type: 'PLANNER_RESPONSE',
+      status: 'DONE',
+      tool_calls: [
+        {
+          name: 'call_mcp_tool',
+          args: {
+            ServerName: 'gravitybot_gravitybot_mcp',
+            ToolName: 'bot_browser',
+            Arguments: { botId: bot.id, action: 'open', url: 'https://example.com/rice-recipe' }
+          }
+        }
+      ]
+    }),
+    JSON.stringify({
+      step_index: 6,
+      source: 'MODEL',
+      type: 'PLANNER_RESPONSE',
+      status: 'DONE',
+      content: 'Found **Classic Steamed Rice** on https://example.com/rice-recipe — rinse 1 cup rice and simmer 18 minutes.'
+    })
+  ];
+  const transcriptPath = join(convLogsDir, 'transcript.jsonl');
+  writeFileSync(transcriptPath, `${lines.join('\n')}\n`, 'utf-8');
+
+  const turns = parseTranscriptTurns(convId, { transcriptPath, bypassCache: true });
+  assert.equal(turns.length, 1, 'Subagent callback continues the same parent turn rather than splitting');
+  assert.equal(turns[0].computerTelemetry.hubBrowserUnavailable, true);
+  assert.match(turns[0].finalReply, /Classic Steamed Rice/);
+
+  // Seed active transient computer screen + running turn, then run syncConversationTranscript
+  const state = loadState();
+  const targetBot = state.bots.find((b) => b.id === bot.id);
+  targetBot.status = 'working';
+  targetBot.computer.status = 'working';
+  targetBot.computer.currentUrl = 'https://example.com/rice-recipe';
+  targetBot.computer.lastScreenPath = tempShotPath;
+  targetBot.computer.screenHistory = [{ id: 'frm_1', path: tempShotPath, url: 'https://example.com/rice-recipe', label: 'Recipe', timestamp: new Date().toISOString() }];
+  state.conversationBindings[convId] = {
+    botId: bot.id,
+    transcriptPath,
+    turns: [
+      {
+        id: 'turn_fallback_1',
+        expectedTurnIndex: 0,
+        targetThreadId: bot.id,
+        targetType: 'bot',
+        botId: bot.id,
+        status: 'running',
+        syncedStepCount: 0
+      }
+    ]
+  };
+  writeFileSync(join(env.dataDir, 'gravitybot_state.json'), JSON.stringify(state, null, 2));
+
+  syncConversationTranscript(convId);
+  await wait(40);
+
+  const after = loadState();
+  assert.equal(after.conversationBindings[convId].hubBrowserUnavailable, true);
+  const cleanedBot = after.bots.find((b) => b.id === bot.id);
+  assert.equal(cleanedBot.status, 'idle');
+  assert.equal(cleanedBot.computer.status, 'idle');
+  assert.equal(cleanedBot.computer.currentUrl, null);
+  assert.equal(cleanedBot.computer.lastScreenPath, null);
+  assert.equal(cleanedBot.computer.screenHistory.length, 0);
+  assert.equal(existsSync(tempShotPath), false, 'Auto-captured browser preview screenshot is cleaned up');
+  assert.equal(existsSync(deliverable.absPath), true, 'User deliverable in outputs/ stays untouched');
+});

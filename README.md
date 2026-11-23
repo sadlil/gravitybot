@@ -155,7 +155,7 @@ Open the **Schedules Hub (`⌘R`)** or ask any Bot in plain English to automate 
 Every Bot gets its own dedicated Computer and live Chrome browser in Studio—combining **explicit `"Works on"` placement**, **shared cross-Bot team storage**, and **one-click interactive takeover** without opening an Antigravity Hub window:
 
 - **Five `"Works on"` Placement Modes (Per-Bot + Per-Chat Override):** Choose **Chat only** (`off`), **Browser & Drive** (`browser`), **Bot Computer** (`workspace`, default), **This Mac** (`host`, gated by one-time consent and optional folder grants), or **Container / SSH** (`container` for `docker:`, `podman:`, or `ssh:` targets)—or override placement for a single chat from the `+` composer menu.
-- **Zero-Dependency Chrome CDP Browser & Interactive Computer Window:** Bots browse real websites headless via `bot_browser` inside `${PLUGIN_DATA}/computer/bots/<bot-id>/browser-profile`. Click **Watch** in the header (or **Watch & control** in the Computer tab) to open GravityBot's interactive **Bot Computer Window** (or pop it out at `/computer?botId=...`) with live screen streaming, direct mouse clicks, scrolling, private password/2FA typing, tab management, and **Done — Let Bot continue** handoff.
+- **Hub-First Browser + Automatic `bot_browser` Fallback & Cleanup:** Bots try Antigravity Hub's built-in `browser` subagent first whenever a Hub window is open, and fall back seamlessly in the same turn to their isolated Chrome CDP browser (`bot_browser`) when running without Hub. Click **Watch** while a task is active (or **Open & take control** on a Sign-in card) to view or interact live; once the task finishes, browser sessions, preview frames, and the Computer window clean up automatically.
 - **Private Bot Drive & Shared Team Drive:** Each Bot owns `${PLUGIN_DATA}/computer/bots/<bot-id>/` (`downloads/`, `scripts/`, `outputs/`) alongside `${PLUGIN_DATA}/computer/shared/` for seamless multi-Bot file handoffs.
 
 ### 8. Portable Team Playbooks (`.md`)
@@ -173,7 +173,7 @@ Every subsystem in GravityBot was built from scratch in modular Node.js ESM (`sr
 - **XML Prompt Compiler & Cache Warmth:** `src/store/prompts.mjs` partitions stable persona/boundary XML from volatile session context with day-granularity timestamps to keep prompt caches warm, while SHA-1 `personaDigest` tracking injects `[GravityBot Context Refresh]` deltas whenever a Bot is updated mid-conversation.
 - **Cached Transcript Hydration:** `src/runtime/transcript.mjs` parses compact `transcript.jsonl` first, hydrates only `truncated_fields` from `transcript_full.jsonl`, and caches results by `mtimeMs:size`.
 - **Loopback-Only Authenticated Studio Server:** `src/studio/server.mjs` binds exclusively to `127.0.0.1`, validates `X-Sidecar-Token` / `?token=` via `timingSafeEqual`, enforces loopback-only CORS, and restricts `/_sidecar/*` bridge calls to bound `gravitybot/studio` conversations.
-- **Automated Verification:** Covered by 40 unit and end-to-end tests across `test/*.test.mjs` (`store`, `memory`, `prompts`, `approvals`, `routines`, `packages`, `runtime`, `computer`, and `studio.e2e`).
+- **Automated Verification:** Covered by 41 unit and end-to-end tests across `test/*.test.mjs` (`store`, `memory`, `prompts`, `approvals`, `routines`, `packages`, `runtime`, `computer`, and `studio.e2e`).
 
 ---
 
@@ -201,7 +201,7 @@ Every subsystem in GravityBot was built from scratch in modular Node.js ESM (`sr
 <summary><strong>CLI Commands & Environment Variables</strong></summary>
 
 ```bash
-npm test              # Run all 40 unit and E2E tests
+npm test              # Run all 41 unit and E2E tests
 npm run status        # Print PLUGIN_DATA paths, studio project ID, and roster counts
 npm run sync-agents   # Sync Bot profiles into agents/bot-*.md
 ```

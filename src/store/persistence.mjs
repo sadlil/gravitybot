@@ -106,6 +106,7 @@ export function buildDefaultState() {
     approvals: [],
     questions: [],
     receipts: [],
+    pendingDispatches: [],
     schedulerLastTickAt: null,
     conversationBindings: {},
     auditLog: []
@@ -302,6 +303,7 @@ export function normalizeState(state) {
     if (!r.timezone) r.timezone = 'auto';
   }
 
+  if (!Array.isArray(state.pendingDispatches)) state.pendingDispatches = [];
   state.schemaVersion = SCHEMA_VERSION;
   state.version = Number(state.version) || 1;
   state.updatedAt = state.updatedAt || ts;

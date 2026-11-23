@@ -268,6 +268,7 @@ export function buildMcpTools() {
           status: 'sent',
           from: res.delivered.sender.name,
           to: res.delivered.recipient.name,
+          queued: Boolean(res.launch?.queued),
           conversationId: res.launch?.conversationId || null,
           uiLink: UI_LINK
         };

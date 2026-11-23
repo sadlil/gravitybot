@@ -1,11 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setupTestEnv, wait } from './helpers.mjs';
 
 const env = setupTestEnv('gb-computer-');
-test.after(() => env.cleanup());
+test.after(async () => {
+  const { stopAllBotBrowsers } = await import('../src/computer/browser_engine.mjs');
+  await stopAllBotBrowsers();
+  env.cleanup();
+});
 
 const {
   compileBotPrompt,
@@ -32,12 +37,14 @@ const { syncConversationTranscript } = await import('../src/runtime/executor.mjs
 const { bundleStudioJs } = await import('../src/studio/assets.mjs');
 const { createStudioServer } = await import('../src/studio/server.mjs');
 const { buildMcpTools } = await import('../src/mcp/tools.mjs');
+const { findChromeBinary, runBotBrowserAction } = await import('../src/computer/browser_engine.mjs');
 
-test('bundled Studio frontend JS compiles cleanly with Computer tab and Takeover UI', () => {
+test('bundled Studio frontend JS compiles cleanly with Computer tab, Computer window, and Takeover UI', () => {
   const bundled = bundleStudioJs();
   assert.doesNotThrow(() => new Function(bundled));
   assert.match(bundled, /ensureComputerFilesLoaded/);
   assert.match(bundled, /renderTakeoverCard/);
+  assert.match(bundled, /openComputerWindow/);
   assert.match(bundled, /drawerCompMode/);
 });
 
@@ -350,7 +357,120 @@ test('Studio Computer HTTP routes, dry-run Sign-in Takeover flow, and MCP comput
     }).then((r) => r.json());
     assert.equal(resolvedRes.takeover.status, 'completed');
     assert.equal(resolvedRes.chat.ok, true);
+
+    // Interactive Computer window HTML route (/computer), /api/computer/browser, and /api/computer/live-frame
+    const compHtmlRes = await fetch(`${base}/computer?botId=${encodeURIComponent(bot.id)}&token=comp-token`);
+    assert.equal(compHtmlRes.status, 200);
+    const compHtml = await compHtmlRes.text();
+    assert.match(compHtml, /id="dlgComputer"/);
+    assert.match(compHtml, /id="dlgComputerBody"/);
+    assert.match(compHtml, /openComputerWindow/);
+
+    const openRes = await fetch(`${base}/api/computer/browser`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ botId: bot.id, action: 'open', url: 'https://example.com/dashboard' })
+    }).then((r) => r.json());
+    assert.equal(openRes.ok, true);
+    assert.equal(openRes.url, 'https://example.com/dashboard');
+    assert.ok(Array.isArray(openRes.elements) && openRes.elements.length > 0);
+
+    const inputRes = await fetch(`${base}/api/computer/browser`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ botId: bot.id, action: 'human_input', kind: 'click', x: 640, y: 396 })
+    }).then((r) => r.json());
+    assert.equal(inputRes.ok, true);
+
+    const liveFrameRes = await fetch(`${base}/api/computer/live-frame?botId=${encodeURIComponent(bot.id)}&token=comp-token`);
+    assert.equal(liveFrameRes.status, 200);
+    const frameBytes = Buffer.from(await liveFrameRes.arrayBuffer());
+    assert.ok(frameBytes.length > 64);
   } finally {
     await studio.stop();
   }
 });
+
+test(
+  'Real Chrome CDP engine opens local web app, types, clicks by ref, handles human_input takeover, and captures JPEG screenshots',
+  { skip: !findChromeBinary() ? 'Chrome/Chromium binary not installed on host' : false },
+  async () => {
+    const { result: navBot } = upsertBot({ name: 'Navigator', instructions: 'Browse web apps.' });
+
+    // PreToolUse checks on bot_browser across placement modes
+    configureBotComputer(navBot.id, { mode: 'off' });
+    assert.equal(
+      evaluateToolCall({
+        state: loadState(),
+        bot: loadState().bots.find((b) => b.id === navBot.id),
+        toolCall: { name: 'mcp_gb_bot_browser', args: { botId: navBot.id, action: 'open', url: 'https://example.com' } }
+      }).verdict,
+      'deny'
+    );
+    configureBotComputer(navBot.id, { mode: 'browser' });
+    assert.equal(
+      evaluateToolCall({
+        state: loadState(),
+        bot: loadState().bots.find((b) => b.id === navBot.id),
+        toolCall: { name: 'mcp_gb_bot_browser', args: { botId: navBot.id, action: 'open', url: 'https://example.com' } }
+      }).verdict,
+      'allow'
+    );
+
+    const appServer = createServer((req, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(`<!doctype html>
+<html>
+<head><title>GravityBot Basket</title></head>
+<body style="margin:40px;font-family:sans-serif">
+  <h1>Team Basket</h1>
+  <input id="itemInput" placeholder="Item name" style="padding:10px;width:240px" />
+  <button id="addBtn" style="padding:10px 18px" onclick="window.__cnt=(window.__cnt||0)+1;document.getElementById('out').textContent='Added: '+document.getElementById('itemInput').value+' ('+window.__cnt+')'">Add item</button>
+  <p id="out">Empty basket</p>
+</body>
+</html>`);
+    });
+    await new Promise((resolve) => appServer.listen(0, '127.0.0.1', resolve));
+    const appPort = appServer.address().port;
+    const appUrl = `http://127.0.0.1:${appPort}/basket`;
+
+    try {
+      const opened = await runBotBrowserAction({ botId: navBot.id, action: 'open', url: appUrl }, { forceRealChrome: true });
+      assert.equal(opened.title, 'GravityBot Basket');
+      assert.ok(opened.screenshotPath && existsSync(opened.screenshotPath));
+      const jpgHeader = readFileSync(opened.screenshotPath).subarray(0, 3).toString('hex');
+      assert.equal(jpgHeader, 'ffd8ff', 'Captures real JPEG frame via Chrome CDP');
+
+      const inputEl = opened.elements.find((el) => el.tag === 'input');
+      const btnEl = opened.elements.find((el) => el.tag === 'button');
+      assert.ok(inputEl && btnEl, 'Snapshot indexes interactive input and button refs');
+
+      await runBotBrowserAction(
+        { botId: navBot.id, action: 'type', ref: inputEl.ref, text: 'Matcha' },
+        { forceRealChrome: true }
+      );
+      const afterClick = await runBotBrowserAction(
+        { botId: navBot.id, action: 'click', ref: btnEl.ref },
+        { forceRealChrome: true }
+      );
+      assert.match(afterClick.text, /Added: Matcha \(1\)/);
+
+      // Simulate user clicking directly inside Studio's interactive Computer Window canvas
+      await runBotBrowserAction(
+        { botId: navBot.id, action: 'human_input', kind: 'click', x: btnEl.x, y: btnEl.y, persistFrame: true },
+        { forceRealChrome: true }
+      );
+      const snapAfterHuman = await runBotBrowserAction({ botId: navBot.id, action: 'snapshot' }, { forceRealChrome: true });
+      assert.match(snapAfterHuman.text, /Added: Matcha \(2\)/);
+
+      const tabsRes = await runBotBrowserAction({ botId: navBot.id, action: 'tabs' }, { forceRealChrome: true });
+      assert.ok(tabsRes.tabs.length >= 1);
+
+      const closed = await runBotBrowserAction({ botId: navBot.id, action: 'close' }, { forceRealChrome: true });
+      assert.equal(closed.stopped, true);
+    } finally {
+      await runBotBrowserAction({ botId: navBot.id, action: 'close' }, { forceRealChrome: true }).catch(() => {});
+      await new Promise((resolve) => appServer.close(resolve));
+    }
+  }
+);

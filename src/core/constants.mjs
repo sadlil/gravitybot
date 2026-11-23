@@ -50,14 +50,15 @@ export const STARTER_BOT_NAMES = [
   'Vale', 'Wren', 'Xeno', 'Yara', 'Zuri', 'Cinder', 'Drift', 'Flint'
 ];
 
-export const DEFAULT_BOT_MODEL = 'gemini-4-hydrogen-low';
+export const DEFAULT_BOT_MODEL = 'gemini-4-hydrogen-medium';
 export const VALID_MODEL_TIERS = new Set([
   'auto',
-  'gemini-4-hydrogen-low',
   'gemini-4-hydrogen-medium',
   'gemini-4-hydrogen-high',
   'gemini-4-hydrogen-xhigh',
+  'gemini-4-hydrogen-low',
   'hydrogen',
+  'hydrogen-mid',
   'flash_lite',
   'flash',
   'pro'

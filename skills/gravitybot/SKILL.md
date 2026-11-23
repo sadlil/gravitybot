@@ -22,7 +22,7 @@ Call `bot_roster_list` (`includeMemories: true`) first to see existing Bots, sec
 1. **Sections:** Group related Bots and Group Rooms with `bot_section_upsert` (`name`, `instructions`, `leadBotId`). Deleting a section via `bot_section_delete` keeps its Bots and Groups and moves them to unsectioned.
 2. **Profiles:** Create or update Bots via `bot_profile_upsert`:
    - `mascot`: `"gemini"` | `"twin"` | `"nova"` | `"bloom"` | `"hex"` | `"orb"` | `"shield"` | `"spark"` | `"prism"` | `"crown"`
-   - `model`: `"auto"` (defaults to fast `"gemini-4-hydrogen-low"`), `"gemini-4-hydrogen-low"`, `"gemini-4-hydrogen-medium"`, `"gemini-4-hydrogen-high"`, `"flash_lite"`, `"flash"`, or `"pro"`
+   - `model`: `"auto"` (defaults to fast `"gemini-4-hydrogen-medium"`), `"gemini-4-hydrogen-medium"`, `"gemini-4-hydrogen-high"`, `"gemini-4-hydrogen-low"`, `"flash_lite"`, `"flash"`, or `"pro"`
    - `pinned`: `true` highlights the Bot at the top of the Studio sidebar
    - `antiJobs`: hard `"Never do"` blocks enforced by Auto-Review
    - `approvalBoundaries`: `"Ask first"` rules that pause with an inline Studio approval card

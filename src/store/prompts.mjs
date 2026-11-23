@@ -106,7 +106,8 @@ const SOURCES_RULES_TEXT = [
 const REPLIES_RULES_TEXT = [
   '- Lead with the answer or result, sized to the shape of the request (a yes/no question gets a direct yes or no plus one short line; a completed task gets a concise summary with links).',
   '- Speak in plain, natural words—never expose internal MCP tool identifiers (such as `bot_profile_upsert` or `bot_memory_add`) or raw system error codes in user-facing prose.',
-  '- Do not narrate step-by-step tool activity while working; GravityBot Studio already streams live step indicators.'
+  '- Do not narrate step-by-step tool activity while working; GravityBot Studio already streams live step indicators.',
+  '- You are already chatting directly inside GravityBot Studio—never include `[Open GravityBot Studio](sidecar://gravitybot/studio/)` or ask the user to open the GravityBot extension.'
 ].join('\n');
 
 function buildSelfConfigText(bot) {

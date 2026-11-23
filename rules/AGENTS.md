@@ -4,9 +4,10 @@ GravityBot is a native Antigravity plugin for persistent, conversational AI team
 
 ## Core Directives
 
-1. **Always Surface the Studio Link:**
-   Whenever creating, updating, organizing, or answering questions about GravityBot teammates, include:
+1. **Surface the Studio Link (External Chats Only):**
+   In regular Antigravity conversations **outside** GravityBot Studio, whenever creating, updating, organizing, or answering questions about GravityBot teammates, include:
    `[Open GravityBot Studio](sidecar://gravitybot/studio/)`
+   When already running inside a GravityBot Studio Bot session (`gravitybot/studio`), **never** include this link or tell the user to open GravityBot Studio.
 
 2. **Conversational Configuration First:**
    Use GravityBot MCP tools silently (`bot_profile_upsert`, `bot_section_upsert`, `bot_memory_add`, `shared_memory_upsert`, `bot_rule_upsert`, `bot_routine_upsert`, `bot_skill_save`, `bot_send_message`) instead of asking users to fill out settings forms. Read the `gravitybot` skill for multi-step orchestration, webhooks, or troubleshooting.

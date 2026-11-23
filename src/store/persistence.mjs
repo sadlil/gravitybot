@@ -6,11 +6,12 @@ import { randomBytes } from 'node:crypto';
 import {
   BOT_COLORS,
   BOT_MASCOTS,
+  COMPUTER_MODES,
   DEFAULT_TOOLS,
   SCHEMA_VERSION
 } from '../core/constants.mjs';
 import { getStatePath } from '../core/paths.mjs';
-import { cleanReplyText, newWebhookKey, nowIso, shortId } from '../core/utils.mjs';
+import { cleanReplyText, newWebhookKey, nowIso, shortId, toStringList } from '../core/utils.mjs';
 
 const LOCK_STALE_MS = 8000;
 const LOCK_WAIT_MS = 6000;
@@ -104,6 +105,7 @@ export function buildDefaultState() {
     forgottenHashes: [],
     routines: [],
     approvals: [],
+    takeovers: [],
     questions: [],
     receipts: [],
     pendingDispatches: [],
@@ -190,6 +192,7 @@ export function normalizeState(state) {
   state.forgottenHashes = Array.isArray(state.forgottenHashes) ? state.forgottenHashes : [];
   state.routines = Array.isArray(state.routines) ? state.routines : [];
   state.approvals = Array.isArray(state.approvals) ? state.approvals : [];
+  state.takeovers = Array.isArray(state.takeovers) ? state.takeovers : [];
   state.questions = Array.isArray(state.questions) ? state.questions : [];
   state.receipts = Array.isArray(state.receipts) ? state.receipts : [];
   if (state.schedulerLastTickAt === undefined) state.schedulerLastTickAt = null;
@@ -225,7 +228,36 @@ export function normalizeState(state) {
     if (!b.sectionId || !validSectionIds.has(b.sectionId)) b.sectionId = null;
     if (!b.model || (prevSchema < 3 && (b.model === 'flash' || b.model === 'default'))) b.model = 'auto';
     if (!b.computer || typeof b.computer !== 'object') {
-      b.computer = { mode: 'workspace', status: 'idle', currentUrl: null, lastScreenAt: null };
+      b.computer = {
+        mode: 'workspace',
+        status: 'idle',
+        currentUrl: null,
+        lastScreenPath: null,
+        lastScreenAt: null,
+        screenHistory: [],
+        recentCommands: [],
+        visitedOrigins: [],
+        blockedOrigins: [],
+        allowedPaths: [],
+        hostConsentGrantedAt: null,
+        containerTarget: null
+      };
+    } else {
+      if (!COMPUTER_MODES.includes(b.computer.mode)) b.computer.mode = 'workspace';
+      if (!['idle', 'working', 'waiting', 'takeover_needed'].includes(b.computer.status)) b.computer.status = 'idle';
+      if (b.computer.currentUrl === undefined) b.computer.currentUrl = null;
+      if (b.computer.lastScreenPath === undefined) b.computer.lastScreenPath = null;
+      if (b.computer.lastScreenAt === undefined) b.computer.lastScreenAt = null;
+      if (!Array.isArray(b.computer.screenHistory)) b.computer.screenHistory = [];
+      if (!Array.isArray(b.computer.recentCommands)) b.computer.recentCommands = [];
+      b.computer.visitedOrigins = toStringList(b.computer.visitedOrigins).slice(-20);
+      b.computer.blockedOrigins = toStringList(b.computer.blockedOrigins).slice(-12);
+      b.computer.allowedPaths = toStringList(b.computer.allowedPaths).slice(0, 20);
+      if (b.computer.hostConsentGrantedAt === undefined) b.computer.hostConsentGrantedAt = null;
+      if (b.computer.containerTarget === undefined) b.computer.containerTarget = null;
+    }
+    if (b.computerOverride === undefined || (b.computerOverride && !COMPUTER_MODES.includes(b.computerOverride))) {
+      b.computerOverride = null;
     }
     if (b.notifications === undefined) b.notifications = true;
     if (b.onboardingDismissed === undefined) {
@@ -266,6 +298,9 @@ export function normalizeState(state) {
       if (typeof st.unreadCount !== 'number') st.unreadCount = 0;
       if (st.lastReadMessageId === undefined) st.lastReadMessageId = null;
       if (st.activeConversationId === undefined) st.activeConversationId = null;
+      if (st.computerOverride === undefined || (st.computerOverride && !COMPUTER_MODES.includes(st.computerOverride))) {
+        st.computerOverride = null;
+      }
       if (!st.lastMessageAt) st.lastMessageAt = st.messages.at(-1)?.timestamp || st.updatedAt || ts;
     }
   }

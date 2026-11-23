@@ -146,6 +146,54 @@ export function getSkillsDir() {
   return dir;
 }
 
+export function getComputerRootDir() {
+  if (process.env.GRAVITYBOT_COMPUTER_DIR?.trim()) {
+    const explicit = resolve(process.env.GRAVITYBOT_COMPUTER_DIR.trim());
+    mkdirSync(explicit, { recursive: true });
+    return explicit;
+  }
+  const dir = join(getDataDir(), 'computer');
+  mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+export function getSharedComputerDir() {
+  const dir = join(getComputerRootDir(), 'shared');
+  mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+export function getBotComputerDir(botId) {
+  const safeId = String(botId || 'bot')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'bot';
+  const dir = join(getComputerRootDir(), 'bots', safeId);
+  mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+export function getConversationBrowserSandboxDirs(conversationId) {
+  if (!conversationId || String(conversationId).startsWith('dry_')) {
+    const dryBase = join(getBrainDir(), String(conversationId || 'dry'), 'browser_sandbox');
+    return {
+      baseDir: dryBase,
+      uploadsDir: join(dryBase, 'uploads'),
+      referencesDir: join(dryBase, 'references')
+    };
+  }
+  const candidates = getCandidateBrainDirs();
+  const existingConvDir = candidates.map((b) => join(b, conversationId)).find((p) => existsSync(p));
+  const convRoot = existingConvDir || join(getBrainDir(), conversationId);
+  const baseDir = join(convRoot, 'browser_sandbox');
+  return {
+    baseDir,
+    uploadsDir: join(baseDir, 'uploads'),
+    referencesDir: join(baseDir, 'references')
+  };
+}
+
 export function getAgentsDir() {
   const dir = process.env.GRAVITYBOT_AGENTS_DIR
     ? resolve(process.env.GRAVITYBOT_AGENTS_DIR)

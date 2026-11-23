@@ -3,6 +3,7 @@
 import {
   BOT_COLORS,
   BOT_MASCOTS,
+  COMPUTER_MODES,
   DEFAULT_TOOLS,
   MAX_BOT_REVISIONS,
   MAX_GROUP_MEMBERS,
@@ -10,6 +11,9 @@ import {
   MIN_GROUP_MEMBERS,
   VALID_MODEL_TIERS
 } from '../core/constants.mjs';
+import { getBotComputerDir, getSharedComputerDir } from '../core/paths.mjs';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { colorFromSeed, nowIso, shortId, slugify, toStringList } from '../core/utils.mjs';
 import { loadState, makeMessage, mutateState } from './persistence.mjs';
 
@@ -221,11 +225,22 @@ function makeBot(state, input, ts = nowIso()) {
     lastReadMessageId: null,
     lastMessageAt: ts,
     subthreads: [],
+    computerOverride: null,
     computer: {
-      mode: 'workspace',
+      mode: COMPUTER_MODES.includes(input.computerMode || input.computer?.mode)
+        ? (input.computerMode || input.computer?.mode)
+        : 'workspace',
       status: 'idle',
       currentUrl: null,
-      lastScreenAt: null
+      lastScreenPath: null,
+      lastScreenAt: null,
+      screenHistory: [],
+      recentCommands: [],
+      visitedOrigins: [],
+      blockedOrigins: [],
+      allowedPaths: [],
+      hostConsentGrantedAt: null,
+      containerTarget: null
     },
     memories: [],
     archivedMemories: [],
@@ -265,6 +280,15 @@ export function upsertBot(input = {}) {
           ? String(input.id)
           : uniqueBotId(state, slugify(input.name || 'bot'));
       bot = makeBot(state, { ...input, id }, ts);
+      if (bot.computer.mode !== 'off') {
+        try {
+          const bDir = getBotComputerDir(bot.id);
+          getSharedComputerDir();
+          for (const sub of ['downloads', 'scripts', 'outputs']) mkdirSync(join(bDir, sub), { recursive: true });
+        } catch {
+          // ignore best-effort directory setup
+        }
+      }
       state.bots.push(bot);
       return bot;
     }
@@ -308,6 +332,9 @@ export function upsertBot(input = {}) {
     if (input.notifications !== undefined) bot.notifications = Boolean(input.notifications);
     if (input.onboardingDismissed !== undefined) bot.onboardingDismissed = Boolean(input.onboardingDismissed);
     if (input.status !== undefined && ['idle', 'working', 'waiting'].includes(input.status)) bot.status = input.status;
+    if (input.computerMode !== undefined && COMPUTER_MODES.includes(input.computerMode)) {
+      bot.computer.mode = input.computerMode;
+    }
 
     const changedFields = [];
     if (prevSnapshot.label !== bot.label) changedFields.push('role');
@@ -423,6 +450,7 @@ export function deleteBot(botId) {
     state.bots = state.bots.filter((b) => b.id !== target.id);
     state.routines = state.routines.filter((r) => r.botId !== target.id);
     state.approvals = state.approvals.filter((a) => a.botId !== target.id);
+    state.takeovers = (state.takeovers || []).filter((tk) => tk.botId !== target.id);
     state.questions = (state.questions || []).filter((q) => q.botId !== target.id);
     for (const [convId, binding] of Object.entries(state.conversationBindings)) {
       if (binding?.botId === target.id) delete state.conversationBindings[convId];

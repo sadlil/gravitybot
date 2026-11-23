@@ -169,6 +169,7 @@ function handlePreToolUse(payload) {
       reason: verdict.reason,
       ruleId: verdict.ruleId,
       canAlwaysAllow: verdict.canAlwaysAllow,
+      grantsHostConsent: Boolean(verdict.grantsHostConsent),
       suggestedPattern: verdict.suggestedPattern,
       background: isRoutineOrBg
     });

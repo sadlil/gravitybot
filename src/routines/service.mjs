@@ -430,11 +430,20 @@ export function exportRoutineToNativeSidecar(routine, state = loadState()) {
   mkdirSync(sidecarDir, { recursive: true });
   const tz = routineTimezone(routine, state.settings);
   const model = resolveModel(bot);
+  const section = bot?.sectionId ? (state.sections || []).find((s) => s.id === bot.sectionId) || null : null;
   const promptText = buildBotRunPrompt(bot, routine.prompt, {
     routineName: routine.name,
+    routineAccess: routine.accessMode || 'standard',
+    doneWhen: routine.doneWhen || '',
+    quietWhenIdle: Boolean(routine.quietWhenIdle),
     skillSlug: routine.skillSlug,
     sharedMemory: state.sharedMemory,
     allBots: state.bots,
+    section,
+    everyBotRules: state.settings?.everyBotRules || '',
+    routines: state.routines || [],
+    groups: state.groups || [],
+    timezone: tz,
     mode: 'routine'
   });
   const manifest = {

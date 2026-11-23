@@ -329,6 +329,9 @@ export function buildMcpTools() {
             allBots: state.bots,
             section,
             everyBotRules: state.settings?.everyBotRules || '',
+            routines: state.routines || [],
+            groups: state.groups || [],
+            currentThreadId: bot.id,
             timezone: resolveTimezone(state.settings),
             mode: 'foreground'
           }),

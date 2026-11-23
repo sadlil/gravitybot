@@ -288,6 +288,11 @@ export function normalizeState(state) {
     if (prevSchema < 2) b.messages = b.messages.map((m) => migrateMessage(m, b.id));
     if (b.lastReadMessageId === undefined) b.lastReadMessageId = null;
     if (!b.lastMessageAt) b.lastMessageAt = b.messages.at(-1)?.timestamp || b.updatedAt || ts;
+    if (prevSchema < 7) {
+      // Roll active conversation bindings once so existing Bots spawn fresh MCP processes with `bot_browser`
+      b.activeConversationId = null;
+      for (const st of b.subthreads || []) st.activeConversationId = null;
+    }
     if (!Array.isArray(b.subthreads)) b.subthreads = [];
     for (const st of b.subthreads) {
       if (!st.id) st.id = shortId('sub');

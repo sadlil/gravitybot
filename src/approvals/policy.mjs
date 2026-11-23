@@ -249,6 +249,9 @@ export function evaluateToolCall({ state, bot, toolCall, binding = null }) {
     if (toolName === 'read_file' || toolName === 'search_web' || readSafeMcp.has(toolName)) {
       return { verdict: 'allow', toolName, target };
     }
+    if (toolName === 'bot_browser' && ['open', 'snapshot', 'scroll', 'tabs', 'close'].includes(String(args.action || '').toLowerCase())) {
+      return { verdict: 'allow', toolName, target };
+    }
     if (toolName === 'run_command' && READ_ONLY_SHELL_RE.test(target)) {
       return { verdict: 'allow', toolName, target };
     }
@@ -380,7 +383,12 @@ export function evaluateToolCall({ state, bot, toolCall, binding = null }) {
   const safeSandboxRoots = [getComputerRootDir(), ...getCandidateBrainDirs()];
 
   if (effectiveCompMode === 'off') {
-    if (toolName === 'run_command' || isFileWrite || (toolName === 'invoke_subagent' && subagentType === 'browser')) {
+    if (
+      toolName === 'run_command' ||
+      isFileWrite ||
+      toolName === 'bot_browser' ||
+      (toolName === 'invoke_subagent' && subagentType === 'browser')
+    ) {
       return {
         verdict: 'deny',
         toolName,

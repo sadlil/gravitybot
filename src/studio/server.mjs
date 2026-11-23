@@ -26,7 +26,7 @@ import { decorateRoutine } from '../routines/service.mjs';
 import { RoutineScheduler } from '../routines/scheduler.mjs';
 import { runRoutineNow, syncPendingTurns } from '../runtime/executor.mjs';
 import { bundleStudioJs, loadPreloadJs, readStudioCss, renderStudioHtml } from './assets.mjs';
-import { isLoopbackHost, loadStudioConfig } from './config.mjs';
+import loadStudioConfig from '../../studio.config.mjs';
 import { listInstalledPlugins } from './plugins.mjs';
 import { createStudioRoutes } from './routes.mjs';
 
@@ -104,12 +104,17 @@ export function buildBootstrapSnapshot() {
   };
 }
 
+function isLoopbackHost(host) {
+  const normalized = String(host || '').trim().toLowerCase();
+  return normalized === '127.0.0.1' || normalized === 'localhost' || normalized === '::1';
+}
+
 export function createStudioServer({ port, token, host, allowedOrigins } = {}) {
-  const studioConfig = loadStudioConfig({ port, token, host, allowedOrigins });
-  const resolvedPort = studioConfig.port;
-  const resolvedHost = studioConfig.host;
-  const resolvedToken = studioConfig.token;
-  const configuredOrigins = studioConfig.allowedOrigins;
+  const studioConfig = loadStudioConfig();
+  const resolvedPort = port ?? studioConfig.port;
+  const resolvedHost = String(host ?? studioConfig.host).trim() || '127.0.0.1';
+  const resolvedToken = token ?? studioConfig.token;
+  const configuredOrigins = allowedOrigins ?? studioConfig.allowedOrigins;
   let activeHost = resolvedHost;
 
   try {

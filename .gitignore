@@ -4,7 +4,6 @@ agents/
 skills/*
 !skills/gravitybot/
 !skills/gravitybot/**
-studio.config.json
 
 # OS & editor files
 .DS_Store

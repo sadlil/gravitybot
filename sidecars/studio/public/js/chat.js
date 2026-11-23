@@ -848,9 +848,10 @@ async function sendText(rawText, { forceNow = false } = {}) {
     return;
   }
 
+  const hubConversationId = window.sidecar?.conversationId || null;
   ui.sending = true;
   try {
-    await api('/api/chat/send', { threadId: cur.item.id, text, replyToId, skillSlug, modelOverride });
+    await api('/api/chat/send', { threadId: cur.item.id, text, replyToId, skillSlug, modelOverride, hubConversationId });
     renderTranscript(true);
   } catch (err) {
     $('composerInput').value = text;
@@ -879,7 +880,8 @@ async function sendQueuedNow(idx) {
       text: picked.text,
       replyToId: picked.replyToId || null,
       skillSlug: picked.skillSlug || null,
-      modelOverride: picked.modelOverride || null
+      modelOverride: picked.modelOverride || null,
+      hubConversationId: window.sidecar?.conversationId || null
     });
     renderTranscript(true);
   } catch (err) {
@@ -904,7 +906,8 @@ async function drainChatQueues() {
         text: mergedText,
         replyToId: first.replyToId || null,
         skillSlug: first.skillSlug || null,
-        modelOverride: first.modelOverride || null
+        modelOverride: first.modelOverride || null,
+        hubConversationId: window.sidecar?.conversationId || null
       });
     } catch (err) {
       showToast(err.message);

@@ -98,7 +98,8 @@ export function createStudioRoutes({ bootId, buildSnapshot }) {
           text: body.text ?? body.prompt,
           skillSlug: body.skillSlug || null,
           replyToId: body.replyToId || null,
-          modelOverride: body.modelOverride || null
+          modelOverride: body.modelOverride || null,
+          hubConversationId: body.hubConversationId || null
         });
         return { ok: true, ...res, snapshot: buildSnapshot() };
       }

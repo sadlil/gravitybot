@@ -1,0 +1,997 @@
+// Zero-dependency Chrome DevTools Protocol (CDP) browser engine per Bot.
+// Launches an isolated Chromium/Chrome profile inside `${PLUGIN_DATA}/computer/bots/<botId>/browser-profile`,
+// drives navigation, DOM ref snapshots, clicks, typing, scrolling, and interactive human takeover
+// over loopback WebSocket without requiring an Antigravity Hub window or external npm packages.
+
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { getBotComputerDir, isDryRun } from '../core/paths.mjs';
+import {
+  createTakeoverCard,
+  ensureBotComputerDirs,
+  findBot,
+  loadState,
+  recordBotComputerTelemetry
+} from '../store/index.mjs';
+
+export const VIEWPORT_WIDTH = 1280;
+export const VIEWPORT_HEIGHT = 800;
+const IDLE_CLOSE_MS = 15 * 60 * 1000;
+const MAX_SAVED_SCREENS = 16;
+
+const AUTH_WALL_HOST_RE =
+  /(?:^|\.)(?:accounts\.google\.com|myaccount\.google\.com|login\.microsoftonline\.com|appleid\.apple\.com|okta\.com|auth0\.com)(?:$|:|\/)/i;
+const PAYMENT_WALL_HOST_RE =
+  /(?:^|\.)(?:checkout\.stripe\.com|paypal\.com|pay\.google\.com|adyen\.com)(?:$|:|\/)/i;
+
+const CHROME_CANDIDATES = {
+  darwin: [
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/Applications/Chromium.app/Contents/MacOS/Chromium',
+    '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser',
+    '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge'
+  ],
+  linux: [
+    '/usr/bin/google-chrome',
+    '/usr/bin/google-chrome-stable',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+    '/snap/bin/chromium',
+    '/usr/bin/brave-browser'
+  ],
+  win32: [
+    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'
+  ]
+};
+
+export function findChromeBinary() {
+  const envPath = process.env.GRAVITYBOT_CHROME_PATH?.trim();
+  if (envPath && existsSync(envPath)) return envPath;
+  const list = CHROME_CANDIDATES[process.platform] || CHROME_CANDIDATES.linux;
+  for (const cand of list) {
+    if (existsSync(cand)) return cand;
+  }
+  return null;
+}
+
+export function validateBrowserUrl(rawUrl) {
+  let target = String(rawUrl || '').trim();
+  if (!target) throw new Error('URL is required.');
+  if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(target)) {
+    // Support plain search phrases or domain shorthand like "duckduckgo.com"
+    if (/^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+(\/.*)?$/.test(target) && !target.includes(' ')) {
+      target = `https://${target}`;
+    } else {
+      target = `https://duckduckgo.com/?q=${encodeURIComponent(target)}`;
+    }
+  }
+  let parsed;
+  try {
+    parsed = new URL(target);
+  } catch {
+    throw new Error(`Invalid URL: ${rawUrl}`);
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error(`Unsupported URL scheme "${parsed.protocol}" — only http:// and https:// are allowed.`);
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (host === '169.254.169.254' || host === 'metadata.google.internal') {
+    throw new Error('Access to cloud metadata endpoints is blocked.');
+  }
+  return parsed.toString();
+}
+
+function sleep(ms) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+const INSPECT_PAGE_SCRIPT = `(() => {
+  const MAX_ELS = 55;
+  const clean = (s, max = 120) => String(s || '').replace(/\\s+/g, ' ').trim().slice(0, max);
+  const isVisible = (el) => {
+    if (!el || typeof el.getBoundingClientRect !== 'function') return false;
+    const st = window.getComputedStyle(el);
+    if (!st || st.display === 'none' || st.visibility === 'hidden' || Number(st.opacity) === 0) return false;
+    const r = el.getBoundingClientRect();
+    return r.width >= 4 && r.height >= 4 && r.bottom > 0 && r.right > 0 && r.top < window.innerHeight * 2.2;
+  };
+
+  document.querySelectorAll('[data-gb-ref]').forEach((el) => el.removeAttribute('data-gb-ref'));
+
+  const selector = [
+    'a[href]',
+    'button',
+    'input:not([type="hidden"])',
+    'textarea',
+    'select',
+    '[role="button"]',
+    '[role="link"]',
+    '[role="textbox"]',
+    '[role="searchbox"]',
+    '[role="combobox"]',
+    '[role="tab"]',
+    '[contenteditable="true"]'
+  ].join(',');
+
+  const elements = [];
+  let refSeq = 0;
+  for (const el of document.querySelectorAll(selector)) {
+    if (refSeq >= MAX_ELS) break;
+    if (!isVisible(el)) continue;
+    const r = el.getBoundingClientRect();
+    const ref = ++refSeq;
+    el.setAttribute('data-gb-ref', String(ref));
+    const tag = el.tagName.toLowerCase();
+    const type = clean(el.getAttribute('type') || '', 24);
+    const role = clean(el.getAttribute('role') || '', 24);
+    const label = clean(
+      el.getAttribute('aria-label') ||
+        el.innerText ||
+        el.getAttribute('placeholder') ||
+        el.getAttribute('title') ||
+        el.getAttribute('name') ||
+        el.value ||
+        '',
+      96
+    );
+    const href = tag === 'a' && el.href ? String(el.href).slice(0, 220) : '';
+    elements.push({
+      ref,
+      tag,
+      type,
+      role,
+      label,
+      href,
+      x: Math.round(r.left + r.width / 2),
+      y: Math.round(r.top + r.height / 2),
+      w: Math.round(r.width),
+      h: Math.round(r.height)
+    });
+  }
+
+  const root = document.querySelector('main, article, [role="main"]') || document.body;
+  const rawText = root ? root.innerText || '' : '';
+  const text = rawText
+    .split(/\\n+/)
+    .map((l) => l.replace(/\\s+/g, ' ').trim())
+    .filter(Boolean)
+    .join('\\n')
+    .slice(0, 4500);
+
+  const hasPasswordField = Boolean(document.querySelector('input[type="password"]'));
+  const hasCaptcha = Boolean(
+    document.querySelector('iframe[src*="recaptcha"], iframe[src*="hcaptcha"], iframe[src*="turnstile"], [class*="cf-turnstile"]')
+  );
+
+  return {
+    url: location.href,
+    title: clean(document.title, 180),
+    text,
+    elements,
+    hasPasswordField,
+    hasCaptcha
+  };
+})()`;
+
+class CdpConnection {
+  constructor(wsUrl) {
+    this.wsUrl = wsUrl;
+    this.ws = null;
+    this.seq = 0;
+    this.pending = new Map();
+  }
+
+  async connect(timeoutMs = 8000) {
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) return;
+    await new Promise((resolvePromise, rejectPromise) => {
+      const ws = new WebSocket(this.wsUrl);
+      const timer = setTimeout(() => {
+        try { ws.close(); } catch {}
+        rejectPromise(new Error('Timed out connecting to Chrome DevTools WebSocket.'));
+      }, timeoutMs);
+
+      ws.addEventListener('open', () => {
+        clearTimeout(timer);
+        this.ws = ws;
+        resolvePromise();
+      });
+      ws.addEventListener('error', (ev) => {
+        clearTimeout(timer);
+        rejectPromise(new Error(ev?.message || 'Chrome DevTools WebSocket connection error.'));
+      });
+      ws.addEventListener('message', (ev) => {
+        try {
+          const msg = JSON.parse(typeof ev.data === 'string' ? ev.data : String(ev.data));
+          if (msg.id && this.pending.has(msg.id)) {
+            const entry = this.pending.get(msg.id);
+            this.pending.delete(msg.id);
+            clearTimeout(entry.timer);
+            if (msg.error) entry.reject(new Error(msg.error.message || 'CDP error'));
+            else entry.resolve(msg.result || {});
+          }
+        } catch {
+          // ignore malformed CDP event
+        }
+      });
+      ws.addEventListener('close', () => {
+        for (const [, entry] of this.pending) {
+          clearTimeout(entry.timer);
+          entry.reject(new Error('Chrome DevTools connection closed.'));
+        }
+        this.pending.clear();
+        this.ws = null;
+      });
+    });
+  }
+
+  send(method, params = {}, timeoutMs = 12000) {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+      return Promise.reject(new Error('Chrome DevTools connection is not open.'));
+    }
+    const id = ++this.seq;
+    return new Promise((resolvePromise, rejectPromise) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        rejectPromise(new Error(`CDP command timed out: ${method}`));
+      }, timeoutMs);
+      this.pending.set(id, { resolve: resolvePromise, reject: rejectPromise, timer });
+      this.ws.send(JSON.stringify({ id, method, params }));
+    });
+  }
+
+  close() {
+    if (this.ws) {
+      try { this.ws.close(); } catch {}
+      this.ws = null;
+    }
+  }
+}
+
+function pruneOldScreenshots(outputsDir) {
+  try {
+    const files = readdirSync(outputsDir)
+      .filter((n) => /^browser-\d+\.(?:jpg|png|svg)$/.test(n))
+      .map((n) => {
+        const full = join(outputsDir, n);
+        return { full, mtime: statSync(full).mtimeMs };
+      })
+      .sort((a, b) => b.mtime - a.mtime);
+    for (const old of files.slice(MAX_SAVED_SCREENS)) {
+      rmSync(old.full, { force: true });
+    }
+  } catch {
+    // ignore cleanup issues
+  }
+}
+
+class BotBrowserSession {
+  constructor(botId, { forceRealChrome = false } = {}) {
+    this.botId = botId;
+    this.forceRealChrome = Boolean(forceRealChrome);
+    this.proc = null;
+    this.port = 0;
+    this.browserWsUrl = '';
+    this.activeTargetId = '';
+    this.cdp = null;
+    this.lastFrameBuffer = null;
+    this.lastFrameMime = 'image/jpeg';
+    this.lastFramePath = null;
+    this.lastUrl = 'about:blank';
+    this.lastTitle = '';
+    this.lastActiveAt = Date.now();
+    this.idleTimer = null;
+    this.startingPromise = null;
+    // Dry-run state
+    this.dryHistory = ['about:blank'];
+    this.dryIdx = 0;
+    this.dryInputs = {};
+  }
+
+  touch() {
+    this.lastActiveAt = Date.now();
+    if (this.idleTimer) clearTimeout(this.idleTimer);
+    this.idleTimer = setTimeout(() => {
+      this.stop().catch(() => {});
+    }, IDLE_CLOSE_MS);
+    this.idleTimer.unref?.();
+  }
+
+  isDry() {
+    return !this.forceRealChrome && isDryRun();
+  }
+
+  async ensureStarted() {
+    this.touch();
+    if (this.isDry()) return;
+    if (this.proc && !this.proc.killed && this.cdp?.ws?.readyState === WebSocket.OPEN) return;
+    if (this.startingPromise) return this.startingPromise;
+    this.startingPromise = this._startChrome().finally(() => {
+      this.startingPromise = null;
+    });
+    return this.startingPromise;
+  }
+
+  async _startChrome() {
+    await this.stop();
+    const binary = findChromeBinary();
+    if (!binary) {
+      throw new Error('Google Chrome or Chromium was not found on this machine. Install Chrome or set GRAVITYBOT_CHROME_PATH.');
+    }
+
+    const { botRoot } = ensureBotComputerDirs(this.botId);
+    const profileDir = join(botRoot, 'browser-profile');
+    const downloadsDir = join(botRoot, 'downloads');
+    mkdirSync(profileDir, { recursive: true });
+    mkdirSync(downloadsDir, { recursive: true });
+    // Remove stale SingletonLock if a previous process crashed
+    for (const lockName of ['SingletonLock', 'SingletonCookie', 'SingletonSocket']) {
+      try { rmSync(join(profileDir, lockName), { force: true }); } catch {}
+    }
+
+    const cleanUa =
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36';
+
+    const args = [
+      '--headless=new',
+      '--remote-debugging-port=0',
+      '--remote-allow-origins=*',
+      `--user-data-dir=${profileDir}`,
+      `--window-size=${VIEWPORT_WIDTH},${VIEWPORT_HEIGHT}`,
+      `--user-agent=${cleanUa}`,
+      '--no-first-run',
+      '--no-default-browser-check',
+      '--disable-background-timer-throttling',
+      '--disable-backgrounding-occluded-windows',
+      '--disable-renderer-backgrounding',
+      '--disable-blink-features=AutomationControlled',
+      '--disable-sync',
+      'about:blank'
+    ];
+
+    const wsUrl = await new Promise((resolvePromise, rejectPromise) => {
+      const child = spawn(binary, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+      this.proc = child;
+      let stderr = '';
+      const timer = setTimeout(() => {
+        try { child.kill(); } catch {}
+        rejectPromise(new Error(`Timed out starting Chrome browser (${stderr.slice(0, 180) || 'no DevTools port'}).`));
+      }, 10000);
+
+      child.once('error', (err) => {
+        clearTimeout(timer);
+        rejectPromise(err);
+      });
+      child.once('exit', (code) => {
+        if (!this.port) {
+          clearTimeout(timer);
+          rejectPromise(new Error(`Chrome exited early (code ${code}): ${stderr.slice(0, 200)}`));
+        }
+      });
+      child.stderr.on('data', (chunk) => {
+        stderr += chunk.toString();
+        const m = /DevTools listening on (ws:\/\/127\.0\.0\.1:(\d+)\/[^\s]+)/.exec(stderr);
+        if (m) {
+          clearTimeout(timer);
+          this.port = Number(m[2]);
+          resolvePromise(m[1]);
+        }
+      });
+    });
+
+    this.browserWsUrl = wsUrl;
+    await this._attachActivePage(downloadsDir);
+  }
+
+  async _listPages() {
+    if (!this.port) return [];
+    const res = await fetch(`http://127.0.0.1:${this.port}/json/list`);
+    const targets = await res.json();
+    return (Array.isArray(targets) ? targets : []).filter((t) => t.type === 'page' && t.webSocketDebuggerUrl);
+  }
+
+  async _attachActivePage(downloadsDir = null) {
+    let pages = await this._listPages();
+    if (!pages.length) {
+      const created = await fetch(`http://127.0.0.1:${this.port}/json/new?about:blank`, { method: 'PUT' }).then((r) => r.json());
+      pages = created?.webSocketDebuggerUrl ? [created] : await this._listPages();
+    }
+    const chosen = pages.find((p) => p.id === this.activeTargetId) || pages[0];
+    if (!chosen) throw new Error('No browser page target available.');
+
+    if (this.cdp) this.cdp.close();
+    this.activeTargetId = chosen.id;
+    this.cdp = new CdpConnection(chosen.webSocketDebuggerUrl);
+    await this.cdp.connect();
+
+    await this.cdp.send('Page.enable');
+    await this.cdp.send('Runtime.enable');
+    await this.cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: VIEWPORT_WIDTH,
+      height: VIEWPORT_HEIGHT,
+      deviceScaleFactor: 1,
+      mobile: false
+    });
+    const dlPath = downloadsDir || join(getBotComputerDir(this.botId), 'downloads');
+    try {
+      await this.cdp.send('Browser.setDownloadBehavior', {
+        behavior: 'allow',
+        downloadPath: dlPath
+      });
+    } catch {
+      // fallback on older targets
+    }
+  }
+
+  async captureAndPersist({ saveToDisk = true, label = '' } = {}) {
+    this.touch();
+    const { botRoot } = ensureBotComputerDirs(this.botId);
+    const outputsDir = join(botRoot, 'outputs');
+    mkdirSync(outputsDir, { recursive: true });
+
+    if (this.isDry()) {
+      const curUrl = this.dryHistory[this.dryIdx] || 'about:blank';
+      this.lastUrl = curUrl;
+      this.lastTitle = curUrl === 'about:blank' ? 'New Tab' : `Preview · ${curUrl}`;
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${VIEWPORT_WIDTH}" height="${VIEWPORT_HEIGHT}" viewBox="0 0 ${VIEWPORT_WIDTH} ${VIEWPORT_HEIGHT}">
+  <rect width="${VIEWPORT_WIDTH}" height="${VIEWPORT_HEIGHT}" fill="#0f172a"/>
+  <rect x="32" y="28" width="${VIEWPORT_WIDTH - 64}" height="48" rx="12" fill="#1e293b"/>
+  <text x="56" y="58" fill="#e2e8f0" font-family="sans-serif" font-size="18">${curUrl.replace(/[<>&"]/g, '')}</text>
+  <rect x="32" y="96" width="${VIEWPORT_WIDTH - 64}" height="${VIEWPORT_HEIGHT - 128}" rx="16" fill="#ffffff"/>
+  <text x="68" y="156" fill="#0f172a" font-family="sans-serif" font-size="26" font-weight="bold">${this.lastTitle.replace(/[<>&"]/g, '')}</text>
+  <text x="68" y="204" fill="#475569" font-family="sans-serif" font-size="18">${label ? label.replace(/[<>&"]/g, '') : 'Simulated dry-run browser viewport'}</text>
+</svg>`;
+      this.lastFrameBuffer = Buffer.from(svg, 'utf-8');
+      this.lastFrameMime = 'image/svg+xml; charset=utf-8';
+      if (saveToDisk) {
+        const outPath = join(outputsDir, `browser-${Date.now()}.svg`);
+        writeFileSync(outPath, this.lastFrameBuffer);
+        pruneOldScreenshots(outputsDir);
+        this.lastFramePath = outPath;
+        recordBotComputerTelemetry(this.botId, {
+          currentUrl: curUrl !== 'about:blank' ? curUrl : undefined,
+          screenshotPath: outPath,
+          screenLabel: label || curUrl,
+          visitedOrigins: curUrl.startsWith('http') ? [curUrl] : []
+        });
+      }
+      return { buffer: this.lastFrameBuffer, mime: this.lastFrameMime, path: this.lastFramePath };
+    }
+
+    await this.ensureStarted();
+    const shot = await this.cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 82 });
+    const buf = Buffer.from(shot.data || '', 'base64');
+    this.lastFrameBuffer = buf;
+    this.lastFrameMime = 'image/jpeg';
+
+    if (saveToDisk && buf.length > 0) {
+      const outPath = join(outputsDir, `browser-${Date.now()}.jpg`);
+      writeFileSync(outPath, buf);
+      pruneOldScreenshots(outputsDir);
+      this.lastFramePath = outPath;
+      recordBotComputerTelemetry(this.botId, {
+        currentUrl: this.lastUrl && this.lastUrl !== 'about:blank' ? this.lastUrl : undefined,
+        screenshotPath: outPath,
+        screenLabel: label || this.lastTitle || this.lastUrl,
+        visitedOrigins: this.lastUrl?.startsWith('http') ? [this.lastUrl] : []
+      });
+    }
+    return { buffer: buf, mime: 'image/jpeg', path: this.lastFramePath };
+  }
+
+  async inspectPage({ saveScreenshot = true, label = '', conversationId = null, threadId = null } = {}) {
+    this.touch();
+    if (this.isDry()) {
+      const curUrl = this.dryHistory[this.dryIdx] || 'about:blank';
+      const frame = await this.captureAndPersist({ saveToDisk: saveScreenshot, label });
+      return {
+        ok: true,
+        url: curUrl,
+        title: this.lastTitle || 'Dry Run Page',
+        text: `Dry-run page content for ${curUrl}`,
+        elements: [
+          { ref: 1, tag: 'input', type: 'search', role: 'searchbox', label: 'Search', href: '', x: 320, y: 180, w: 280, h: 38 },
+          { ref: 2, tag: 'a', type: '', role: 'link', label: 'Example Result', href: 'https://example.com/result', x: 220, y: 260, w: 180, h: 26 }
+        ],
+        screenshotPath: frame.path,
+        takeoverNeeded: false
+      };
+    }
+
+    await this.ensureStarted();
+    const evalRes = await this.cdp.send('Runtime.evaluate', {
+      expression: INSPECT_PAGE_SCRIPT,
+      returnByValue: true
+    });
+    const info = evalRes?.result?.value || {
+      url: this.lastUrl || 'about:blank',
+      title: '',
+      text: '',
+      elements: [],
+      hasPasswordField: false,
+      hasCaptcha: false
+    };
+    this.lastUrl = info.url || this.lastUrl;
+    this.lastTitle = info.title || '';
+
+    const frame = await this.captureAndPersist({ saveToDisk: saveScreenshot, label: label || info.title || info.url });
+
+    let takeoverKind = null;
+    if (PAYMENT_WALL_HOST_RE.test(info.url)) takeoverKind = 'payment';
+    else if (info.hasCaptcha) takeoverKind = 'captcha';
+    else if (AUTH_WALL_HOST_RE.test(info.url) || (info.hasPasswordField && /\b(?:login|signin|sign-in|auth|sso)\b/i.test(info.url))) {
+      takeoverKind = 'signin';
+    }
+
+    let takeoverCard = null;
+    if (takeoverKind) {
+      let origin = info.url;
+      try { origin = new URL(info.url).origin; } catch {}
+      takeoverCard = createTakeoverCard({
+        botId: this.botId,
+        threadId: threadId || this.botId,
+        conversationId,
+        kind: takeoverKind,
+        origin,
+        url: info.url,
+        screenshotPath: frame.path
+      }).result;
+    }
+
+    return {
+      ok: true,
+      url: info.url,
+      title: info.title,
+      text: info.text,
+      elements: info.elements,
+      screenshotPath: frame.path,
+      takeoverNeeded: Boolean(takeoverKind),
+      takeoverKind,
+      takeoverId: takeoverCard?.id || null
+    };
+  }
+
+  async _waitForSettle(maxWaitMs = 2800) {
+    if (this.isDry()) return;
+    const deadline = Date.now() + maxWaitMs;
+    await sleep(250);
+    while (Date.now() < deadline) {
+      try {
+        const rs = await this.cdp.send('Runtime.evaluate', {
+          expression: 'document.readyState',
+          returnByValue: true
+        });
+        if (rs?.result?.value === 'complete') {
+          await sleep(220);
+          return;
+        }
+      } catch {
+        // page may be swapping execution context mid-navigation
+      }
+      await sleep(180);
+    }
+  }
+
+  async navigate(rawUrl, ctx = {}) {
+    const url = validateBrowserUrl(rawUrl);
+    if (this.isDry()) {
+      this.dryHistory = this.dryHistory.slice(0, this.dryIdx + 1);
+      this.dryHistory.push(url);
+      this.dryIdx = this.dryHistory.length - 1;
+      return this.inspectPage({ saveScreenshot: true, label: `Opened ${url}`, ...ctx });
+    }
+    await this.ensureStarted();
+    await this.cdp.send('Page.navigate', { url });
+    this.lastUrl = url;
+    await this._waitForSettle(3500);
+    return this.inspectPage({ saveScreenshot: true, label: `Opened ${url}`, ...ctx });
+  }
+
+  async _resolveTargetCenter({ ref, selector, x, y }) {
+    if (typeof x === 'number' && typeof y === 'number' && Number.isFinite(x) && Number.isFinite(y)) {
+      return { x: Math.round(x), y: Math.round(y), label: `(${Math.round(x)}, ${Math.round(y)})` };
+    }
+    const sel = ref !== undefined && ref !== null ? `[data-gb-ref="${String(ref).replace(/"/g, '')}"]` : String(selector || '').trim();
+    if (!sel) throw new Error('Provide ref, selector, or x/y coordinates.');
+
+    const res = await this.cdp.send('Runtime.evaluate', {
+      expression: `(() => {
+        const el = document.querySelector(${JSON.stringify(sel)});
+        if (!el) return null;
+        el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+        const r = el.getBoundingClientRect();
+        return {
+          x: Math.round(r.left + r.width / 2),
+          y: Math.round(r.top + r.height / 2),
+          label: (el.innerText || el.getAttribute('aria-label') || el.tagName || '').replace(/\\s+/g, ' ').trim().slice(0, 64)
+        };
+      })()`,
+      returnByValue: true
+    });
+    const val = res?.result?.value;
+    if (!val) throw new Error(`Element not found on page (${sel}). Call action: "snapshot" to refresh refs.`);
+    return val;
+  }
+
+  async click({ ref, selector, x, y, doubleClick = false } = {}, ctx = {}) {
+    if (this.isDry()) {
+      return this.inspectPage({ saveScreenshot: true, label: `Clicked ${ref ? `ref=${ref}` : selector || `${x},${y}`}`, ...ctx });
+    }
+    await this.ensureStarted();
+    const pt = await this._resolveTargetCenter({ ref, selector, x, y });
+    await this.cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: pt.x, y: pt.y });
+    await this.cdp.send('Input.dispatchMouseEvent', {
+      type: 'mousePressed',
+      x: pt.x,
+      y: pt.y,
+      button: 'left',
+      buttons: 1,
+      clickCount: 1
+    });
+    await this.cdp.send('Input.dispatchMouseEvent', {
+      type: 'mouseReleased',
+      x: pt.x,
+      y: pt.y,
+      button: 'left',
+      buttons: 0,
+      clickCount: 1
+    });
+    if (doubleClick) {
+      await this.cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: pt.x, y: pt.y, button: 'left', clickCount: 2 });
+      await this.cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: pt.x, y: pt.y, button: 'left', clickCount: 2 });
+    }
+    await this._waitForSettle(1800);
+    return this.inspectPage({ saveScreenshot: true, label: `Clicked ${pt.label || ''}`.trim(), ...ctx });
+  }
+
+  async type({ ref, selector, text = '', clear = true, submit = false } = {}, ctx = {}) {
+    if (this.isDry()) {
+      this.dryInputs[ref || selector || 'active'] = String(text);
+      return this.inspectPage({ saveScreenshot: true, label: `Typed "${String(text).slice(0, 32)}"`, ...ctx });
+    }
+    await this.ensureStarted();
+    if (ref !== undefined || selector) {
+      const pt = await this._resolveTargetCenter({ ref, selector });
+      await this.cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: pt.x, y: pt.y, button: 'left', clickCount: 1 });
+      await this.cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: pt.x, y: pt.y, button: 'left', clickCount: 1 });
+      if (clear) {
+        const sel = ref !== undefined && ref !== null ? `[data-gb-ref="${String(ref).replace(/"/g, '')}"]` : String(selector);
+        await this.cdp.send('Runtime.evaluate', {
+          expression: `(() => {
+            const el = document.querySelector(${JSON.stringify(sel)});
+            if (el && 'value' in el) { el.focus(); el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })); }
+          })()`
+        });
+      }
+    }
+    if (text) {
+      await this.cdp.send('Input.insertText', { text: String(text) });
+    }
+    if (submit) {
+      await this.pressKey('Enter', { skipInspect: true });
+      await this._waitForSettle(2200);
+    } else {
+      await sleep(180);
+    }
+    return this.inspectPage({ saveScreenshot: true, label: submit ? 'Submitted input' : 'Typed text', ...ctx });
+  }
+
+  async pressKey(key = 'Enter', { skipInspect = false, ...ctx } = {}) {
+    if (this.isDry()) {
+      return skipInspect ? { ok: true } : this.inspectPage({ saveScreenshot: true, label: `Pressed ${key}`, ...ctx });
+    }
+    await this.ensureStarted();
+    const KEY_MAP = {
+      Enter: { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' },
+      Tab: { key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 },
+      Escape: { key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 },
+      Backspace: { key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 },
+      ArrowDown: { key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 },
+      ArrowUp: { key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38 },
+      ArrowLeft: { key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37 },
+      ArrowRight: { key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 },
+      PageDown: { key: 'PageDown', code: 'PageDown', windowsVirtualKeyCode: 34 },
+      PageUp: { key: 'PageUp', code: 'PageUp', windowsVirtualKeyCode: 33 },
+      Space: { key: ' ', code: 'Space', windowsVirtualKeyCode: 32, text: ' ' }
+    };
+    const spec = KEY_MAP[key] || {
+      key: String(key),
+      code: String(key).length === 1 ? `Key${String(key).toUpperCase()}` : String(key),
+      windowsVirtualKeyCode: String(key).length === 1 ? String(key).toUpperCase().charCodeAt(0) : 0,
+      text: String(key).length === 1 ? String(key) : undefined
+    };
+    await this.cdp.send('Input.dispatchKeyEvent', { type: spec.text ? 'rawKeyDown' : 'keyDown', ...spec });
+    if (spec.text) {
+      await this.cdp.send('Input.dispatchKeyEvent', { type: 'char', text: spec.text, key: spec.key });
+    }
+    await this.cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: spec.key, code: spec.code, windowsVirtualKeyCode: spec.windowsVirtualKeyCode });
+    if (skipInspect) return { ok: true };
+    await this._waitForSettle(1000);
+    return this.inspectPage({ saveScreenshot: true, label: `Pressed ${key}`, ...ctx });
+  }
+
+  async scroll({ direction = 'down', amount = 520 } = {}, ctx = {}) {
+    if (this.isDry()) {
+      return this.inspectPage({ saveScreenshot: true, label: `Scrolled ${direction}`, ...ctx });
+    }
+    await this.ensureStarted();
+    const dy = direction === 'up' ? -Math.abs(Number(amount) || 520) : Math.abs(Number(amount) || 520);
+    await this.cdp.send('Input.dispatchMouseEvent', {
+      type: 'mouseWheel',
+      x: Math.round(VIEWPORT_WIDTH / 2),
+      y: Math.round(VIEWPORT_HEIGHT / 2),
+      deltaX: 0,
+      deltaY: dy
+    });
+    await sleep(250);
+    return this.inspectPage({ saveScreenshot: true, label: `Scrolled ${direction}`, ...ctx });
+  }
+
+  async historyNav(kind = 'back', ctx = {}) {
+    if (this.isDry()) {
+      if (kind === 'back' && this.dryIdx > 0) this.dryIdx--;
+      if (kind === 'forward' && this.dryIdx < this.dryHistory.length - 1) this.dryIdx++;
+      return this.inspectPage({ saveScreenshot: true, label: `Navigated ${kind}`, ...ctx });
+    }
+    await this.ensureStarted();
+    if (kind === 'reload') {
+      await this.cdp.send('Page.reload', {});
+    } else {
+      const hist = await this.cdp.send('Page.getNavigationHistory');
+      const idx = Number(hist?.currentIndex ?? 0);
+      const entries = hist?.entries || [];
+      const targetEntry = kind === 'back' ? entries[idx - 1] : entries[idx + 1];
+      if (targetEntry) {
+        await this.cdp.send('Page.navigateToHistoryEntry', { entryId: targetEntry.id });
+      }
+    }
+    await this._waitForSettle(1800);
+    return this.inspectPage({ saveScreenshot: true, label: `${kind[0].toUpperCase()}${kind.slice(1)}`, ...ctx });
+  }
+
+  // Interactive human takeover controls from GravityBot Studio Computer Window
+  async dispatchHumanInput(input = {}) {
+    this.touch();
+    if (this.isDry()) {
+      const frame = await this.captureAndPersist({ saveToDisk: false, label: 'Interactive control' });
+      return { ok: true, url: this.lastUrl, title: this.lastTitle, screenshotPath: frame.path };
+    }
+    await this.ensureStarted();
+    const kind = String(input.kind || 'click');
+
+    if (kind === 'click' || kind === 'dblclick') {
+      const x = Math.max(0, Math.min(VIEWPORT_WIDTH - 1, Math.round(Number(input.x) || 0)));
+      const y = Math.max(0, Math.min(VIEWPORT_HEIGHT - 1, Math.round(Number(input.y) || 0)));
+      await this.cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+      await this.cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
+      await this.cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 });
+      if (kind === 'dblclick') {
+        await this.cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 2 });
+        await this.cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 2 });
+      }
+      await sleep(220);
+    } else if (kind === 'wheel') {
+      const x = Math.max(0, Math.min(VIEWPORT_WIDTH - 1, Math.round(Number(input.x) || VIEWPORT_WIDTH / 2)));
+      const y = Math.max(0, Math.min(VIEWPORT_HEIGHT - 1, Math.round(Number(input.y) || VIEWPORT_HEIGHT / 2)));
+      await this.cdp.send('Input.dispatchMouseEvent', {
+        type: 'mouseWheel',
+        x,
+        y,
+        deltaX: Math.round(Number(input.deltaX) || 0),
+        deltaY: Math.round(Number(input.deltaY) || 240)
+      });
+      await sleep(120);
+    } else if (kind === 'text' && input.text) {
+      // Never log input.text so human-typed passwords/2FA codes stay strictly ephemeral
+      await this.cdp.send('Input.insertText', { text: String(input.text) });
+      if (input.submit) await this.pressKey('Enter', { skipInspect: true });
+      await sleep(180);
+    } else if (kind === 'key' && input.key) {
+      await this.pressKey(String(input.key), { skipInspect: true });
+      await sleep(140);
+    }
+
+    // Refresh current URL/title lightly and capture fresh frame
+    try {
+      const meta = await this.cdp.send('Runtime.evaluate', {
+        expression: '({ url: location.href, title: document.title })',
+        returnByValue: true
+      });
+      if (meta?.result?.value?.url) this.lastUrl = meta.result.value.url;
+      if (meta?.result?.value?.title !== undefined) this.lastTitle = meta.result.value.title;
+    } catch {}
+
+    const frame = await this.captureAndPersist({ saveToDisk: Boolean(input.persistFrame), label: 'Interactive session' });
+    return {
+      ok: true,
+      url: this.lastUrl,
+      title: this.lastTitle,
+      screenshotPath: frame.path
+    };
+  }
+
+  async listTabs() {
+    if (this.isDry()) {
+      return [{ id: 'dry_tab_1', url: this.lastUrl, title: this.lastTitle || 'New Tab', active: true }];
+    }
+    if (!this.proc || this.proc.killed || !this.port) return [];
+    const pages = await this._listPages();
+    return pages.map((p) => ({
+      id: p.id,
+      url: p.url,
+      title: p.title,
+      active: p.id === this.activeTargetId
+    }));
+  }
+
+  async newTab(rawUrl = 'about:blank', ctx = {}) {
+    const url = rawUrl && rawUrl !== 'about:blank' ? validateBrowserUrl(rawUrl) : 'about:blank';
+    if (this.isDry()) {
+      return url === 'about:blank' ? this.inspectPage(ctx) : this.navigate(url, ctx);
+    }
+    await this.ensureStarted();
+    const created = await fetch(`http://127.0.0.1:${this.port}/json/new?${encodeURIComponent(url)}`, { method: 'PUT' }).then((r) => r.json());
+    if (created?.id) {
+      this.activeTargetId = created.id;
+      await this._attachActivePage();
+      await this._waitForSettle(2500);
+    }
+    return this.inspectPage({ saveScreenshot: true, label: `New tab: ${url}`, ...ctx });
+  }
+
+  async switchTab(targetId, ctx = {}) {
+    if (this.isDry()) return this.inspectPage(ctx);
+    await this.ensureStarted();
+    const pages = await this._listPages();
+    const found = pages.find((p) => p.id === targetId);
+    if (!found) throw new Error(`Tab not found: ${targetId}`);
+    this.activeTargetId = found.id;
+    await this._attachActivePage();
+    return this.inspectPage({ saveScreenshot: true, label: `Switched tab`, ...ctx });
+  }
+
+  getStatus() {
+    const running = this.isDry() ? this.dryHistory.length > 1 : Boolean(this.proc && !this.proc.killed && this.port > 0);
+    return {
+      botId: this.botId,
+      running,
+      url: this.lastUrl || 'about:blank',
+      title: this.lastTitle || '',
+      screenshotPath: this.lastFramePath || null,
+      viewport: { width: VIEWPORT_WIDTH, height: VIEWPORT_HEIGHT },
+      chromeAvailable: Boolean(findChromeBinary())
+    };
+  }
+
+  async stop() {
+    if (this.idleTimer) {
+      clearTimeout(this.idleTimer);
+      this.idleTimer = null;
+    }
+    if (this.cdp) {
+      this.cdp.close();
+      this.cdp = null;
+    }
+    if (this.proc && !this.proc.killed) {
+      const p = this.proc;
+      this.proc = null;
+      this.port = 0;
+      try { p.kill('SIGTERM'); } catch {}
+      await new Promise((resolvePromise) => {
+        const t = setTimeout(() => {
+          try { p.kill('SIGKILL'); } catch {}
+          resolvePromise();
+        }, 1200);
+        p.once('exit', () => {
+          clearTimeout(t);
+          resolvePromise();
+        });
+      });
+    }
+    this.port = 0;
+  }
+}
+
+// Singleton manager inside the active process
+const sessions = new Map();
+
+export function getBotBrowserSession(botId, options = {}) {
+  const state = loadState();
+  const bot = findBot(state, botId);
+  const resolvedId = bot?.id || String(botId || '').trim();
+  if (!resolvedId) throw new Error('botId is required.');
+  if (!sessions.has(resolvedId)) {
+    sessions.set(resolvedId, new BotBrowserSession(resolvedId, options));
+  }
+  return sessions.get(resolvedId);
+}
+
+export async function runBotBrowserAction(args = {}, options = {}) {
+  const state = loadState();
+  const bot = findBot(state, args.botId);
+  if (!bot) throw new Error(`Bot not found: ${args.botId || ''}`);
+  if (bot.computer?.mode === 'off') {
+    throw new Error(`${bot.name}'s computer is turned off ("Chat only"). Switch "Works on" to Bot Computer or Browser & Drive first.`);
+  }
+
+  const session = getBotBrowserSession(bot.id, options);
+  const action = String(args.action || 'snapshot').trim().toLowerCase();
+  const ctx = {
+    conversationId: args.conversationId || options.conversationId || bot.activeConversationId || null,
+    threadId: args.threadId || bot.id
+  };
+
+  if (action === 'open' || action === 'navigate' || action === 'goto') {
+    return session.navigate(args.url || args.query, ctx);
+  }
+  if (action === 'click' || action === 'dblclick') {
+    return session.click(
+      {
+        ref: args.ref,
+        selector: args.selector,
+        x: args.x,
+        y: args.y,
+        doubleClick: action === 'dblclick' || Boolean(args.doubleClick)
+      },
+      ctx
+    );
+  }
+  if (action === 'type' || action === 'fill') {
+    return session.type(
+      {
+        ref: args.ref,
+        selector: args.selector,
+        text: args.text ?? '',
+        clear: args.clear !== false,
+        submit: Boolean(args.submit)
+      },
+      ctx
+    );
+  }
+  if (action === 'press' || action === 'key') {
+    return session.pressKey(args.key || 'Enter', ctx);
+  }
+  if (action === 'scroll') {
+    return session.scroll({ direction: args.direction || 'down', amount: args.amount || 520 }, ctx);
+  }
+  if (action === 'back' || action === 'forward' || action === 'reload') {
+    return session.historyNav(action, ctx);
+  }
+  if (action === 'tabs') {
+    return { ok: true, tabs: await session.listTabs(), ...session.getStatus() };
+  }
+  if (action === 'new_tab') {
+    return session.newTab(args.url || 'about:blank', ctx);
+  }
+  if (action === 'switch_tab') {
+    return session.switchTab(args.tabId || args.targetId, ctx);
+  }
+  if (action === 'status') {
+    return { ok: true, ...session.getStatus(), tabs: await session.listTabs() };
+  }
+  if (action === 'close' || action === 'stop') {
+    await session.stop();
+    return { ok: true, stopped: true, botId: bot.id };
+  }
+  if (action === 'human_input') {
+    return session.dispatchHumanInput(args);
+  }
+  // Default: 'snapshot'
+  return session.inspectPage({ saveScreenshot: args.saveScreenshot !== false, label: 'Page snapshot', ...ctx });
+}
+
+export async function stopAllBotBrowsers() {
+  const all = [...sessions.values()];
+  sessions.clear();
+  await Promise.allSettled(all.map((s) => s.stop()));
+}
+
+process.once('exit', () => {
+  for (const s of sessions.values()) {
+    if (s.proc && !s.proc.killed) {
+      try { s.proc.kill('SIGTERM'); } catch {}
+    }
+  }
+});

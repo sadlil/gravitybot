@@ -432,6 +432,9 @@ export function bindConversation(conversationId, fields = {}) {
       title: fields.title || existing.title || `[Bot] ${bot.name}`,
       transcriptPath: fields.transcriptPath || existing.transcriptPath || null,
       personaDigest: fields.personaDigest !== undefined ? fields.personaDigest : existing.personaDigest || null,
+      stableDigest: fields.stableDigest !== undefined ? fields.stableDigest : existing.stableDigest || null,
+      volatileDigest: fields.volatileDigest !== undefined ? fields.volatileDigest : existing.volatileDigest || null,
+      turnsSinceFull: fields.turnsSinceFull !== undefined ? Number(fields.turnsSinceFull) || 0 : Number(existing.turnsSinceFull) || 0,
       boundAt: existing.boundAt || ts,
       lastActiveAt: ts,
       turns: Array.isArray(existing.turns) ? existing.turns.slice(-MAX_TURNS_PER_BINDING) : []

@@ -4,11 +4,13 @@ import {
   bindConversationToBot,
   buildBotRunPrompt,
   buildPersonaDeltaPrompt,
-  computePersonaDigest,
+  buildVolatileUpdatePrompt,
+  computePromptDigests,
   findBot,
   loadState,
   mutateState,
   nowIso,
+  RE_ANCHOR_AFTER_TURNS,
   recordAuditEvent,
   resolveTimezone
 } from '../store/index.mjs';
@@ -60,38 +62,58 @@ function handleSessionStartOrPreInvocation(eventType, payload) {
 
   const section = bot.sectionId ? (state.sections || []).find((s) => s.id === bot.sectionId) || null : null;
   const everyBotRules = state.settings?.everyBotRules || '';
-  const currentDigest = computePersonaDigest(bot, state.sharedMemory, { section, everyBotRules });
+  const tz = resolveTimezone(state.settings);
+  const promptOpts = {
+    sharedMemory: state.sharedMemory,
+    allBots: state.bots,
+    section,
+    everyBotRules,
+    routines: state.routines || [],
+    groups: state.groups || [],
+    currentThreadId: bot.id,
+    timezone: tz,
+    mode: 'foreground'
+  };
+  const currentDigests = computePromptDigests(bot, promptOpts);
   let shouldInject = newlyBound || eventType === 'SessionStart';
   let shouldInjectDelta = false;
+  let shouldInjectVolatile = false;
+  let reAnchorDelta = false;
   mutateState((s) => {
     const b = findBot(s, bot.id);
     if (b && b.status !== 'waiting') b.status = 'working';
     if (convId && s.conversationBindings[convId]) {
       const binding = s.conversationBindings[convId];
       if (transcriptPath) binding.transcriptPath = transcriptPath;
+      const prevTurns = Number(binding.turnsSinceFull) || 0;
       if (!binding.contextInjectedAt) {
         shouldInject = true;
-      } else if (binding.personaDigest && binding.personaDigest !== currentDigest) {
+      } else if (
+        prevTurns >= RE_ANCHOR_AFTER_TURNS ||
+        (binding.stableDigest && binding.stableDigest !== currentDigests.stableDigest) ||
+        (!binding.stableDigest && binding.personaDigest && binding.personaDigest !== currentDigests.personaDigest)
+      ) {
         shouldInjectDelta = true;
+        reAnchorDelta = prevTurns >= RE_ANCHOR_AFTER_TURNS && (!binding.stableDigest || binding.stableDigest === currentDigests.stableDigest);
+      } else if (binding.volatileDigest && binding.volatileDigest !== currentDigests.volatileDigest) {
+        shouldInjectVolatile = true;
       }
       binding.contextInjectedAt = nowIso();
-      binding.personaDigest = currentDigest;
+      binding.personaDigest = currentDigests.personaDigest;
+      binding.stableDigest = currentDigests.stableDigest;
+      binding.volatileDigest = currentDigests.volatileDigest;
+      binding.turnsSinceFull = shouldInject || shouldInjectDelta ? 0 : prevTurns + 1;
     }
   });
 
   if (lastInput.includes('[GravityBot Active Identity:')) return {};
-  if (!shouldInject && !shouldInjectDelta) return {};
+  if (!shouldInject && !shouldInjectDelta && !shouldInjectVolatile) return {};
 
   const systemContext = shouldInject
-    ? buildBotRunPrompt(bot, '', {
-        sharedMemory: state.sharedMemory,
-        allBots: state.bots,
-        section,
-        everyBotRules,
-        timezone: resolveTimezone(state.settings),
-        mode: 'foreground'
-      })
-    : buildPersonaDeltaPrompt(bot, state.sharedMemory, { section, everyBotRules });
+    ? buildBotRunPrompt(bot, '', promptOpts)
+    : shouldInjectDelta
+      ? buildPersonaDeltaPrompt(bot, state.sharedMemory, { ...promptOpts, reAnchor: reAnchorDelta })
+      : buildVolatileUpdatePrompt(bot, promptOpts);
 
   return {
     injectSteps: [

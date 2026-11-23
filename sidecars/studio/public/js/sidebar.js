@@ -51,8 +51,15 @@ function previewText(type, item) {
   return { text: item.label || 'Say hi to get started', cls: '' };
 }
 
-function sortByRecent(items) {
-  return [...items].sort((a, b) => Date.parse(b.lastMessageAt || 0) - Date.parse(a.lastMessageAt || 0));
+function sortByStableOrder(items) {
+  return [...items].sort((a, b) => {
+    const ia = a?.item || a;
+    const ib = b?.item || b;
+    const oa = typeof ia?.order === 'number' && Number.isFinite(ia.order) ? ia.order : Number.MAX_SAFE_INTEGER;
+    const ob = typeof ib?.order === 'number' && Number.isFinite(ib.order) ? ib.order : Number.MAX_SAFE_INTEGER;
+    if (oa !== ob) return oa - ob;
+    return Date.parse(ia?.createdAt || 0) - Date.parse(ib?.createdAt || 0);
+  });
 }
 
 function renderSubthreadRows(bot) {
@@ -72,11 +79,11 @@ function renderSubthreadRows(bot) {
           const active = ui.selectedId === st.id;
           const unread = Number(st.unreadCount) || 0;
           return `
-            <div class="gb-row gb-subthread-row ${active ? 'active' : ''}" data-thread-id="${esc(st.id)}" data-thread-type="subthread">
+            <div class="gb-row gb-subthread-row ${active ? 'active' : ''} ${unread > 0 ? 'has-unread' : ''}" data-thread-id="${esc(st.id)}" data-thread-type="subthread">
               <button type="button" class="gb-row-main" aria-current="${active ? 'true' : 'false'}" data-select-thread="${esc(st.id)}">
                 <span class="gb-subthread-branch" aria-hidden="true">#</span>
                 <span class="gb-subthread-title" dir="auto">${esc(st.title)}</span>
-                ${unread > 0 ? `<span class="gb-unread">${unread}</span>` : ''}
+                ${unread > 0 ? `<span class="gb-unread-dot-inline" title="${unread} unread" aria-label="${unread} unread"></span>` : ''}
               </button>
               <div class="gb-row-quick" data-stop="1">
                 <button type="button" class="gb-mini-btn" data-quick-more="${esc(st.id)}" data-quick-type="subthread" title="Topic options" aria-label="Options for ${esc(st.title)}">${iconSvg('more', 13)}</button>
@@ -98,11 +105,11 @@ function renderPinnedTile({ type, item }) {
   const roleText = type === 'bot' ? (item.label || '') : `${(item.memberIds || []).length} Bots`;
   const titleText = roleText ? `${item.name} · ${roleText}` : item.name;
   return `
-    <div class="gb-row gb-pin-tile ${active ? 'active' : ''}" style="--av-color:${esc(accent)}" draggable="true" data-thread-id="${esc(item.id)}" data-thread-type="${type}">
+    <div class="gb-row gb-pin-tile ${active ? 'active' : ''} ${unread > 0 ? 'has-unread' : ''}" style="--av-color:${esc(accent)}" draggable="true" data-thread-id="${esc(item.id)}" data-thread-type="${type}" data-reorder-scope="pinned">
       <button type="button" class="gb-row-main gb-pin-tile-main" aria-current="${active ? 'true' : 'false'}" data-select-thread="${esc(item.id)}" title="${esc(titleText)}">
         <div class="gb-pin-tile-top">
           ${renderAvatar(item, type, 50)}
-          ${attn ? `<span class="gb-attn-badge" title="Needs your attention">!</span>` : unread > 0 ? `<span class="gb-unread">${unread}</span>` : ''}
+          ${attn ? `<span class="gb-attn-badge" title="Needs your attention">!</span>` : unread > 0 ? `<span class="gb-unread-dot" title="${unread} unread message${unread === 1 ? '' : 's'}" aria-label="${unread} unread"></span>` : ''}
         </div>
         <div class="gb-pin-tile-text">
           <div class="gb-pin-tile-name" dir="auto">${esc(item.name)}</div>
@@ -113,7 +120,7 @@ function renderPinnedTile({ type, item }) {
   `;
 }
 
-function renderRosterRow({ type, item }) {
+function renderRosterRow({ type, item }, scopeKey = '__none__') {
   ui.sidebarOrder.push(item.id);
   const active = ui.selectedId === item.id;
   const pv = previewText(type, item);
@@ -136,9 +143,12 @@ function renderRosterRow({ type, item }) {
   }
 
   return `
-    <div class="gb-row ${active ? 'active' : ''}" style="--av-color:${esc(accent)}" draggable="true" data-thread-id="${esc(item.id)}" data-thread-type="${type}">
+    <div class="gb-row ${active ? 'active' : ''} ${unread > 0 ? 'has-unread' : ''}" style="--av-color:${esc(accent)}" draggable="true" data-thread-id="${esc(item.id)}" data-thread-type="${type}" data-reorder-scope="${esc(scopeKey)}">
       <button type="button" class="gb-row-main" aria-current="${active ? 'true' : 'false'}" data-select-thread="${esc(item.id)}">
-        ${renderAvatar(item, type, 40)}
+        <div class="gb-row-av-wrap">
+          ${renderAvatar(item, type, 40)}
+          ${attn ? `<span class="gb-attn-badge gb-row-float-badge" title="Needs your attention">!</span>` : unread > 0 ? `<span class="gb-unread-dot" title="${unread} unread message${unread === 1 ? '' : 's'}" aria-label="${unread} unread"></span>` : ''}
+        </div>
         <div class="gb-row-body">
           <div class="gb-row-top">
             <div class="gb-row-name-wrap">
@@ -148,8 +158,6 @@ function renderRosterRow({ type, item }) {
           </div>
           <div class="gb-row-sub">
             <span class="gb-row-preview ${pv.cls}" dir="auto">${esc(pv.text)}</span>
-            ${attn ? `<span class="gb-attn-badge" title="Needs your attention">!</span>` : ''}
-            ${unread > 0 ? `<span class="gb-unread">${unread}</span>` : ''}
           </div>
         </div>
       </button>
@@ -172,26 +180,26 @@ function renderSidebar(force = false) {
   const groups = getGroups();
   const sections = getSections();
 
-  const pinnedEntries = [
+  const pinnedEntries = sortByStableOrder([
     ...visibleBots.filter((b) => b.pinned).map((item) => ({ type: 'bot', item })),
     ...groups.filter((g) => g.pinned).map((item) => ({ type: 'group', item }))
-  ].sort((a, b) => Date.parse(b.item.lastMessageAt || 0) - Date.parse(a.item.lastMessageAt || 0));
+  ]);
 
-  const unpinnedBots = sortByRecent(visibleBots.filter((b) => !b.pinned));
-  const unpinnedGroups = sortByRecent(groups.filter((g) => !g.pinned));
+  const unpinnedBots = sortByStableOrder(visibleBots.filter((b) => !b.pinned));
+  const unpinnedGroups = sortByStableOrder(groups.filter((g) => !g.pinned));
   const chunks = [];
 
-  // 1. Pinned Bots right at the top (clean 2-col tiles, bold sharp 50px icons, zero extra heading)
+  // 1. Pinned Bots right at the top (clean 2-col tiles, stable user order, drag-to-reorder)
   if (pinnedEntries.length) {
-    chunks.push(`<div class="gb-pinned-grid">${pinnedEntries.map((e) => renderPinnedTile(e)).join('')}</div>`);
+    chunks.push(`<div class="gb-pinned-grid" data-drop-pinned="1">${pinnedEntries.map((e) => renderPinnedTile(e)).join('')}</div>`);
   }
 
   // 2. Collapsible Sections (> chevron + section name + bot count indicator on side)
   sections.forEach((sec) => {
-    const secItems = [
+    const secItems = sortByStableOrder([
       ...unpinnedBots.filter((b) => b.sectionId === sec.id).map((item) => ({ type: 'bot', item })),
       ...unpinnedGroups.filter((g) => g.sectionId === sec.id).map((item) => ({ type: 'group', item }))
-    ].sort((a, b) => Date.parse(b.item.lastMessageAt || 0) - Date.parse(a.item.lastMessageAt || 0));
+    ]);
 
     const totalInSec =
       visibleBots.filter((b) => b.sectionId === sec.id).length +
@@ -216,7 +224,7 @@ function renderSidebar(force = false) {
           sec.collapsed
             ? ''
             : secItems.length
-              ? `<div>${secItems.map((entry) => renderRosterRow(entry)).join('')}</div>`
+              ? `<div>${secItems.map((entry) => renderRosterRow(entry, sec.id)).join('')}</div>`
               : `<div class="gb-sec-empty">${totalInSec > 0 ? 'Pinned above' : 'Drag Bots here'}</div>`
         }
       </div>
@@ -241,7 +249,7 @@ function renderSidebar(force = false) {
             <button type="button" class="gb-mini-btn" data-sec-add-bot="__none__" title="Create New Bot" aria-label="Create New Bot">${iconSvg('plus', 13)}</button>
           </div>
         </div>
-        ${collapsed ? '' : `<div>${looseBots.map((item) => renderRosterRow({ type: 'bot', item })).join('')}</div>`}
+        ${collapsed ? '' : `<div>${looseBots.map((item) => renderRosterRow({ type: 'bot', item }, '__none__')).join('')}</div>`}
       </div>
     `);
   }
@@ -261,7 +269,7 @@ function renderSidebar(force = false) {
             <span class="gb-sec-count">${looseGroups.length}</span>
           </button>
         </div>
-        ${collapsed ? '' : `<div>${looseGroups.map((item) => renderRosterRow({ type: 'group', item })).join('')}</div>`}
+        ${collapsed ? '' : `<div>${looseGroups.map((item) => renderRosterRow({ type: 'group', item }, '__groups__')).join('')}</div>`}
       </div>
     `);
   }

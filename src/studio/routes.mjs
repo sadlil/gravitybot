@@ -33,6 +33,7 @@ import {
   readStateVersion,
   renameBotSubthread,
   reorderSections,
+  reorderThreads,
   resetBotConversation,
   restoreBotRevision,
   revertBotMemoryJournal,
@@ -122,6 +123,18 @@ export function createStudioRoutes({ bootId, buildSnapshot }) {
       async ({ body }) => {
         markThreadRead(body.threadId, false);
         return { ok: true, snapshot: buildSnapshot() };
+      }
+    ],
+    [
+      'POST:/api/threads/reorder',
+      async ({ body }) => {
+        const { result } = reorderThreads({
+          orderedIds: body.orderedIds || [],
+          draggedId: body.draggedId || null,
+          sectionId: body.sectionId,
+          pinned: body.pinned
+        });
+        return { ok: true, ...result, snapshot: buildSnapshot() };
       }
     ],
     [

@@ -212,6 +212,7 @@ function makeBot(state, input, ts = nowIso()) {
     model: input.model && (VALID_MODEL_TIERS.has(input.model) || input.model.includes('-')) ? input.model : 'auto',
     pinned: Boolean(input.pinned),
     hidden: Boolean(input.hidden),
+    order: typeof input.order === 'number' && Number.isFinite(input.order) ? input.order : (state.bots || []).length,
     notifications: input.notifications !== false,
     onboardingDismissed: Boolean(input.instructions),
     status: 'idle',
@@ -502,6 +503,7 @@ export function upsertGroup(input = {}) {
         unreadCount: 0,
         lastReadMessageId: null,
         pinned: Boolean(input.pinned),
+        order: typeof input.order === 'number' && Number.isFinite(input.order) ? input.order : (state.groups || []).length,
         lastMessageAt: ts,
         createdAt: ts,
         updatedAt: ts
@@ -534,6 +536,37 @@ export function upsertGroup(input = {}) {
     if (input.pinned !== undefined) group.pinned = Boolean(input.pinned);
     group.updatedAt = ts;
     return group;
+  });
+}
+
+export function reorderThreads({ orderedIds = [], draggedId = null, sectionId = undefined, pinned = undefined } = {}) {
+  return mutateState((state) => {
+    const ts = nowIso();
+    const byId = new Map();
+    for (const b of state.bots || []) byId.set(b.id, b);
+    for (const g of state.groups || []) byId.set(g.id, g);
+
+    if (draggedId && byId.has(draggedId)) {
+      const target = byId.get(draggedId);
+      if (sectionId !== undefined) {
+        target.sectionId = resolveSectionId(state, sectionId);
+      }
+      if (pinned !== undefined) {
+        target.pinned = Boolean(pinned);
+      }
+      target.updatedAt = ts;
+    }
+
+    const ids = toStringList(orderedIds);
+    ids.forEach((id, idx) => {
+      const item = byId.get(id);
+      if (item) {
+        item.order = idx;
+        item.updatedAt = ts;
+      }
+    });
+
+    return { orderedIds: ids };
   });
 }
 

@@ -44,6 +44,18 @@ import { parseTranscriptTurns } from './transcript.mjs';
 const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 const MAX_GROUP_HOPS = 4;
 const STALE_TURN_MS = 10 * 60 * 1000;
+const STOP_GRACE_MS = 4 * 1000;
+const ORPHAN_ACTIVITY_MS = 15 * 1000;
+
+function getLatestStepIndex(parsedTurns = []) {
+  let maxIdx = -1;
+  for (const t of parsedTurns || []) {
+    for (const v of [t?.userStepIndex, t?.finalStepIndex, t?.maxStepIndex]) {
+      if (typeof v === 'number' && Number.isFinite(v) && v > maxIdx) maxIdx = v;
+    }
+  }
+  return maxIdx;
+}
 
 function resolveAgentApiBinary() {
   const envExe = process.env.ANTIGRAVITY_AGENTAPI_EXE?.trim();
@@ -161,7 +173,17 @@ function refreshBotStatus(state, botId) {
   }
 }
 
-function deliverCompletedTurn({ conversationId, turnId, replyText, steps, libraryItems = [], error = null }) {
+function deliverCompletedTurn({
+  conversationId,
+  turnId,
+  replyText,
+  steps,
+  libraryItems = [],
+  error = null,
+  deliveredStepIndex = null,
+  matchedUserStepIndex = null,
+  quietComplete = false
+}) {
   const groupFollowups = [];
   mutateState((state) => {
     const binding = state.conversationBindings[conversationId];
@@ -173,7 +195,11 @@ function deliverCompletedTurn({ conversationId, turnId, replyText, steps, librar
     const ts = nowIso();
     const clean = cleanReplyText(replyText || '');
     const isQuietNothingNew = Boolean(turn.routineId && !error && /^NOTHING\s+NEW[.!\s]*$/i.test(clean.trim()));
+    const isSilentComplete = Boolean(!error && !clean && quietComplete);
     const needsInputMatch = turn.routineId && !error ? /(?:^|\n)\s*NEEDS\s+INPUT:\s*(.+)/i.exec(clean) : null;
+
+    if (typeof deliveredStepIndex === 'number') turn.deliveredStepIndex = deliveredStepIndex;
+    if (typeof matchedUserStepIndex === 'number') turn.matchedUserStepIndex = matchedUserStepIndex;
 
     const target = findThread(state, turn.targetThreadId);
     if (target && turn.activityMsgId) {
@@ -226,17 +252,17 @@ function deliverCompletedTurn({ conversationId, turnId, replyText, steps, librar
     turn.status = 'done';
     if (bot && libraryItems.length) addLibraryItems(state, bot.id, libraryItems);
 
-    if (isQuietNothingNew) {
+    if (isQuietNothingNew || isSilentComplete) {
       if (turn.routineId && turn.runId) {
         finishRunRecord(state, turn.routineId, turn.runId, {
-          status: 'succeeded_quiet',
-          summary: 'Quiet check-in: nothing new',
+          status: isQuietNothingNew ? 'succeeded_quiet' : 'succeeded',
+          summary: isQuietNothingNew ? 'Quiet check-in: nothing new' : 'Completed without a text reply',
           conversationId
         });
       }
       updateBotWorklog(turn.botId, turn.worklogId, {
         status: 'completed',
-        summary: 'Quiet check-in: nothing new',
+        summary: isQuietNothingNew ? 'Quiet check-in: nothing new' : 'Completed',
         conversationId
       });
       if (bot) refreshBotStatus(state, bot.id);
@@ -337,6 +363,42 @@ function deliverCompletedTurn({ conversationId, turnId, replyText, steps, librar
   }
 }
 
+function matchParsedTurn(turn, parsedTurns, claimedFinalSteps, claimedUserSteps) {
+  const hasAfter = typeof turn.afterStepIndex === 'number' && Number.isFinite(turn.afterStepIndex);
+  const isUnclaimed = (p) => {
+    if (!p) return false;
+    if (p.finalStepIndex !== null && claimedFinalSteps.has(p.finalStepIndex)) return false;
+    if (claimedUserSteps.has(p.userStepIndex)) return false;
+    return true;
+  };
+  const isAfterLaunch = (p) => {
+    if (!p) return false;
+    if (hasAfter) {
+      if (p.userStepIndex > turn.afterStepIndex) return true;
+      if (p.finalStepIndex !== null && p.finalStepIndex > turn.afterStepIndex) return true;
+      if (p.maxStepIndex > turn.afterStepIndex) return true;
+      return false;
+    }
+    if (p.turnIndex >= turn.expectedTurnIndex) return true;
+    if (turn.startedAt) {
+      const startedMs = Date.parse(turn.startedAt);
+      const candMs = Date.parse(p.finishedAt || p.startedAt || '');
+      if (Number.isFinite(startedMs) && Number.isFinite(candMs) && candMs >= startedMs - 5000) return true;
+    }
+    return false;
+  };
+
+  // 1. Prefer the exact expected turn index when unclaimed and after launch
+  const direct = parsedTurns[turn.expectedTurnIndex] || (turn.expectedTurnIndex === 0 ? parsedTurns[0] : null);
+  if (direct && isUnclaimed(direct) && isAfterLaunch(direct)) return direct;
+
+  // 2. Fallback: find the earliest unclaimed turn occurring after this turn was launched
+  for (const p of parsedTurns) {
+    if (isUnclaimed(p) && isAfterLaunch(p)) return p;
+  }
+  return null;
+}
+
 export function syncConversationTranscript(conversationId, { stopped = false, stopError = '' } = {}) {
   if (!conversationId) return null;
   const state = loadState();
@@ -345,15 +407,32 @@ export function syncConversationTranscript(conversationId, { stopped = false, st
   const runningTurns = (binding.turns || []).filter((t) => t.status === 'running');
   if (runningTurns.length === 0) return null;
 
-  const parsedTurns = parseTranscriptTurns(conversationId, { transcriptPath: binding.transcriptPath });
+  const bypassCache = Boolean(stopped) || runningTurns.some((t) => Boolean(t.stopSeenAt));
+  const parsedTurns = parseTranscriptTurns(conversationId, {
+    transcriptPath: binding.transcriptPath,
+    bypassCache
+  });
+  const claimedFinalSteps = new Set();
+  const claimedUserSteps = new Set();
+  for (const t of binding.turns || []) {
+    if (t.status === 'running') continue;
+    if (typeof t.deliveredStepIndex === 'number') claimedFinalSteps.add(t.deliveredStepIndex);
+    if (typeof t.matchedUserStepIndex === 'number') claimedUserSteps.add(t.matchedUserStepIndex);
+  }
+
   const completed = [];
 
   for (const turn of runningTurns) {
-    const parsed = parsedTurns[turn.expectedTurnIndex] || (turn.expectedTurnIndex === 0 ? parsedTurns[0] : null);
+    const parsed = matchParsedTurn(turn, parsedTurns, claimedFinalSteps, claimedUserSteps);
     if (!parsed) {
       if (stopped && stopError) {
         deliverCompletedTurn({ conversationId, turnId: turn.id, error: stopError });
         completed.push({ conversationId, turnId: turn.id, status: 'failed' });
+      } else if (stopped && !turn.stopSeenAt) {
+        mutateState((s) => {
+          const t = s.conversationBindings[conversationId]?.turns?.find((x) => x.id === turn.id);
+          if (t && t.status === 'running' && !t.stopSeenAt) t.stopSeenAt = nowIso();
+        });
       }
       continue;
     }
@@ -376,13 +455,18 @@ export function syncConversationTranscript(conversationId, { stopped = false, st
       });
     }
 
-    if (parsed.finalReply) {
+    if (parsed.finalReply || parsed.sawFinalStep) {
+      if (parsed.finalStepIndex !== null) claimedFinalSteps.add(parsed.finalStepIndex);
+      claimedUserSteps.add(parsed.userStepIndex);
       deliverCompletedTurn({
         conversationId,
         turnId: turn.id,
-        replyText: parsed.finalReply,
+        replyText: parsed.finalReply || '',
         steps: parsed.steps,
-        libraryItems: parsed.libraryItems
+        libraryItems: parsed.libraryItems,
+        deliveredStepIndex: parsed.finalStepIndex,
+        matchedUserStepIndex: parsed.userStepIndex,
+        quietComplete: !parsed.finalReply
       });
       completed.push({ conversationId, turnId: turn.id, status: 'done' });
     } else if (stopped && (stopError || (parsed.lastError && !parsed.hadReplyAfterError))) {
@@ -390,9 +474,15 @@ export function syncConversationTranscript(conversationId, { stopped = false, st
         conversationId,
         turnId: turn.id,
         steps: parsed.steps,
-        error: stopError || parsed.lastError
+        error: stopError || parsed.lastError,
+        matchedUserStepIndex: parsed.userStepIndex
       });
       completed.push({ conversationId, turnId: turn.id, status: 'failed' });
+    } else if (stopped && !turn.stopSeenAt) {
+      mutateState((s) => {
+        const t = s.conversationBindings[conversationId]?.turns?.find((x) => x.id === turn.id);
+        if (t && t.status === 'running' && !t.stopSeenAt) t.stopSeenAt = nowIso();
+      });
     }
   }
 
@@ -413,13 +503,87 @@ export function syncPendingTurns() {
     const synced = syncConversationTranscript(convId);
     if (synced) results.push(...synced);
 
-    for (const turn of running) {
-      const hasPendingApproval = state.approvals.some((a) => a.conversationId === convId && a.status === 'pending');
-      if (!hasPendingApproval && turn.startedAt && now - Date.parse(turn.startedAt) > STALE_TURN_MS) {
+    const freshBinding = loadState().conversationBindings?.[convId];
+    const stillRunning = (freshBinding?.turns || []).filter((t) => t.status === 'running');
+    const hasPendingApproval = loadState().approvals.some((a) => a.conversationId === convId && a.status === 'pending');
+
+    for (const turn of stillRunning) {
+      if (hasPendingApproval) continue;
+
+      // If Antigravity Stop hook already fired and the brief flush grace window elapsed, finalize cleanly
+      if (turn.stopSeenAt && now - Date.parse(turn.stopSeenAt) >= STOP_GRACE_MS) {
+        const finalCheck = syncConversationTranscript(convId, { stopped: true });
+        if (finalCheck) {
+          results.push(...finalCheck);
+          continue;
+        }
+        deliverCompletedTurn({
+          conversationId: convId,
+          turnId: turn.id,
+          replyText: '',
+          quietComplete: true
+        });
+        results.push({ conversationId: convId, turnId: turn.id, status: 'done' });
+        continue;
+      }
+
+      if (turn.startedAt && now - Date.parse(turn.startedAt) > STALE_TURN_MS) {
         deliverCompletedTurn({ conversationId: convId, turnId: turn.id, error: 'Timed out waiting for a reply.' });
+        results.push({ conversationId: convId, turnId: turn.id, status: 'failed' });
       }
     }
   }
+
+  // Sweep any orphaned "working" activity cards that no longer have a running turn in conversationBindings
+  const latest = loadState();
+  const activeActivityIds = new Set();
+  for (const b of Object.values(latest.conversationBindings || {})) {
+    for (const t of b.turns || []) {
+      if (t.status === 'running' && t.activityMsgId) activeActivityIds.add(t.activityMsgId);
+    }
+  }
+  const orphanedBotIds = new Set();
+  const hasOrphan = (thread) =>
+    (thread?.messages || []).some(
+      (m) =>
+        m.role === 'activity' &&
+        m.activity?.state === 'working' &&
+        !activeActivityIds.has(m.id) &&
+        m.activity.startedAt &&
+        now - Date.parse(m.activity.startedAt) >= ORPHAN_ACTIVITY_MS
+    );
+
+  const anyOrphan =
+    (latest.bots || []).some((b) => hasOrphan(b) || (b.subthreads || []).some(hasOrphan)) ||
+    (latest.groups || []).some(hasOrphan);
+
+  if (anyOrphan) {
+    const ts = nowIso();
+    mutateState((s) => {
+      const fixThread = (thread, fallbackBotId = null) => {
+        for (const m of thread?.messages || []) {
+          if (
+            m.role === 'activity' &&
+            m.activity?.state === 'working' &&
+            !activeActivityIds.has(m.id) &&
+            m.activity.startedAt &&
+            now - Date.parse(m.activity.startedAt) >= ORPHAN_ACTIVITY_MS
+          ) {
+            m.activity.state = 'done';
+            m.activity.finishedAt = ts;
+            if (m.fromBotId || fallbackBotId) orphanedBotIds.add(m.fromBotId || fallbackBotId);
+          }
+        }
+      };
+      for (const b of s.bots || []) {
+        fixThread(b, b.id);
+        for (const st of b.subthreads || []) fixThread(st, b.id);
+      }
+      for (const g of s.groups || []) fixThread(g);
+      for (const bid of orphanedBotIds) refreshBotStatus(s, bid);
+    });
+  }
+
   return results;
 }
 
@@ -579,6 +743,7 @@ export async function launchBotTurn({
 
   let conversationId = null;
   let expectedTurnIndex = 0;
+  let afterStepIndex = -1;
   let reusedThread = false;
   let apiRes = null;
 
@@ -595,7 +760,10 @@ export async function launchBotTurn({
 
   if (existingId) {
     const existingBinding = state.conversationBindings?.[existingId];
-    const existingTurns = parseTranscriptTurns(existingId, { transcriptPath: existingBinding?.transcriptPath });
+    const existingTurns = parseTranscriptTurns(existingId, {
+      transcriptPath: existingBinding?.transcriptPath,
+      bypassCache: true
+    });
     const runningInConv = (existingBinding?.turns || []).filter((t) => t.status === 'running').length;
     const contextBlocks = [];
     if (existingBinding?.personaDigest && existingBinding.personaDigest !== currentDigest) {
@@ -619,6 +787,7 @@ export async function launchBotTurn({
     if (sendRes.ok && !sendRes.data?.error) {
       conversationId = existingId;
       expectedTurnIndex = existingTurns.length + runningInConv;
+      afterStepIndex = getLatestStepIndex(existingTurns);
       reusedThread = true;
       apiRes = sendRes;
     } else {
@@ -720,6 +889,7 @@ export async function launchBotTurn({
     binding.turns.push({
       id: turnId,
       expectedTurnIndex,
+      afterStepIndex,
       activityMsgId: activityMsg.id,
       worklogId: worklogEntry?.id || null,
       targetThreadId,

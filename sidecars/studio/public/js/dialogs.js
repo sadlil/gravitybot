@@ -1,4 +1,4 @@
-// Lightweight dialogs: Create/Edit Bot, Create/Rename Section, Group, Routine, Settings, Palette, Shortcuts, Confirm, Context Menu.
+// Pure, simple dialogs: Create New Bot, Bot Templates, Sections, Group, Schedules, 2-Column Settings, Search, Context Menus.
 
 function openDlg(id) {
   const d = $(id);
@@ -16,65 +16,101 @@ function confirmAction(title, msg, cb, okLabel = 'Delete') {
   $('dlgConfirmOk').textContent = okLabel;
   confirmCb = cb;
   openDlg('dlgConfirm');
+  $('dlgConfirmCancel')?.focus();
 }
 
 // ---------------------------------------------------------------------------
-// Unified Create / Edit Bot Dialog
+// Create / Edit Bot Dialog (Pure: Icon preview, Name, Role, Shape, Color, Details)
 // ---------------------------------------------------------------------------
-
-function populateBotSectionSelect(selectedId = '') {
-  const sel = $('botDlgSection');
-  if (!sel) return;
-  const sections = getSections();
-  sel.innerHTML =
-    `<option value="">No section</option>` +
-    sections.map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('');
-  sel.value = selectedId || '';
-}
 
 function renderBotDlgPickers() {
-  $('botDlgPreview').innerHTML = mascotSvg(ui.botDlg.mascot, ui.botDlg.color, 58);
-  $('botDlgMascotRow').innerHTML = MASCOTS.map(
-    (m) =>
-      `<button type="button" class="gb-mascot-choice ${m === ui.botDlg.mascot ? 'active' : ''}" data-dlg-mascot="${m}" title="${MASCOT_LABELS[m] || m}" aria-label="${MASCOT_LABELS[m] || m}" aria-pressed="${m === ui.botDlg.mascot}">${mascotSvg(m, ui.botDlg.color, 26)}</button>`
-  ).join('');
-  $('botDlgColorRow').innerHTML = COLORS.map(
-    (c) =>
-      `<button type="button" class="gb-swatch ${c === ui.botDlg.color ? 'active' : ''}" style="background:${c}" data-dlg-color="${c}" aria-label="${esc(COLOR_NAMES[c] || c)} color" aria-pressed="${c === ui.botDlg.color}"></button>`
-  ).join('');
+  const preview = $('botDlgPreview');
+  if (preview) preview.innerHTML = mascotSvg(ui.botDlg.mascot, ui.botDlg.color, 76);
+
+  const shapeChoices = MASCOTS.filter((m) => m !== 'egg' || m === ui.botDlg.mascot);
+  const mascotRow = $('botDlgMascotRow');
+  if (mascotRow) {
+    mascotRow.innerHTML = shapeChoices
+      .map(
+        (m) =>
+          `<button type="button" class="gb-mascot-choice ${m === ui.botDlg.mascot ? 'active' : ''}" data-dlg-mascot="${m}" title="${MASCOT_LABELS[m] || m}" aria-label="${MASCOT_LABELS[m] || m}" aria-pressed="${m === ui.botDlg.mascot}">${mascotSvg(m, ui.botDlg.color, 30)}</button>`
+      )
+      .join('');
+  }
+
+  const colorRow = $('botDlgColorRow');
+  if (colorRow) {
+    colorRow.innerHTML = COLORS.map(
+      (c) =>
+        `<button type="button" class="gb-swatch ${c === ui.botDlg.color ? 'active' : ''}" style="background:${c}" data-dlg-color="${c}" aria-label="${esc(COLOR_NAMES[c] || c)} color" aria-pressed="${c === ui.botDlg.color}"></button>`
+    ).join('');
+  }
 }
 
-const COZY_NAMES = [
-  'Atlas', 'Scout', 'Nova', 'Maya', 'Pixel', 'Vera', 'Orion', 'Miso',
-  'Lumen', 'Koda', 'Iris', 'Taro', 'Zephyr', 'Sage', 'Echo', 'Clio',
-  'Juno', 'Nori', 'Soren', 'Vesper', 'Arlo', 'Brio', 'Cleo', 'Delta'
-];
-
-function setBotDlgMode(mode = 'custom') {
-  ui.botDlg.mode = mode;
-  const isGallery = mode === 'gallery';
-  const card = $('dlgBotCard');
-  if (card) card.classList.toggle('gb-dlg-sm', !isGallery);
-  if ($('formBot')) $('formBot').hidden = isGallery;
-  if ($('botGalleryPane')) $('botGalleryPane').hidden = !isGallery;
-  if ($('btnShuffleBot')) $('btnShuffleBot').hidden = isGallery;
-  document.querySelectorAll('[data-bot-dlg-mode]').forEach((btn) => {
-    const on = btn.dataset.botDlgMode === mode;
-    btn.classList.toggle('active', on);
-    btn.setAttribute('aria-selected', String(on));
-  });
-  if (isGallery) renderBotGalleryPane();
+function openCreateBotDlg({ sectionId = '' } = {}) {
+  const next = snapshot?.nextIdentity || {};
+  const n = getBots().length;
+  const defaultMascot = MASCOTS.includes(next.mascot) && next.mascot !== 'egg' ? next.mascot : MASCOTS[n % 10] || 'gemini';
+  ui.botDlg = {
+    id: null,
+    mascot: defaultMascot,
+    color: next.color || COLORS[n % COLORS.length],
+    sectionId: sectionId || ''
+  };
+  $('dlgBotTitle').textContent = 'Create New Bot';
+  $('botDlgSubmit').textContent = 'Create';
+  $('botDlgName').value = '';
+  $('botDlgLabel').value = '';
+  if ($('botDlgInstructions')) $('botDlgInstructions').value = '';
+  renderBotDlgPickers();
+  openDlg('dlgBot');
+  $('botDlgName')?.focus();
 }
 
-function renderBotGalleryPane() {
-  const pane = $('botGalleryPane');
-  if (!pane) return;
+function openEditBotDlg(botId, { focusDetails = false } = {}) {
+  const bot = getBot(botId);
+  if (!bot) return;
+  ui.botDlg = {
+    id: bot.id,
+    mascot: MASCOTS.includes(bot.mascot) ? bot.mascot : 'gemini',
+    color: bot.color || COLORS[0],
+    sectionId: bot.sectionId || ''
+  };
+  $('dlgBotTitle').textContent = `Edit ${bot.name}`;
+  $('botDlgSubmit').textContent = 'Save';
+  $('botDlgName').value = bot.name || '';
+  $('botDlgLabel').value = bot.label || '';
+  if ($('botDlgInstructions')) $('botDlgInstructions').value = bot.instructions || '';
+  renderBotDlgPickers();
+  openDlg('dlgBot');
+  if (focusDetails && $('botDlgInstructions')) {
+    $('botDlgInstructions').focus();
+  } else {
+    $('botDlgName')?.focus();
+    $('botDlgName')?.select();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Bot Templates Dialog
+// ---------------------------------------------------------------------------
+
+function openTemplatesDlg({ sectionId = '' } = {}) {
+  ui.tplSectionId = sectionId || '';
+  renderTemplatesDlg();
+  openDlg('dlgTemplates');
+}
+
+function renderTemplatesDlg() {
+  const body = $('dlgTemplatesBody');
+  if (!body) return;
   const templates = snapshot?.templates || [];
   if (!templates.length) {
-    pane.innerHTML = `<p class="gb-muted-copy">No starter templates available.</p>`;
+    body.innerHTML = `<p class="gb-muted-copy">No Bot templates available yet.</p>`;
     return;
   }
-  pane.innerHTML = `
+  body.innerHTML = `
+    <p class="gb-muted-copy" style="margin-top:-4px">Start from a ready Bot template, then customize it anytime in chat.</p>
     <div class="gb-gallery-grid">
       ${templates
         .map((tpl) => {
@@ -83,8 +119,8 @@ function renderBotGalleryPane() {
             <div class="gb-tpl-card">
               <div>
                 <div class="gb-tpl-top">
-                  ${mascotSvg(tpl.mascot || 'gemini', tpl.color || '#3B82F6', 32)}
-                  <div>
+                  ${mascotSvg(tpl.mascot || 'gemini', tpl.color || '#3B82F6', 38)}
+                  <div style="min-width:0">
                     <div class="gb-tpl-title">${esc(tpl.name)}</div>
                     <div class="gb-tpl-role">${esc(tpl.label)}</div>
                   </div>
@@ -92,7 +128,7 @@ function renderBotGalleryPane() {
                 <div class="gb-tpl-desc">${esc(tpl.summary)}</div>
               </div>
               <div class="gb-tpl-foot">
-                <span class="gb-tpl-tag">${rtCount ? `${rtCount} routine (paused)` : esc(tpl.category || 'ready')}</span>
+                <span class="gb-tpl-tag">${rtCount ? 'Optional schedule' : esc(tpl.category || 'ready')}</span>
                 <button type="button" class="gb-btn gb-btn-primary gb-btn-sm" data-install-tpl="${esc(tpl.id)}">Add</button>
               </div>
             </div>
@@ -103,96 +139,8 @@ function renderBotGalleryPane() {
   `;
 }
 
-function shuffleBotDlg() {
-  const used = new Set(getBots().map((b) => (b.name || '').toLowerCase()));
-  const curName = ($('botDlgName')?.value || '').trim().toLowerCase();
-  const pool = COZY_NAMES.filter((n) => !used.has(n.toLowerCase()) && n.toLowerCase() !== curName);
-  const pickName = pool.length ? pool[Math.floor(Math.random() * pool.length)] : COZY_NAMES[Math.floor(Math.random() * COZY_NAMES.length)];
-  const mascotChoices = MASCOTS.filter((m) => m !== 'crown' && m !== ui.botDlg.mascot);
-  ui.botDlg.mascot = mascotChoices[Math.floor(Math.random() * mascotChoices.length)] || 'gemini';
-  ui.botDlg.color = COLORS[Math.floor(Math.random() * COLORS.length)];
-  if ($('botDlgName')) $('botDlgName').value = pickName;
-  renderBotDlgPickers();
-}
-
-function openCreateBotDlg({ sectionId = '', mode = 'custom' } = {}) {
-  const next = snapshot?.nextIdentity || {};
-  const n = getBots().length;
-  ui.botDlg = {
-    id: null,
-    mode,
-    mascot: MASCOTS.includes(next.mascot) ? next.mascot : 'gemini',
-    color: next.color || COLORS[n % COLORS.length],
-    sectionId: sectionId || ''
-  };
-  $('dlgBotTitle').textContent = 'New Bot';
-  $('botDlgSubmit').textContent = 'Create';
-  $('botDlgName').value = next.name || '';
-  $('botDlgLabel').value = '';
-  $('botDlgPinned').checked = false;
-  if ($('botDlgModeBar')) $('botDlgModeBar').hidden = false;
-  if ($('botDlgInstructions')) $('botDlgInstructions').value = '';
-  if ($('botDlgModel')) $('botDlgModel').value = 'auto';
-  if ($('botDlgAntiJobs')) $('botDlgAntiJobs').value = '';
-  if ($('botDlgBoundaries')) $('botDlgBoundaries').value = '';
-  if ($('botDlgNotifications')) $('botDlgNotifications').checked = true;
-  if ($('botDlgAdvanced')) $('botDlgAdvanced').open = false;
-  populateBotSectionSelect(ui.botDlg.sectionId);
-  renderBotDlgPickers();
-  setBotDlgMode(mode);
-  openDlg('dlgBot');
-  if (mode === 'custom') {
-    $('botDlgName').focus();
-    $('botDlgName').select();
-  }
-}
-
-function openEditBotDlg(botId, { expandAdvanced = false } = {}) {
-  const bot = getBot(botId);
-  if (!bot) return;
-  ui.botDlg = {
-    id: bot.id,
-    mode: 'custom',
-    mascot: MASCOTS.includes(bot.mascot) ? bot.mascot : 'gemini',
-    color: bot.color || COLORS[0],
-    sectionId: bot.sectionId || ''
-  };
-  $('dlgBotTitle').textContent = `Edit ${bot.name}`;
-  $('botDlgSubmit').textContent = 'Save changes';
-  $('botDlgName').value = bot.name || '';
-  $('botDlgLabel').value = bot.label || '';
-  $('botDlgPinned').checked = Boolean(bot.pinned);
-  if ($('botDlgModeBar')) $('botDlgModeBar').hidden = true;
-  if ($('botGalleryPane')) $('botGalleryPane').hidden = true;
-  if ($('formBot')) $('formBot').hidden = false;
-  if ($('dlgBotCard')) $('dlgBotCard').classList.add('gb-dlg-sm');
-  if ($('botDlgInstructions')) $('botDlgInstructions').value = bot.instructions || '';
-  const knownModels = [
-    'auto',
-    'gemini-4-hydrogen-low',
-    'gemini-4-hydrogen-medium',
-    'gemini-4-hydrogen-high',
-    'flash_lite',
-    'flash',
-    'pro'
-  ];
-  if ($('botDlgModel')) $('botDlgModel').value = knownModels.includes(bot.model) ? bot.model : 'auto';
-  if ($('botDlgAntiJobs')) $('botDlgAntiJobs').value = (bot.antiJobs || []).join('\n');
-  if ($('botDlgBoundaries')) $('botDlgBoundaries').value = (bot.approvalBoundaries || []).join('\n');
-  if ($('botDlgNotifications')) $('botDlgNotifications').checked = bot.notifications !== false;
-  if ($('botDlgAdvanced')) $('botDlgAdvanced').open = Boolean(expandAdvanced);
-  populateBotSectionSelect(ui.botDlg.sectionId);
-  renderBotDlgPickers();
-  openDlg('dlgBot');
-  if (expandAdvanced && $('botDlgInstructions')) $('botDlgInstructions').focus();
-  else {
-    $('botDlgName').focus();
-    $('botDlgName').select();
-  }
-}
-
 // ---------------------------------------------------------------------------
-// Create / Rename Section Dialog
+// Section Dialog
 // ---------------------------------------------------------------------------
 
 function openSectionDlg({ id = null, onSaved = null } = {}) {
@@ -206,7 +154,7 @@ function openSectionDlg({ id = null, onSaved = null } = {}) {
   if (leadSel) {
     const candidates = existing ? getBots().filter((b) => b.sectionId === existing.id || !b.sectionId) : getBots();
     leadSel.innerHTML =
-      `<option value="">No lead Bot</option>` +
+      `<option value="">No lead</option>` +
       candidates.map((b) => `<option value="${esc(b.id)}">${esc(b.name)}${b.label ? ` (${esc(b.label)})` : ''}</option>`).join('');
     leadSel.value = existing?.leadBotId || '';
     if ($('sectionLeadRow')) $('sectionLeadRow').hidden = candidates.length === 0;
@@ -217,7 +165,7 @@ function openSectionDlg({ id = null, onSaved = null } = {}) {
 }
 
 // ---------------------------------------------------------------------------
-// Portable Team / Bot Markdown Package Dialog (.md Import / Export)
+// Share / Import Team Playbook Dialog (.md)
 // ---------------------------------------------------------------------------
 
 async function openPackageDlg({ mode = 'export', sectionId = '', botId = '' } = {}) {
@@ -248,7 +196,7 @@ async function refreshPackageExport() {
   try {
     const res = await api('/api/packages/export', payload);
     ui.pkgDlg.markdown = res.markdown || '';
-    ui.pkgDlg.title = (res.title || 'gravitybot-package').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    ui.pkgDlg.title = (res.title || 'gravitybot-team').toLowerCase().replace(/[^a-z0-9]+/g, '-');
     renderPackageDlg();
   } catch (err) {
     showToast(err.message);
@@ -264,9 +212,9 @@ function renderPackageDlg() {
 
   const tabsHtml = `
     <div class="gb-bot-mode-bar">
-      <div class="gb-seg" role="tablist" aria-label="Package action">
-        <button type="button" class="${mode === 'export' ? 'active' : ''}" data-pkg-mode="export" ${bots.length === 0 ? 'disabled' : ''}>Export (.md)</button>
-        <button type="button" class="${mode === 'import' ? 'active' : ''}" data-pkg-mode="import">Import (.md)</button>
+      <div class="gb-seg" role="tablist" aria-label="Share or import">
+        <button type="button" class="${mode === 'export' ? 'active' : ''}" data-pkg-mode="export" ${bots.length === 0 ? 'disabled' : ''}>Share</button>
+        <button type="button" class="${mode === 'import' ? 'active' : ''}" data-pkg-mode="import">Import</button>
       </div>
     </div>
   `;
@@ -280,14 +228,14 @@ function renderPackageDlg() {
           <select id="pkgScopeSelect" class="gb-select">
             <option value="all" ${scope === 'all' ? 'selected' : ''}>All Bots (${bots.length})</option>
             ${sections.map((s) => `<option value="sec:${esc(s.id)}" ${scope === `sec:${s.id}` ? 'selected' : ''}>Section: ${esc(s.name)}</option>`).join('')}
-            ${bots.map((b) => `<option value="bot:${esc(b.id)}" ${scope === `bot:${b.id}` ? 'selected' : ''}>Bot: ${esc(b.name)}</option>`).join('')}
+            ${bots.map((b) => `<option value="bot:${esc(b.id)}" ${scope === `bot:${b.id}` ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}
           </select>
         </div>
-        <p class="gb-muted-copy">Chats, private memories, and webhook keys are never included. Starter routines export paused.</p>
-        <label for="pkgExportOutput" class="visually-hidden">Exported package markdown</label>
-        <textarea id="pkgExportOutput" class="gb-textarea gb-mono" rows="8" readonly>${esc(markdown)}</textarea>
+        <p class="gb-muted-copy">Your chats, private memories, and keys are never included.</p>
+        <label for="pkgExportOutput" class="visually-hidden">Exported playbook</label>
+        <textarea id="pkgExportOutput" class="gb-textarea gb-mono" rows="7" readonly>${esc(markdown)}</textarea>
         <footer class="gb-dlg-foot">
-          <button type="button" class="gb-btn" data-pkg-copy="1">${iconSvg('copy', 13)}<span>Copy .md</span></button>
+          <button type="button" class="gb-btn" data-pkg-copy="1">${iconSvg('copy', 13)}<span>Copy</span></button>
           <button type="button" class="gb-btn gb-btn-primary" data-pkg-download="1">${iconSvg('download', 13)}<span>Download .md</span></button>
         </footer>
       </div>
@@ -299,29 +247,29 @@ function renderPackageDlg() {
     ${tabsHtml}
     <div class="gb-stack">
       <div class="gb-select-row">
-        <span class="gb-muted-copy">Paste a GravityBot <code>.md</code> playbook or pick a file from disk.</span>
+        <span class="gb-muted-copy">Paste a shared team playbook or choose a file.</span>
         <button type="button" class="gb-btn gb-btn-sm" id="btnPickPkgFile">${iconSvg('upload', 13)}<span>Choose file</span></button>
         <input type="file" id="pkgFileInput" accept=".md,.markdown,.txt,.json" hidden />
       </div>
-      <label for="pkgImportInput" class="visually-hidden">Package markdown to import</label>
-      <textarea id="pkgImportInput" class="gb-textarea gb-mono" rows="7" placeholder="# Team Package…">${esc(importText || '')}</textarea>
+      <label for="pkgImportInput" class="visually-hidden">Playbook to import</label>
+      <textarea id="pkgImportInput" class="gb-textarea gb-mono" rows="7" placeholder="# Team Playbook…">${esc(importText || '')}</textarea>
       ${
         preview
           ? `<div class="gb-pkg-preview">
-              <strong>${esc(preview.title)}</strong> — ${preview.botCount} Bot${preview.botCount === 1 ? '' : 's'}${preview.groupCount ? `, ${preview.groupCount} group` : ''}${preview.routineCount ? `, ${preview.routineCount} routine (paused)` : ''}${preview.skillCount ? `, ${preview.skillCount} skill` : ''}
+              <strong>${esc(preview.title)}</strong> — ${preview.botCount} Bot${preview.botCount === 1 ? '' : 's'}${preview.groupCount ? `, ${preview.groupCount} group` : ''}${preview.routineCount ? `, ${preview.routineCount} schedule (paused)` : ''}
             </div>`
           : ''
       }
       <footer class="gb-dlg-foot">
         <button type="button" class="gb-btn" id="btnPreviewPkg">Preview</button>
-        <button type="button" class="gb-btn gb-btn-primary" id="btnConfirmPkgImport">Import Team</button>
+        <button type="button" class="gb-btn gb-btn-primary" id="btnConfirmPkgImport">Import</button>
       </footer>
     </div>
   `;
 }
 
 // ---------------------------------------------------------------------------
-// Group, Routine, Settings, Shortcuts, Palette
+// Topic, Group, Schedule & Schedules Hub
 // ---------------------------------------------------------------------------
 
 function openSubthreadDlg({ botId, subthreadId = null } = {}) {
@@ -329,8 +277,8 @@ function openSubthreadDlg({ botId, subthreadId = null } = {}) {
   const ownerId = botId || existing?.bot?.id || (getSelected()?.bot?.id || getSelected()?.item?.id);
   if (!ownerId) return;
   ui.subthreadDlg = { botId: ownerId, subthreadId: existing?.type === 'subthread' ? existing.item.id : null };
-  $('dlgSubthreadTitle').textContent = ui.subthreadDlg.subthreadId ? 'Rename thread' : 'New topic thread';
-  $('subthreadSubmitBtn').textContent = ui.subthreadDlg.subthreadId ? 'Save' : 'Start thread';
+  $('dlgSubthreadTitle').textContent = ui.subthreadDlg.subthreadId ? 'Rename topic' : 'New topic';
+  $('subthreadSubmitBtn').textContent = ui.subthreadDlg.subthreadId ? 'Save' : 'Start topic';
   $('subthreadTitleInput').value = ui.subthreadDlg.subthreadId ? existing.item.title : '';
   openDlg('dlgSubthread');
   $('subthreadTitleInput').focus();
@@ -374,7 +322,7 @@ function inferPresetFromRoutine(r) {
 
 function openRoutineEditorDlg({ routineId = null, botId = null, prefillPrompt = '', prefillName = '' } = {}) {
   const existing = routineId ? (snapshot?.routines || []).find((x) => x.id === routineId) : null;
-  const fallbackBotId = botId || existing?.botId || (getSelected()?.type === 'bot' ? getSelected().item.id : getBots()[0]?.id || '');
+  const fallbackBotId = botId || existing?.botId || (getSelected()?.bot?.id || getSelected()?.item?.id || getBots()[0]?.id || '');
   if (!fallbackBotId) {
     showToast('Create a Bot first.');
     return;
@@ -403,45 +351,46 @@ function renderRoutineDlg() {
   if (ui.routineEditor) {
     const ed = ui.routineEditor;
     const bots = getBots();
-    $('dlgRoutineTitle').textContent = ed.id ? 'Edit routine' : 'Schedule automation';
-    const presets = [
+    $('dlgRoutineTitle').textContent = ed.id ? 'Edit schedule' : 'New schedule';
+    const simplePresets = [
       ['weekdays', 'Weekdays 9 AM'],
-      ['daily', 'Daily 9 AM'],
-      ['interval', 'Interval'],
-      ['once', 'Once'],
-      ['webhook', 'Webhook'],
-      ['cron', 'Custom Cron']
+      ['daily', 'Every day 9 AM'],
+      ['interval', 'Every hour…'],
+      ['once', 'Once later']
     ];
+    const hasAdvTrigger = ed.preset === 'webhook' || ed.preset === 'cron';
+    const hasAdvOptions = hasAdvTrigger || ed.accessMode === 'read_only' || ed.quietWhenIdle || Boolean(ed.doneWhen);
+
     $('dlgRoutineBody').innerHTML = `
       <form id="formRoutineBuilder" class="gb-stack">
         <div class="gb-field-row">
-          <label for="rtBotSelect" class="gb-field-label">Who runs this</label>
+          <label for="rtBotSelect" class="gb-field-label">Bot</label>
           <select id="rtBotSelect" class="gb-select">
-            ${bots.map((b) => `<option value="${esc(b.id)}" ${b.id === ed.botId ? 'selected' : ''}>${esc(b.name)}${b.label ? ` (${esc(b.label)})` : ''}</option>`).join('')}
+            ${bots.map((b) => `<option value="${esc(b.id)}" ${b.id === ed.botId ? 'selected' : ''}>${esc(b.name)}${b.label ? ` · ${esc(b.label)}` : ''}</option>`).join('')}
           </select>
         </div>
 
         <div class="gb-field-row">
-          <label for="rtNameInput" class="gb-field-label">Automation name</label>
-          <input type="text" id="rtNameInput" class="gb-input" placeholder="e.g. Morning PR &amp; CI check-in" value="${esc(ed.name)}" maxlength="60" required />
+          <label for="rtNameInput" class="gb-field-label">Title</label>
+          <input type="text" id="rtNameInput" class="gb-input" placeholder="e.g. Weekday morning briefing" value="${esc(ed.name)}" maxlength="60" required />
         </div>
 
         <div class="gb-field-row">
-          <label for="rtPromptInput" class="gb-field-label">What to do</label>
+          <label for="rtPromptInput" class="gb-field-label">What should it do?</label>
           <textarea id="rtPromptInput" class="gb-textarea" rows="3" placeholder="Describe what to check, summarize, or prepare…" required>${esc(ed.prompt)}</textarea>
         </div>
 
         <div class="gb-field-row">
-          <span class="gb-field-label">Starts</span>
-          <div class="gb-preset-chips" role="group" aria-label="Schedule trigger">
-            ${presets
+          <span class="gb-field-label">When</span>
+          <div class="gb-preset-chips" role="group" aria-label="Schedule timing">
+            ${simplePresets
               .map(([k, label]) => `<button type="button" class="gb-chip-btn ${ed.preset === k ? 'active' : ''}" data-rt-preset="${k}" aria-pressed="${ed.preset === k}">${esc(label)}</button>`)
               .join('')}
           </div>
           ${
             ed.preset === 'interval'
               ? `<div style="margin-top:6px">
-                  <label for="rtIntervalSelect" class="visually-hidden">Interval</label>
+                  <label for="rtIntervalSelect" class="visually-hidden">Repeat interval</label>
                   <select id="rtIntervalSelect" class="gb-select">
                     ${[
                       [15, 'Every 15 minutes'],
@@ -449,8 +398,8 @@ function renderRoutineDlg() {
                       [60, 'Every hour'],
                       [120, 'Every 2 hours'],
                       [240, 'Every 4 hours'],
-                      [720, 'Every 12 hours'],
-                      [1440, 'Every 24 hours']
+                      [720, 'Twice a day'],
+                      [1440, 'Once a day']
                     ]
                       .map(([v, lbl]) => `<option value="${v}" ${Number(ed.intervalMinutes) === v ? 'selected' : ''}>${lbl}</option>`)
                       .join('')}
@@ -465,48 +414,61 @@ function renderRoutineDlg() {
                         [30, 'In 30 minutes'],
                         [60, 'In 1 hour'],
                         [180, 'In 3 hours'],
-                        [1440, 'Tomorrow (in 24 hours)']
+                        [1440, 'Tomorrow']
                       ]
                         .map(([v, lbl]) => `<option value="${v}" ${Number(ed.delayMinutes) === v ? 'selected' : ''}>${lbl}</option>`)
                         .join('')}
                     </select>
                   </div>`
-                : ed.preset === 'cron'
-                  ? `<div style="margin-top:6px">
-                      <label for="rtCronInput" class="visually-hidden">5-field cron expression</label>
-                      <input type="text" id="rtCronInput" class="gb-input gb-mono" value="${esc(ed.cronExpression)}" placeholder="0 9 * * 1-5" />
-                    </div>`
-                  : ''
+                : ''
           }
         </div>
 
-        <div class="gb-field-row">
-          <span class="gb-field-label">Access level</span>
-          <div class="gb-seg">
-            <button type="button" class="${ed.accessMode !== 'read_only' ? 'active' : ''}" data-rt-access="standard">Standard</button>
-            <button type="button" class="${ed.accessMode === 'read_only' ? 'active' : ''}" data-rt-access="read_only">Read-only check-in</button>
-          </div>
-        </div>
+        <details class="gb-details" ${hasAdvOptions ? 'open' : ''}>
+          <summary>More options (quiet mode, custom timing, webhook)</summary>
+          <div class="gb-stack" style="margin-top:10px">
+            <div class="gb-field-row">
+              <span class="gb-field-label">Advanced triggers</span>
+              <div class="gb-preset-chips">
+                <button type="button" class="gb-chip-btn ${ed.preset === 'cron' ? 'active' : ''}" data-rt-preset="cron">Custom cron</button>
+                <button type="button" class="gb-chip-btn ${ed.preset === 'webhook' ? 'active' : ''}" data-rt-preset="webhook">External webhook</button>
+              </div>
+              ${
+                ed.preset === 'cron'
+                  ? `<input type="text" id="rtCronInput" class="gb-input gb-mono" style="margin-top:6px" value="${esc(ed.cronExpression)}" placeholder="0 9 * * 1-5" aria-label="Cron expression" />`
+                  : ''
+              }
+            </div>
 
-        <div class="gb-setting-row" style="padding:4px 0">
-          <div>
-            <label for="rtQuietChk" class="gb-setting-label">Quiet when nothing new</label>
-            <div class="gb-setting-sub">Stay silent in chat when output is <code>NOTHING NEW</code></div>
-          </div>
-          <label class="gb-switch">
-            <input type="checkbox" id="rtQuietChk" ${ed.quietWhenIdle ? 'checked' : ''} />
-            <span class="gb-switch-track"></span>
-          </label>
-        </div>
+            <div class="gb-setting-row" style="padding:4px 0">
+              <div>
+                <label for="rtQuietChk" class="gb-setting-label">Stay quiet if nothing new</label>
+                <div class="gb-setting-sub">Only message you when there's an actual update</div>
+              </div>
+              <label class="gb-switch">
+                <input type="checkbox" id="rtQuietChk" ${ed.quietWhenIdle ? 'checked' : ''} />
+                <span class="gb-switch-track"></span>
+              </label>
+            </div>
 
-        <div class="gb-field-row">
-          <label for="rtDoneWhenInput" class="gb-field-label">Goal / stopping condition (optional)</label>
-          <input type="text" id="rtDoneWhenInput" class="gb-input" placeholder="e.g. Until PR #42 merges or deploy succeeds" value="${esc(ed.doneWhen || '')}" maxlength="180" />
-        </div>
+            <div class="gb-field-row">
+              <span class="gb-field-label">Permissions</span>
+              <div class="gb-seg">
+                <button type="button" class="${ed.accessMode !== 'read_only' ? 'active' : ''}" data-rt-access="standard">Standard</button>
+                <button type="button" class="${ed.accessMode === 'read_only' ? 'active' : ''}" data-rt-access="read_only">Read-only</button>
+              </div>
+            </div>
+
+            <div class="gb-field-row">
+              <label for="rtDoneWhenInput" class="gb-field-label">Stop automatically when (optional)</label>
+              <input type="text" id="rtDoneWhenInput" class="gb-input" placeholder="e.g. Until the launch finishes" value="${esc(ed.doneWhen || '')}" maxlength="180" />
+            </div>
+          </div>
+        </details>
 
         <footer class="gb-dlg-foot">
           <button type="button" class="gb-btn gb-btn-ghost" data-close-dlg="dlgRoutine">Cancel</button>
-          <button type="submit" class="gb-btn gb-btn-primary">${ed.id ? 'Save routine' : 'Schedule'}</button>
+          <button type="submit" class="gb-btn gb-btn-primary">${ed.id ? 'Save' : 'Create schedule'}</button>
         </footer>
       </form>
     `;
@@ -525,7 +487,7 @@ function renderRoutineDlg() {
           ? `<div class="gb-health-banner warn">
               <div>
                 <strong>Needs your input</strong>
-                <div>${esc(r.needsInputQuestion || 'This routine asked a clarifying question.')}</div>
+                <div>${esc(r.needsInputQuestion || 'This schedule asked a quick question.')}</div>
               </div>
               <button type="button" class="gb-btn gb-btn-primary gb-btn-sm" data-rt-answer="${esc(r.id)}">Answer</button>
             </div>`
@@ -542,24 +504,18 @@ function renderRoutineDlg() {
       <div class="gb-setting-row" style="padding-top:0">
         <div>
           <div class="gb-setting-label">${esc(bot?.name || 'Bot')} · ${esc(r.scheduleText)}</div>
-          ${r.sentence ? `<div class="gb-rt-sentence">${esc(r.sentence)}</div>` : ''}
-          ${r.nextRunAt ? `<div class="gb-setting-sub">Next run: ${esc(new Date(r.nextRunAt).toLocaleString())}</div>` : ''}
+          ${r.nextRunAt ? `<div class="gb-setting-sub">Next: ${esc(new Date(r.nextRunAt).toLocaleString())}</div>` : ''}
         </div>
         <label class="gb-switch"><input type="checkbox" ${r.enabled ? 'checked' : ''} data-rt-toggle="${esc(r.id)}" data-on="${r.enabled ? '1' : '0'}" /><span class="gb-switch-track"></span></label>
       </div>
-      <div class="gb-mem-badges">
-        <span class="gb-tpl-tag">${r.accessMode === 'read_only' ? 'read-only check-in' : 'standard access'}</span>
-        ${r.quietWhenIdle ? `<span class="gb-tpl-tag">quiet (${r.skippedSilentCount || 0} silent)</span>` : ''}
-        ${r.doneWhen ? `<span class="gb-tpl-tag">goal: ${esc(r.doneWhen)}</span>` : ''}
-      </div>
-      <div style="font-size:13px;padding:10px 12px;border-radius:9px;background:var(--bg-elevated);color:var(--text-1)">${esc(r.prompt)}</div>
+      <div style="font-size:13.5px;padding:11px 13px;border-radius:12px;background:var(--bg-card);border:1px solid var(--border-subtle);color:var(--text-1)">${esc(r.prompt)}</div>
       ${
         r.triggerType === 'webhook'
           ? `<div class="gb-stack" style="gap:6px">
               <div class="gb-copy-box" data-copy-val="${esc(webhookUrl)}"><span class="gb-copy-val gb-mono">${esc(webhookUrl)}</span><span>Copy URL</span></div>
               <div style="display:flex;gap:6px;align-items:center">
                 <div class="gb-copy-box" style="flex:1" data-copy-val="${esc(r.webhookKey)}"><span class="gb-copy-val gb-mono">Bearer ${esc(r.webhookKey)}</span><span>Copy key</span></div>
-                <button type="button" class="gb-btn gb-btn-sm" data-rt-rotate="${esc(r.id)}" title="Rotate webhook key">${iconSvg('refresh', 12)}<span>Rotate</span></button>
+                <button type="button" class="gb-btn gb-btn-sm" data-rt-rotate="${esc(r.id)}" title="Generate new key">${iconSvg('refresh', 12)}<span>Rotate</span></button>
               </div>
             </div>`
           : ''
@@ -567,9 +523,9 @@ function renderRoutineDlg() {
       ${
         r.history?.length
           ? `<div>
-              <div class="gb-sec-title">Recent runs</div>
+              <span class="gb-sec-title" style="margin-bottom:6px">Recent runs</span>
               <div class="gb-list-stack">${r.history
-                .slice(0, 6)
+                .slice(0, 5)
                 .map((h) => `<div class="gb-item-row"><span class="gb-run-pill ${h.status === 'succeeded_quiet' ? 'succeeded' : h.status}">${esc(h.status === 'succeeded_quiet' ? 'quiet' : h.status)}</span><span class="gb-item-sub" style="flex:1">${esc(h.summary || h.error || relTime(h.timestamp))}</span></div>`)
                 .join('')}</div>
             </div>`
@@ -579,8 +535,7 @@ function renderRoutineDlg() {
         <button type="button" class="gb-btn-danger-link" data-rt-del="${esc(r.id)}">Delete</button>
         <div style="display:flex;gap:6px">
           <button type="button" class="gb-btn gb-btn-sm" data-rt-edit="${esc(r.id)}">Edit</button>
-          <button type="button" class="gb-btn gb-btn-sm" data-rt-chat="${esc(r.id)}">In chat</button>
-          <button type="button" class="gb-btn gb-btn-primary gb-btn-sm" data-rt-test="${esc(r.id)}">Test</button>
+          <button type="button" class="gb-btn gb-btn-primary gb-btn-sm" data-rt-test="${esc(r.id)}">Run now</button>
         </div>
       </footer>
     </div>
@@ -591,17 +546,13 @@ async function openRoutinesHubDlg({ tab = 'list' } = {}) {
   ui.routinesHubTab = tab;
   renderRoutinesHubDlg();
   openDlg('dlgRoutinesHub');
-  if (tab === 'timeline') {
-    await refreshRoutinesTimeline();
-  }
+  if (tab === 'timeline') await refreshRoutinesTimeline();
 }
 
 async function refreshRoutinesTimeline() {
   try {
     ui.routinesTimeline = await api('/api/routines/timeline?days=7');
-    if ($('dlgRoutinesHub')?.open && ui.routinesHubTab === 'timeline') {
-      renderRoutinesHubDlg();
-    }
+    if ($('dlgRoutinesHub')?.open && ui.routinesHubTab === 'timeline') renderRoutinesHubDlg();
   } catch (err) {
     showToast(err.message);
   }
@@ -612,17 +563,16 @@ function renderRoutinesHubDlg() {
   if (!body) return;
   const tab = ui.routinesHubTab || 'list';
   const routines = [...(snapshot?.routines || [])];
-  const rank = (r) =>
-    r.health === 'needs_input' ? 0 : r.health === 'auto_paused' ? 1 : r.enabled ? 2 : 3;
+  const rank = (r) => (r.health === 'needs_input' ? 0 : r.health === 'auto_paused' ? 1 : r.enabled ? 2 : 3);
   routines.sort((a, b) => rank(a) - rank(b));
 
   const headerBar = `
     <div class="gb-bot-mode-bar">
-      <div class="gb-seg" role="tablist" aria-label="Automations view">
-        <button type="button" class="${tab === 'list' ? 'active' : ''}" data-hub-tab="list">Automations (${routines.length})</button>
-        <button type="button" class="${tab === 'timeline' ? 'active' : ''}" data-hub-tab="timeline">7-Day Schedule</button>
+      <div class="gb-seg" role="tablist" aria-label="Schedules view">
+        <button type="button" class="${tab === 'list' ? 'active' : ''}" data-hub-tab="list">All (${routines.length})</button>
+        <button type="button" class="${tab === 'timeline' ? 'active' : ''}" data-hub-tab="timeline">Upcoming</button>
       </div>
-      <button type="button" class="gb-btn gb-btn-primary gb-btn-sm" data-open-rt-editor="1">+ New</button>
+      <button type="button" class="gb-btn gb-btn-primary gb-btn-sm" data-open-rt-editor="1">+ New schedule</button>
     </div>
   `;
 
@@ -633,25 +583,25 @@ function renderRoutinesHubDlg() {
       ${headerBar}
       ${
         !tl
-          ? `<p class="gb-muted-copy">Loading upcoming 7-day schedule…</p>`
+          ? `<p class="gb-muted-copy">Loading upcoming week…</p>`
           : days.length === 0
-            ? `<p class="gb-muted-copy">No scheduled runs over the next 7 days. Enable or create an automation to see its timeline.</p>`
+            ? `<p class="gb-muted-copy">Nothing scheduled over the next 7 days.</p>`
             : `<div class="gb-stack" style="gap:12px">
                 ${days
                   .map(
-                    (d) => `<div class="gb-timeline-day">
-                      <div class="gb-sec-title">${esc(d.date)} (${d.items.length})</div>
+                    (d) => `<div>
+                      <span class="gb-sec-title" style="margin-bottom:6px">${esc(d.date)}</span>
                       <div class="gb-list-stack">
                         ${d.items
-                          .slice(0, 12)
+                          .slice(0, 10)
                           .map((it) => {
-                            const tStr = new Date(it.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                            const tStr = new Date(it.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
                             return `<div class="gb-item-row click" data-open-rt="${esc(it.routineId)}">
-                              <span class="gb-mono gb-item-sub" style="min-width:64px">${esc(tStr)}</span>
-                              ${mascotSvg(it.botMascot || 'gemini', it.botColor || '#3B82F6', 18)}
+                              <span class="gb-mono gb-item-sub" style="min-width:66px">${esc(tStr)}</span>
+                              ${mascotSvg(it.botMascot || 'gemini', it.botColor || '#3B82F6', 22)}
                               <div style="flex:1;min-width:0">
                                 <div class="gb-item-title">${esc(it.routineName)}</div>
-                                <div class="gb-item-sub">${esc(it.botName)}${it.accessMode === 'read_only' ? ' · read-only' : ''}${it.quietWhenIdle ? ' · quiet' : ''}</div>
+                                <div class="gb-item-sub">${esc(it.botName)}</div>
                               </div>
                             </div>`;
                           })
@@ -670,13 +620,13 @@ function renderRoutinesHubDlg() {
     ${headerBar}
     ${
       routines.length === 0
-        ? `<p class="gb-muted-copy">No automations yet. Schedule recurring check-ins, intervals, follow-ups, or webhooks for any Bot.</p>`
+        ? `<p class="gb-muted-copy">No schedules yet. Tap <strong>+ New schedule</strong> or ask any Bot in chat to check in regularly.</p>`
         : `<div class="gb-list-stack">
             ${routines
               .map((r) => {
                 const bot = getBot(r.botId);
                 return `<div class="gb-item-row click" data-open-rt="${esc(r.id)}">
-                  ${mascotSvg(bot?.mascot || 'gemini', bot?.color || '#3B82F6', 24)}
+                  ${mascotSvg(bot?.mascot || 'gemini', bot?.color || '#3B82F6', 28)}
                   <div style="flex:1;min-width:0">
                     <div class="gb-row-top">
                       <span class="gb-item-title">${esc(r.name)}</span>
@@ -684,13 +634,11 @@ function renderRoutinesHubDlg() {
                         r.health === 'needs_input'
                           ? `<span class="gb-run-pill running">Needs input</span>`
                           : r.health === 'auto_paused'
-                            ? `<span class="gb-run-pill failed">Auto-paused</span>`
-                            : r.health === 'completed'
-                              ? `<span class="gb-tpl-tag">completed</span>`
-                              : ''
+                            ? `<span class="gb-run-pill failed">Paused</span>`
+                            : ''
                       }
                     </div>
-                    <div class="gb-item-sub" style="white-space:normal">${esc(r.sentence || `${bot?.name || 'Bot'} · ${r.scheduleText}`)}</div>
+                    <div class="gb-item-sub">${esc(bot?.name || 'Bot')} · ${esc(r.scheduleText)}</div>
                   </div>
                   <label class="gb-switch" data-stop="1"><input type="checkbox" aria-label="Enable ${esc(r.name)}" ${r.enabled ? 'checked' : ''} data-rt-toggle="${esc(r.id)}" data-on="${r.enabled ? '1' : '0'}" /><span class="gb-switch-track"></span></label>
                 </div>`;
@@ -701,8 +649,28 @@ function renderRoutinesHubDlg() {
   `;
 }
 
-function openSettingsDlg({ expandRules = false } = {}) {
-  if (expandRules) ui.rulesExpanded = true;
+// ---------------------------------------------------------------------------
+// Clean 2-Column Settings Dialog (General · Safety · Knowledge · Advanced)
+// ---------------------------------------------------------------------------
+
+const SETTINGS_NAV_ITEMS = [
+  { id: 'general', label: 'General', icon: 'gear' },
+  { id: 'safety', label: 'Safety', icon: 'shield' },
+  { id: 'knowledge', label: 'Knowledge', icon: 'sparkles' },
+  { id: 'advanced', label: 'Advanced', icon: 'layers' }
+];
+
+function settingsNavIcon(name) {
+  if (name === 'gear') {
+    return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>`;
+  }
+  return iconSvg(name, 15);
+}
+
+function openSettingsDlg({ tab = null, expandRules = false } = {}) {
+  if (tab) ui.settingsTab = tab;
+  else if (expandRules) ui.settingsTab = 'safety';
+  else if (!ui.settingsTab) ui.settingsTab = 'general';
   renderSettingsDlg();
   openDlg('dlgSettings');
 }
@@ -714,131 +682,129 @@ function renderSettingsDlg() {
   const audit = snapshot?.auditLog || [];
   const resolvedTz = snapshot?.timezoneResolved || 'UTC';
   const curTz = s.timezone || 'auto';
+  const curAppearance = s.appearance || 'system';
+  const tab = SETTINGS_NAV_ITEMS.some((it) => it.id === ui.settingsTab) ? ui.settingsTab : 'general';
   const tzChoices = Array.from(
-    new Set(['auto', resolvedTz, 'UTC', 'America/Los_Angeles', 'America/New_York', 'Europe/London', 'Europe/Berlin', 'Asia/Tokyo', 'Asia/Singapore'])
+    new Set(['auto', resolvedTz, 'UTC', 'America/Los_Angeles', 'America/New_York', 'Europe/London', 'Europe/Dublin', 'Europe/Berlin', 'Asia/Tokyo', 'Asia/Singapore'])
   );
 
-  $('dlgSettingsBody').innerHTML = `
-    <div class="gb-stack" style="gap:6px">
-      <div class="gb-setting-row">
-        <div>
-          <div class="gb-setting-label">Appearance</div>
-        </div>
-        <div class="gb-seg">
-          ${['system', 'light', 'dark']
-            .map((m) => `<button type="button" class="${(s.appearance || 'system') === m ? 'active' : ''}" data-set-appearance="${m}" aria-pressed="${(s.appearance || 'system') === m}">${m[0].toUpperCase() + m.slice(1)}</button>`)
-            .join('')}
-        </div>
-      </div>
+  const nav = $('settingsNav');
+  if (nav) {
+    nav.innerHTML = SETTINGS_NAV_ITEMS.map(
+      (it) =>
+        `<button type="button" class="gb-settings-nav-btn ${tab === it.id ? 'active' : ''}" data-settings-tab="${it.id}" aria-current="${tab === it.id ? 'page' : 'false'}">${settingsNavIcon(it.icon)}<span>${esc(it.label)}</span></button>`
+    ).join('');
+  }
 
-      <div class="gb-setting-row">
-        <div>
-          <div class="gb-setting-label">Workspace detail mode</div>
-          <div class="gb-setting-sub">Advanced reveals live XML prompt gauges &amp; byte metrics</div>
-        </div>
-        <div class="gb-seg">
-          ${['simple', 'advanced']
-            .map((m) => `<button type="button" class="${(s.interfaceMode || 'simple') === m ? 'active' : ''}" data-set-ifmode="${m}" aria-pressed="${(s.interfaceMode || 'simple') === m}">${m[0].toUpperCase() + m.slice(1)}</button>`)
-            .join('')}
-        </div>
-      </div>
+  const activeItem = SETTINGS_NAV_ITEMS.find((it) => it.id === tab) || SETTINGS_NAV_ITEMS[0];
+  if ($('dlgSettingsTitle')) $('dlgSettingsTitle').textContent = activeItem.label;
 
-      <div class="gb-setting-row">
-        <div>
-          <label for="selTimezone" class="gb-setting-label">Time zone</label>
-          <div class="gb-setting-sub">Used for scheduled Bot routines</div>
-        </div>
-        <select id="selTimezone" class="gb-select" style="width:auto;max-width:190px">
-          ${tzChoices
-            .map((tz) => `<option value="${esc(tz)}" ${curTz === tz ? 'selected' : ''}>${tz === 'auto' ? `Auto (${esc(resolvedTz)})` : esc(tz)}</option>`)
-            .join('')}
-        </select>
-      </div>
+  let bodyHtml = '';
 
-      <div class="gb-setting-row">
-        <div>
-          <label for="chkAutoReview" class="gb-setting-label">Ask before risky actions</label>
-          <div class="gb-setting-sub">Pause deletes, pushes, deploys, and external sends.</div>
-        </div>
-        <label class="gb-switch"><input type="checkbox" id="chkAutoReview" ${s.autoReview !== false ? 'checked' : ''} /><span class="gb-switch-track"></span></label>
-      </div>
-
-      <div style="padding-top:4px">
-        <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnToggleRules" style="padding-left:0" aria-expanded="${Boolean(ui.rulesExpanded)}">
-          ${iconSvg(ui.rulesExpanded ? 'chevronDown' : 'chevronRight', 13)}
-          <span>Custom rules (${rules.length})</span>
-        </button>
-        ${
-          ui.rulesExpanded
-            ? `<div class="gb-stack" style="margin-top:8px;gap:8px">
-                ${
-                  rules.length
-                    ? rules
-                        .map((r) => {
-                          const scopedBot = r.botId ? getBot(r.botId) : null;
-                          return `<div class="gb-item-row">
-                            <span class="gb-item-title">${esc(r.action === 'allow' ? 'Allow: ' : 'Ask: ')}${esc(r.description)}${scopedBot ? ` (${esc(scopedBot.name)})` : ''}</span>
-                            <button type="button" class="gb-btn-danger-link" data-del-rule="${esc(r.id)}">Remove</button>
-                          </div>`;
-                        })
-                        .join('')
-                    : `<p class="gb-muted-copy">No custom rules yet — or just tell any Bot "always ask before X".</p>`
-                }
-                <form id="formAddRule" style="display:flex;gap:6px">
-                  <label for="newRuleDesc" class="visually-hidden">Rule description</label>
-                  <input type="text" id="newRuleDesc" class="gb-input" placeholder="e.g. deploy, send email" required />
-                  <label for="newRuleAction" class="visually-hidden">Rule action</label>
-                  <select id="newRuleAction" class="gb-select" style="width:auto">
-                    <option value="ask">Ask</option>
-                    <option value="allow">Allow</option>
-                  </select>
-                  <button type="submit" class="gb-btn gb-btn-primary">Add</button>
-                </form>
-              </div>`
-            : ''
-        }
-      </div>
-
-      <details class="gb-details">
-        <summary>Rules for every Bot ${s.everyBotRules ? '(active)' : ''}</summary>
-        <form id="formEveryBotRules" class="gb-stack">
-          <label for="txtEveryBotRules" class="visually-hidden">Standing rules for every Bot</label>
-          <textarea id="txtEveryBotRules" class="gb-textarea" rows="3" placeholder="e.g. Always cite file paths, prefer concise summaries, run tests before claiming done…">${esc(s.everyBotRules || '')}</textarea>
-          <div class="gb-dlg-foot">
-            <button type="submit" class="gb-btn gb-btn-primary gb-btn-sm">Save global rules</button>
+  if (tab === 'general') {
+    bodyHtml = `
+      <div class="gb-panel-section">
+        <span class="gb-sec-title">Appearance</span>
+        <div class="gb-nav-group">
+          <div class="gb-nav-row">
+            <label for="selAppearance">Theme</label>
+            <select id="selAppearance" class="gb-nav-select">
+              <option value="system" ${curAppearance === 'system' ? 'selected' : ''}>Follow System</option>
+              <option value="light" ${curAppearance === 'light' ? 'selected' : ''}>Light</option>
+              <option value="dark" ${curAppearance === 'dark' ? 'selected' : ''}>Dark</option>
+            </select>
           </div>
-        </form>
-      </details>
-
-      <details class="gb-details">
-        <summary>Shared memory across Bots (${shared.length})</summary>
-        <div class="gb-stack" style="margin-top:8px;gap:6px">
-          ${
-            shared.length
-              ? shared
-                  .map(
-                    (sm) => `<div class="gb-item-row">
-                      <span class="gb-item-sub" style="white-space:normal;color:var(--text-1);flex:1">${esc(sm.content)}</span>
-                      <button type="button" class="gb-btn-danger-link" data-del-shared="${esc(sm.id)}">Remove</button>
-                    </div>`
-                  )
-                  .join('')
-              : `<p class="gb-muted-copy">Facts saved here are remembered by every Bot.</p>`
-          }
-          <form id="formAddSharedMem" style="display:flex;gap:6px">
-            <label for="newSharedMemInput" class="visually-hidden">Shared fact</label>
-            <input type="text" id="newSharedMemInput" class="gb-input" placeholder="e.g. Prefer concise markdown summaries" required />
-            <button type="submit" class="gb-btn gb-btn-sm">Add</button>
-          </form>
         </div>
-      </details>
+      </div>
+
+      <div class="gb-panel-section">
+        <span class="gb-sec-title">Chat &amp; Schedule</span>
+        <div class="gb-nav-group">
+          <div class="gb-nav-row">
+            <div class="gb-nav-row-meta">
+              <label for="chkSendWithMeta" class="gb-nav-row-title">Send with ⌘↵</label>
+              <span class="gb-nav-row-sub">Press ⌘↵ to send your message. Enter starts a new line.</span>
+            </div>
+            <label class="gb-switch">
+              <input type="checkbox" id="chkSendWithMeta" ${ui.sendWithMeta ? 'checked' : ''} />
+              <span class="gb-switch-track"></span>
+            </label>
+          </div>
+          <div class="gb-nav-row">
+            <div class="gb-nav-row-meta">
+              <label for="selTimezone" class="gb-nav-row-title">Time zone</label>
+              <span class="gb-nav-row-sub">Used for scheduled check-ins</span>
+            </div>
+            <select id="selTimezone" class="gb-nav-select">
+              ${tzChoices
+                .map((tz) => `<option value="${esc(tz)}" ${curTz === tz ? 'selected' : ''}>${tz === 'auto' ? `Auto (${esc(resolvedTz)})` : esc(tz)}</option>`)
+                .join('')}
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div class="gb-panel-section">
+        <span class="gb-sec-title">Shortcuts</span>
+        <div class="gb-nav-group">
+          <button type="button" class="gb-nav-row" id="btnOpenShortcuts">
+            <span class="gb-nav-row-title">Keyboard shortcuts</span>
+            <span class="gb-nav-val">⌘ /</span>
+          </button>
+        </div>
+      </div>
+    `;
+  } else if (tab === 'safety') {
+    bodyHtml = `
+      <div class="gb-panel-section">
+        <span class="gb-sec-title">Approvals</span>
+        <div class="gb-nav-group">
+          <div class="gb-nav-row">
+            <div class="gb-nav-row-meta">
+              <label for="chkAutoReview" class="gb-nav-row-title">Ask before risky actions</label>
+              <span class="gb-nav-row-sub">Pause before deleting files, pushing code, or sending messages outside.</span>
+            </div>
+            <label class="gb-switch">
+              <input type="checkbox" id="chkAutoReview" ${s.autoReview !== false ? 'checked' : ''} />
+              <span class="gb-switch-track"></span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="gb-panel-section">
+        <span class="gb-sec-title">Custom safety rules (${rules.length})</span>
+        ${
+          rules.length
+            ? `<div class="gb-list-stack">${rules
+                .map((r) => {
+                  const scopedBot = r.botId ? getBot(r.botId) : null;
+                  return `<div class="gb-item-row">
+                    <span class="gb-item-title">${esc(r.action === 'allow' ? 'Allow: ' : 'Ask: ')}${esc(r.description)}${scopedBot ? ` (${esc(scopedBot.name)})` : ''}</span>
+                    <button type="button" class="gb-btn-danger-link" data-del-rule="${esc(r.id)}">Remove</button>
+                  </div>`;
+                })
+                .join('')}</div>`
+            : `<p class="gb-muted-copy">Or just tell any Bot "always ask before X".</p>`
+        }
+        <form id="formAddRule" style="display:flex;gap:6px;margin-top:4px">
+          <label for="newRuleDesc" class="visually-hidden">Rule description</label>
+          <input type="text" id="newRuleDesc" class="gb-input" placeholder="e.g. send email, deploy" required />
+          <label for="newRuleAction" class="visually-hidden">Rule action</label>
+          <select id="newRuleAction" class="gb-select" style="width:auto">
+            <option value="ask">Ask</option>
+            <option value="allow">Allow</option>
+          </select>
+          <button type="submit" class="gb-btn gb-btn-primary gb-btn-sm">Add</button>
+        </form>
+      </div>
 
       ${
         audit.length
-          ? `<details class="gb-details">
-              <summary>Recent Auto-Review audit (${audit.length})</summary>
-              <div class="gb-list-stack" style="margin-top:8px">${audit
-                .slice(0, 8)
+          ? `<div class="gb-panel-section">
+              <span class="gb-sec-title">Recent safety checks</span>
+              <div class="gb-list-stack">${audit
+                .slice(0, 6)
                 .map((a) => {
                   const ab = a.botId ? getBot(a.botId) : null;
                   return `<div class="gb-item-row">
@@ -847,28 +813,95 @@ function renderSettingsDlg() {
                   </div>`;
                 })
                 .join('')}</div>
-            </details>`
+            </div>`
           : ''
       }
-
-      <div class="gb-setting-row" style="margin-top:4px;padding-bottom:0">
-        <div>
-          <div class="gb-setting-label">Project</div>
-          <div class="gb-setting-sub">${esc(snapshot?.studioProject?.name || 'gravitybot/studio')}</div>
-        </div>
-        <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnOpenShortcuts">Shortcuts</button>
+    `;
+  } else if (tab === 'knowledge') {
+    bodyHtml = `
+      <div class="gb-panel-section">
+        <span class="gb-sec-title">Shared across all Bots (${shared.length})</span>
+        ${
+          shared.length
+            ? `<div class="gb-list-stack">${shared
+                .map(
+                  (sm) => `<div class="gb-item-row">
+                    <span class="gb-item-sub" style="white-space:normal;color:var(--text-1);flex:1">${esc(sm.content)}</span>
+                    <button type="button" class="gb-btn-danger-link" data-del-shared="${esc(sm.id)}">Remove</button>
+                  </div>`
+                )
+                .join('')}</div>`
+            : `<p class="gb-muted-copy">Facts saved here are remembered by every Bot.</p>`
+        }
+        <form id="formAddSharedMem" class="gb-select-row" style="margin-top:4px">
+          <label for="newSharedMemInput" class="visually-hidden">Shared preference</label>
+          <input type="text" id="newSharedMemInput" class="gb-input" placeholder="e.g. Keep summaries short and clear" required />
+          <button type="submit" class="gb-btn gb-btn-sm">Add</button>
+        </form>
       </div>
-    </div>
-  `;
+
+      <form id="formEveryBotRules" class="gb-panel-section">
+        <label for="txtEveryBotRules" class="gb-sec-title">Standing guidelines for every Bot</label>
+        <textarea id="txtEveryBotRules" class="gb-textarea" rows="3" placeholder="Optional guidelines every Bot should follow…">${esc(s.everyBotRules || '')}</textarea>
+        <div style="display:flex;justify-content:flex-end">
+          <button type="submit" class="gb-btn gb-btn-sm">Save guidelines</button>
+        </div>
+      </form>
+    `;
+  } else {
+    const isAdv = s.interfaceMode === 'advanced';
+    bodyHtml = `
+      <div class="gb-panel-section">
+        <span class="gb-sec-title">Interface</span>
+        <div class="gb-nav-group">
+          <div class="gb-nav-row">
+            <div class="gb-nav-row-meta">
+              <label for="chkAdvancedMode" class="gb-nav-row-title">Advanced mode</label>
+              <span class="gb-nav-row-sub">Show response style picker in composer, prompt size &amp; version history</span>
+            </div>
+            <label class="gb-switch">
+              <input type="checkbox" id="chkAdvancedMode" ${isAdv ? 'checked' : ''} />
+              <span class="gb-switch-track"></span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="gb-panel-section">
+        <span class="gb-sec-title">Team &amp; Automation</span>
+        <div class="gb-nav-group">
+          <button type="button" class="gb-nav-row" id="btnSettingsOpenRoutines">
+            <div class="gb-nav-row-meta">
+              <span class="gb-nav-row-title">Schedules</span>
+              <span class="gb-nav-row-sub">View and manage recurring Bot check-ins</span>
+            </div>
+            <span class="gb-nav-val">${(snapshot?.routines || []).length}</span>
+          </button>
+          <button type="button" class="gb-nav-row" id="btnSettingsOpenPackage">
+            <div class="gb-nav-row-meta">
+              <span class="gb-nav-row-title">Share or import team (.md)</span>
+              <span class="gb-nav-row-sub">Export your Bots as a Markdown playbook or import one</span>
+            </div>
+            <span class="gb-nav-val">Open</span>
+          </button>
+        </div>
+      </div>
+    `;
+  }
+
+  $('dlgSettingsBody').innerHTML = bodyHtml;
 }
 
 function openShortcutsDlg() {
   const rows = [
     ['⌘ K', 'Search'],
-    ['⌘ N', 'New Bot'],
-    ['⇧ ⌘ N', 'New group'],
-    ['⌘ R', 'Automations & 7-day schedule'],
-    ['⌘ ⇧ I', 'Workspace panel'],
+    ['⌘ F', 'Find in chat'],
+    ['⌘ N', 'Create New Bot'],
+    ['⌘ T', 'New topic'],
+    ['⇧ ⌘ N', 'New group chat'],
+    ['⌘ B', 'Toggle sidebar'],
+    ['⌘ R', 'Schedules'],
+    ['⌘ ⇧ I', 'Toggle Bot details'],
     ['⌘ ,', 'Settings'],
     ['⌘ [ / ]', 'Previous / next chat']
   ];
@@ -877,6 +910,10 @@ function openShortcutsDlg() {
     .join('');
   openDlg('dlgShortcuts');
 }
+
+// ---------------------------------------------------------------------------
+// Quick Search Palette (⌘K)
+// ---------------------------------------------------------------------------
 
 function openPalette() {
   $('paletteInput').value = '';
@@ -896,7 +933,7 @@ function buildPalette(raw) {
     }
     for (const st of b.subthreads || []) {
       if (q && st.title.toLowerCase().includes(q)) {
-        items.push({ title: `${b.name} ↳ ${st.title}`, sub: 'Thread', fn: () => selectThread(st.id) });
+        items.push({ title: `${b.name} #${st.title}`, sub: 'Topic', fn: () => selectThread(st.id) });
       }
     }
   }
@@ -908,7 +945,7 @@ function buildPalette(raw) {
   for (const sk of snapshot?.skills || []) {
     if (q && (sk.title.toLowerCase().includes(q) || sk.slug.toLowerCase().includes(q))) {
       items.push({
-        title: `/${sk.slug} — ${sk.title}`,
+        title: sk.title,
         sub: 'Skill',
         fn: () => {
           ui.skillSlug = sk.slug;
@@ -920,16 +957,16 @@ function buildPalette(raw) {
   }
   for (const rt of snapshot?.routines || []) {
     if (q && rt.name.toLowerCase().includes(q)) {
-      items.push({ title: rt.name, sub: 'Routine', fn: () => openRoutineDlg(rt.id) });
+      items.push({ title: rt.name, sub: 'Schedule', fn: () => openRoutineDlg(rt.id) });
     }
   }
   if (!q) {
-    items.push({ title: 'New Bot', sub: '⌘N', fn: () => openCreateBotDlg() });
-    items.push({ title: 'Starter gallery', sub: 'Ready-Bot templates', fn: () => openCreateBotDlg({ mode: 'gallery' }) });
-    items.push({ title: 'Automations & 7-day schedule', sub: '⌘R', fn: () => openRoutinesHubDlg() });
-    items.push({ title: 'Team packages (.md)', sub: 'Import or export playbooks', fn: () => openPackageDlg() });
-    items.push({ title: 'New section', sub: 'Organize Bots', fn: () => openSectionDlg() });
-    if (getBots().length >= 2) items.push({ title: 'New group', sub: '⇧⌘N', fn: () => openNewGroupDlg() });
+    items.push({ title: 'Create New Bot', sub: '⌘N', fn: () => openCreateBotDlg() });
+    items.push({ title: 'Bot Templates', sub: 'Ready', fn: () => openTemplatesDlg() });
+    items.push({ title: 'New section', sub: 'Organize', fn: () => openSectionDlg() });
+    if (getBots().length >= 2) items.push({ title: 'New group chat', sub: '⇧⌘N', fn: () => openNewGroupDlg() });
+    items.push({ title: 'Schedules', sub: '⌘R', fn: () => openRoutinesHubDlg() });
+    items.push({ title: 'Share or import team (.md)', sub: 'Playbook', fn: () => openPackageDlg() });
     items.push({ title: 'Settings', sub: '⌘,', fn: () => openSettingsDlg() });
   } else {
     for (const b of getBots()) {
@@ -958,149 +995,16 @@ function paintPalette() {
 }
 
 // ---------------------------------------------------------------------------
-// Context Menu (Pin/Unpin, Edit, Move to Section, Rename, Hide, Delete)
+// Context Menus (Bot, Group, Topic, Section)
 // ---------------------------------------------------------------------------
 
-function openCtxMenu(x, y, id, type) {
+function showContextMenuAt(x, y, items) {
   const menu = $('contextMenu');
-  const items = [];
-  if (type === 'subthread') {
-    const resolved = resolveThreadById(id);
-    if (!resolved || resolved.type !== 'subthread') return;
-    const st = resolved.item;
-    items.push({
-      label: 'Rename thread',
-      icon: 'edit',
-      fn: () => openSubthreadDlg({ botId: resolved.bot.id, subthreadId: st.id })
-    });
-    items.push({
-      label: 'Clear messages',
-      icon: 'refresh',
-      fn: () => api('/api/messages/clear', { threadId: st.id }).then(() => showToast('Thread cleared'))
-    });
-    items.push({ sep: true });
-    items.push({
-      label: 'Delete thread',
-      icon: 'trash',
-      danger: true,
-      fn: () =>
-        confirmAction(`Delete "${st.title}"?`, 'Removes this sub-thread. Main Bot chat and memories are kept.', () =>
-          api('/api/subthreads/delete', { subthreadId: st.id }).then(() => {
-            if (ui.selectedId === st.id) selectThread(resolved.bot.id);
-            showToast('Thread deleted');
-          })
-        )
-    });
-  } else if (type === 'bot') {
-    const b = getBot(id);
-    if (!b) return;
-    const sections = getSections();
-    items.push({
-      label: 'New topic thread…',
-      icon: 'plus',
-      fn: () => openSubthreadDlg({ botId: b.id })
-    });
-    items.push({
-      label: b.pinned ? 'Unpin' : 'Pin & highlight',
-      icon: b.pinned ? 'pinFilled' : 'pin',
-      fn: () => api('/api/bots/upsert', { id: b.id, pinned: !b.pinned })
-    });
-    items.push({ label: 'Edit Bot', icon: 'edit', fn: () => openEditBotDlg(b.id) });
-    items.push({
-      label: 'Duplicate',
-      icon: 'copy',
-      fn: () => api('/api/bots/clone', { botId: b.id }).then((res) => { selectThread(res.bot.id); showToast(`Duplicated ${res.bot.name}`); })
-    });
-    items.push({
-      label: 'Export package (.md)',
-      icon: 'download',
-      fn: () => openPackageDlg({ mode: 'export', botId: b.id })
-    });
-    items.push({ label: 'Rename', icon: 'edit', fn: () => { ui.renamingId = b.id; renderSidebar(true); } });
-    items.push({
-      label: b.unreadCount > 0 ? 'Mark as read' : 'Mark as unread',
-      icon: 'check',
-      fn: () => api(b.unreadCount > 0 ? '/api/threads/mark-read' : '/api/threads/mark-unread', { threadId: b.id })
-    });
-    items.push({
-      label: 'Clear messages',
-      icon: 'refresh',
-      fn: () => confirmAction(`Clear ${b.name}'s chat?`, 'Clears message history while keeping saved memories and routines.', () => api('/api/messages/clear', { threadId: b.id }).then(() => showToast('Messages cleared')), 'Clear')
-    });
-    items.push({ sep: true });
-    items.push({ heading: 'Section' });
-    if (b.sectionId) {
-      items.push({
-        label: 'Remove from section',
-        icon: 'close',
-        fn: () => api('/api/bots/upsert', { id: b.id, sectionId: null }).then(() => showToast('Removed from section'))
-      });
-    }
-    for (const sec of sections) {
-      const current = b.sectionId === sec.id;
-      items.push({
-        label: sec.name,
-        icon: current ? 'check' : 'folder',
-        fn: () => api('/api/bots/upsert', { id: b.id, sectionId: sec.id }).then(() => showToast(`Moved to ${sec.name}`))
-      });
-    }
-    items.push({
-      label: 'New section…',
-      icon: 'plus',
-      fn: () =>
-        openSectionDlg({
-          onSaved: (sec) => api('/api/bots/upsert', { id: b.id, sectionId: sec.id }).then(() => showToast(`Moved to ${sec.name}`))
-        })
-    });
-    items.push({ sep: true });
-    items.push({
-      label: b.hidden ? 'Show in sidebar' : 'Hide',
-      icon: 'eyeOff',
-      fn: () => api('/api/bots/upsert', { id: b.id, hidden: !b.hidden })
-    });
-    items.push({
-      label: 'Delete',
-      icon: 'trash',
-      danger: true,
-      fn: () => confirmAction(`Delete ${b.name}?`, 'Erases its chat, memory, and routines. This cannot be undone.', () => api('/api/bots/delete', { botId: b.id }))
-    });
-  } else {
-    const g = getGroup(id);
-    if (!g) return;
-    const sections = getSections();
-    items.push({
-      label: g.pinned ? 'Unpin' : 'Pin & highlight',
-      icon: g.pinned ? 'pinFilled' : 'pin',
-      fn: () => api('/api/groups/upsert', { id: g.id, pinned: !g.pinned })
-    });
-    items.push({ label: 'Rename', icon: 'edit', fn: () => { ui.renamingId = g.id; renderSidebar(); } });
-    if (sections.length) {
-      items.push({ sep: true });
-      items.push({ heading: 'Section' });
-      if (g.sectionId) {
-        items.push({
-          label: 'Remove from section',
-          icon: 'close',
-          fn: () => api('/api/groups/upsert', { id: g.id, sectionId: null }).then(() => showToast('Removed from section'))
-        });
-      }
-      for (const sec of sections) {
-        items.push({
-          label: sec.name,
-          icon: g.sectionId === sec.id ? 'check' : 'folder',
-          fn: () => api('/api/groups/upsert', { id: g.id, sectionId: sec.id }).then(() => showToast(`Moved to ${sec.name}`))
-        });
-      }
-    }
-    items.push({ sep: true });
-    items.push({
-      label: 'Delete group',
-      icon: 'trash',
-      danger: true,
-      fn: () => confirmAction(`Delete "${g.name}"?`, 'The Bots themselves stay untouched.', () => api('/api/groups/delete', { groupId: g.id }))
-    });
+  if (!menu) return;
+  if (typeof menu.hidePopover === 'function') {
+    try { menu.hidePopover(); } catch { /* not open */ }
   }
-
+  menu.classList.remove('is-open');
   menu.innerHTML = items
     .map((it, i) => {
       if (it.sep) return '<div class="gb-menu-sep"></div>';
@@ -1109,6 +1013,8 @@ function openCtxMenu(x, y, id, type) {
     })
     .join('');
   menu._items = items;
+  menu.style.left = '0px';
+  menu.style.top = '0px';
   if (typeof menu.showPopover === 'function') {
     try { menu.showPopover(); } catch { menu.classList.add('is-open'); }
   } else {
@@ -1117,4 +1023,176 @@ function openCtxMenu(x, y, id, type) {
   const rect = menu.getBoundingClientRect();
   menu.style.left = `${Math.max(8, Math.min(x, window.innerWidth - rect.width - 8))}px`;
   menu.style.top = `${Math.max(8, Math.min(y, window.innerHeight - rect.height - 8))}px`;
+}
+
+function openSidebarCtxMenu(x, y) {
+  const sections = getSections();
+  const items = [
+    { label: 'New section', icon: 'folder', fn: () => openSectionDlg() },
+    { label: 'Create New Bot', icon: 'plus', fn: () => openCreateBotDlg() },
+    { label: 'Bot Templates', icon: 'sparkles', fn: () => openTemplatesDlg() }
+  ];
+  if (getBots().length >= 2) {
+    items.push({ label: 'New group chat', icon: 'layers', fn: () => openNewGroupDlg() });
+  }
+  if (sections.length) {
+    items.push({ sep: true });
+    items.push({ heading: 'Edit section' });
+    for (const sec of sections) {
+      items.push({
+        label: sec.name,
+        icon: 'edit',
+        fn: () => openSectionDlg({ id: sec.id })
+      });
+    }
+    items.push({ sep: true });
+    items.push({ heading: 'Delete section' });
+    for (const sec of sections) {
+      items.push({
+        label: sec.name,
+        icon: 'trash',
+        danger: true,
+        fn: () =>
+          confirmAction(
+            `Delete "${sec.name}"?`,
+            'Your Bots inside this section are kept.',
+            () => api('/api/sections/delete', { sectionId: sec.id }).then(() => showToast('Section deleted'))
+          )
+      });
+    }
+  }
+  showContextMenuAt(x, y, items);
+}
+
+function openSectionCtxMenu(x, y, secId) {
+  const sections = getSections();
+  const secIdx = sections.findIndex((s) => s.id === secId);
+  const sec = sections[secIdx];
+  if (!sec) return;
+  const items = [
+    { label: 'Create Bot here', icon: 'plus', fn: () => openCreateBotDlg({ sectionId: sec.id }) },
+    { label: 'New section', icon: 'folder', fn: () => openSectionDlg() },
+    { label: 'Edit section', icon: 'edit', fn: () => openSectionDlg({ id: sec.id }) }
+  ];
+  if (secIdx > 0) {
+    items.push({
+      label: 'Move up',
+      icon: 'arrowUp',
+      fn: () => {
+        const ids = sections.map((s) => s.id);
+        [ids[secIdx], ids[secIdx - 1]] = [ids[secIdx - 1], ids[secIdx]];
+        return api('/api/sections/reorder', { orderedIds: ids });
+      }
+    });
+  }
+  if (secIdx < sections.length - 1) {
+    items.push({
+      label: 'Move down',
+      icon: 'arrowDown',
+      fn: () => {
+        const ids = sections.map((s) => s.id);
+        [ids[secIdx], ids[secIdx + 1]] = [ids[secIdx + 1], ids[secIdx]];
+        return api('/api/sections/reorder', { orderedIds: ids });
+      }
+    });
+  }
+  items.push({ sep: true });
+  items.push({
+    label: 'Delete section',
+    icon: 'trash',
+    danger: true,
+    fn: () =>
+      confirmAction(
+        `Delete "${sec.name}"?`,
+        'Your Bots inside this section are kept.',
+        () => api('/api/sections/delete', { sectionId: sec.id }).then(() => showToast('Section deleted'))
+      )
+  });
+  showContextMenuAt(x, y, items);
+}
+
+function openCtxMenu(x, y, id, type) {
+  const items = [];
+  if (type === 'subthread') {
+    const resolved = resolveThreadById(id);
+    if (!resolved || resolved.type !== 'subthread') return;
+    const st = resolved.item;
+    items.push({ label: 'Rename topic', icon: 'edit', fn: () => openSubthreadDlg({ botId: resolved.bot.id, subthreadId: st.id }) });
+    items.push({ label: 'Clear messages', icon: 'refresh', fn: () => api('/api/messages/clear', { threadId: st.id }).then(() => showToast('Messages cleared')) });
+    items.push({ sep: true });
+    items.push({
+      label: 'Delete topic',
+      icon: 'trash',
+      danger: true,
+      fn: () =>
+        confirmAction(`Delete "${st.title}"?`, 'Removes this topic. Your main chat and memories stay safe.', () =>
+          api('/api/subthreads/delete', { subthreadId: st.id }).then(() => {
+            if (ui.selectedId === st.id) selectThread(resolved.bot.id);
+            showToast('Topic deleted');
+          })
+        )
+    });
+  } else if (type === 'bot') {
+    const b = getBot(id);
+    if (!b) return;
+    const sections = getSections();
+    items.push({ label: b.pinned ? 'Unpin' : 'Pin to top', icon: b.pinned ? 'pinFilled' : 'pin', fn: () => api('/api/bots/upsert', { id: b.id, pinned: !b.pinned }) });
+    items.push({ label: 'New topic…', icon: 'plus', fn: () => openSubthreadDlg({ botId: b.id }) });
+    items.push({ label: 'Edit Bot', icon: 'edit', fn: () => openEditBotDlg(b.id) });
+    items.push({ label: 'Rename', icon: 'edit', fn: () => { ui.renamingId = b.id; renderSidebar(true); } });
+    items.push({
+      label: b.unreadCount > 0 ? 'Mark as read' : 'Mark as unread',
+      icon: 'check',
+      fn: () => api(b.unreadCount > 0 ? '/api/threads/mark-read' : '/api/threads/mark-unread', { threadId: b.id })
+    });
+    items.push({ sep: true });
+    items.push({ heading: 'Move to section' });
+    if (b.sectionId) {
+      items.push({ label: 'No section', icon: 'close', fn: () => api('/api/bots/upsert', { id: b.id, sectionId: null }).then(() => showToast('Removed from section')) });
+    }
+    for (const sec of sections) {
+      items.push({
+        label: sec.name,
+        icon: b.sectionId === sec.id ? 'check' : 'folder',
+        fn: () => api('/api/bots/upsert', { id: b.id, sectionId: sec.id }).then(() => showToast(`Moved to ${sec.name}`))
+      });
+    }
+    items.push({
+      label: 'New section…',
+      icon: 'plus',
+      fn: () => openSectionDlg({ onSaved: (sec) => api('/api/bots/upsert', { id: b.id, sectionId: sec.id }).then(() => showToast(`Moved to ${sec.name}`)) })
+    });
+    items.push({ sep: true });
+    items.push({ label: b.hidden ? 'Show in list' : 'Hide', icon: 'eyeOff', fn: () => api('/api/bots/upsert', { id: b.id, hidden: !b.hidden }) });
+    items.push({
+      label: 'Delete',
+      icon: 'trash',
+      danger: true,
+      fn: () => confirmAction(`Delete ${b.name}?`, 'Erases its chat, memory, and schedules. This cannot be undone.', () => api('/api/bots/delete', { botId: b.id }))
+    });
+  } else {
+    const g = getGroup(id);
+    if (!g) return;
+    const sections = getSections();
+    items.push({ label: g.pinned ? 'Unpin' : 'Pin to top', icon: g.pinned ? 'pinFilled' : 'pin', fn: () => api('/api/groups/upsert', { id: g.id, pinned: !g.pinned }) });
+    items.push({ label: 'Rename', icon: 'edit', fn: () => { ui.renamingId = g.id; renderSidebar(); } });
+    if (sections.length) {
+      items.push({ sep: true });
+      items.push({ heading: 'Move to section' });
+      if (g.sectionId) {
+        items.push({ label: 'No section', icon: 'close', fn: () => api('/api/groups/upsert', { id: g.id, sectionId: null }) });
+      }
+      for (const sec of sections) {
+        items.push({ label: sec.name, icon: g.sectionId === sec.id ? 'check' : 'folder', fn: () => api('/api/groups/upsert', { id: g.id, sectionId: sec.id }) });
+      }
+    }
+    items.push({ sep: true });
+    items.push({
+      label: 'Delete group',
+      icon: 'trash',
+      danger: true,
+      fn: () => confirmAction(`Delete "${g.name}"?`, 'Your Bots stay untouched.', () => api('/api/groups/delete', { groupId: g.id }))
+    });
+  }
+  showContextMenuAt(x, y, items);
 }

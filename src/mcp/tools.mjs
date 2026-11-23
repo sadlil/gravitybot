@@ -45,6 +45,7 @@ import {
   writeComputerFile
 } from '../store/index.mjs';
 import { syncAllBotAgents } from '../runtime/agent_sync.mjs';
+import { executeBotBrowserViaStudioOrLocal } from '../computer/browser_engine.mjs';
 import { decorateRoutine, deleteRoutine, setRoutineEnabled, upsertRoutine } from '../routines/service.mjs';
 import { delegateTaskToSubthread, handoffBetweenBots, launchBotTurn, runRoutineNow } from '../runtime/executor.mjs';
 
@@ -365,6 +366,66 @@ export function buildMcpTools() {
           });
         }
         throw new Error(`Unsupported bot_computer_files action: ${act}`);
+      }
+    },
+    {
+      name: 'bot_browser',
+      description:
+        'Controls a Bot\'s dedicated Chromium browser on its Bot Computer (works natively in Studio without needing an Antigravity Hub window). Actions: "open" (navigate to URL or search query), "snapshot" (read visible page text + numbered [ref=N] interactive elements), "click" (by ref, selector, or x/y), "type" (by ref/selector + text + optional submit: true), "press" (key), "scroll" ("down"|"up"), "back", "forward", "reload", "tabs", "new_tab", "switch_tab", and "close".',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          botId: { type: 'string', description: 'Bot ID or name owning this browser session.' },
+          action: {
+            type: 'string',
+            enum: ['open', 'snapshot', 'click', 'dblclick', 'type', 'press', 'scroll', 'back', 'forward', 'reload', 'tabs', 'new_tab', 'switch_tab', 'close'],
+            description: 'Browser action to perform.'
+          },
+          url: { type: 'string', description: 'Target URL or search query when action is "open" or "new_tab".' },
+          ref: { type: ['number', 'string'], description: 'Element ref number from the previous snapshot (e.g. 3) for "click" or "type".' },
+          selector: { type: 'string', description: 'Optional CSS selector fallback for "click" or "type".' },
+          text: { type: 'string', description: 'Text to enter when action is "type".' },
+          submit: { type: 'boolean', description: 'Press Enter automatically after typing (default: false).' },
+          clear: { type: 'boolean', description: 'Clear existing input value before typing (default: true).' },
+          key: { type: 'string', description: 'Keyboard key name (e.g. "Enter", "Tab", "Escape", "PageDown") when action is "press".' },
+          direction: { type: 'string', enum: ['down', 'up'], description: 'Scroll direction when action is "scroll".' },
+          amount: { type: 'number', description: 'Scroll distance in pixels (default: 520).' },
+          x: { type: 'number', description: 'Optional viewport X coordinate (0..1280).' },
+          y: { type: 'number', description: 'Optional viewport Y coordinate (0..800).' },
+          tabId: { type: 'string', description: 'Tab ID when action is "switch_tab".' }
+        },
+        required: ['botId', 'action']
+      },
+      handler: async (args, meta) => {
+        const res = await executeBotBrowserViaStudioOrLocal({
+          ...args,
+          conversationId: meta?.conversationId || null
+        });
+        const formattedElements = Array.isArray(res.elements)
+          ? res.elements.map((e) => {
+              const kind = e.type ? `${e.tag}[${e.type}]` : e.role ? `${e.tag}[${e.role}]` : e.tag;
+              const link = e.href ? ` -> ${e.href}` : '';
+              return `[ref=${e.ref}] ${kind}${e.label ? ` "${e.label}"` : ''}${link}`;
+            })
+          : undefined;
+        return {
+          ok: true,
+          url: res.url,
+          title: res.title,
+          ...(res.takeoverNeeded
+            ? {
+                takeoverNeeded: true,
+                takeoverKind: res.takeoverKind,
+                notice:
+                  'This page requires human sign-in, verification, or payment. Studio posted a Takeover card so the user can open the Computer Window, finish directly, and click Continue.'
+              }
+            : {}),
+          ...(formattedElements ? { interactiveElements: formattedElements } : {}),
+          ...(res.text !== undefined ? { pageText: res.text } : {}),
+          ...(res.tabs ? { tabs: res.tabs } : {}),
+          ...(res.stopped ? { stopped: true } : {}),
+          screenshotPath: res.screenshotPath || null
+        };
       }
     },
     {

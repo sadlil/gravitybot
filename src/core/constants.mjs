@@ -1,6 +1,6 @@
 // GravityBot shared domain constants and defaults.
 
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 export const STUDIO_PROJECT_NAME = 'gravitybot/studio';
 export const UI_LINK = 'sidecar://gravitybot/studio/';
 

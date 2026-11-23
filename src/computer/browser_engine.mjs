@@ -4,9 +4,9 @@
 // over loopback WebSocket without requiring an Antigravity Hub window or external npm packages.
 
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { getBotComputerDir, isDryRun } from '../core/paths.mjs';
+import { getBotComputerDir, getDataDir, isDryRun } from '../core/paths.mjs';
 import {
   createTakeoverCard,
   ensureBotComputerDirs,
@@ -986,6 +986,53 @@ export async function stopAllBotBrowsers() {
   const all = [...sessions.values()];
   sessions.clear();
   await Promise.allSettled(all.map((s) => s.stop()));
+}
+
+export function getStudioBridgeRuntimePath() {
+  return join(getDataDir(), 'studio_runtime.json');
+}
+
+/**
+ * Executes a `bot_browser` action via the running Studio sidecar server when available
+ * so the Bot and the Studio Computer Window share the exact live Chrome session & frame buffer,
+ * falling back transparently to in-process execution when Studio is not running.
+ */
+export async function executeBotBrowserViaStudioOrLocal(args = {}, options = {}) {
+  const runtimePath = getStudioBridgeRuntimePath();
+  if (!options.forceLocal && existsSync(runtimePath)) {
+    try {
+      const info = JSON.parse(readFileSync(runtimePath, 'utf-8'));
+      if (info?.port && info.pid && info.pid !== process.pid) {
+        const ac = new AbortController();
+        const timer = setTimeout(() => ac.abort(), 25_000);
+        try {
+          const res = await fetch(`http://127.0.0.1:${info.port}/api/computer/browser`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              ...(info.token ? { 'X-Sidecar-Token': info.token } : {})
+            },
+            body: JSON.stringify(args),
+            signal: ac.signal
+          });
+          clearTimeout(timer);
+          if (res.ok) {
+            const payload = await res.json();
+            if (payload && !payload.error) {
+              const { snapshot: _snap, ...clean } = payload;
+              return clean;
+            }
+          }
+        } catch {
+          clearTimeout(timer);
+          // Studio process is unreachable; fall through to local execution
+        }
+      }
+    } catch {
+      // ignore malformed runtime descriptor
+    }
+  }
+  return runBotBrowserAction(args, options);
 }
 
 process.once('exit', () => {

@@ -1,14 +1,15 @@
 // GravityBot Studio HTTP sidecar server.
 
 import { createServer } from 'node:http';
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { extname, join, resolve } from 'node:path';
-import { timingSafeEqual } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import {
   BOT_COLORS,
   BOT_MASCOTS,
   BOT_TEMPLATES,
   COMPUTER_MODE_DETAILS,
+  findBot,
   getCandidateBrainDirs,
   getComputerRootDir,
   getPluginRoot,
@@ -16,6 +17,7 @@ import {
   isDryRun,
   listSkillsOnDisk,
   loadState,
+  nowIso,
   onStateChange,
   pickNextBotIdentity,
   readStateVersion,
@@ -25,6 +27,7 @@ import {
   STUDIO_PROJECT_NAME,
   suggestOnboardingOptions
 } from '../store/index.mjs';
+import { getBotBrowserSession, getStudioBridgeRuntimePath, stopAllBotBrowsers } from '../computer/browser_engine.mjs';
 import { syncAllBotAgents } from '../runtime/agent_sync.mjs';
 import { decorateRoutine } from '../routines/service.mjs';
 import { RoutineScheduler } from '../routines/scheduler.mjs';
@@ -123,6 +126,7 @@ export function createStudioServer({ port, token, host, allowedOrigins } = {}) {
   const resolvedToken = token ?? studioConfig.token;
   const configuredOrigins = allowedOrigins ?? studioConfig.allowedOrigins;
   let activeHost = resolvedHost;
+  const internalBridgeToken = randomBytes(18).toString('hex');
 
   try {
     syncAllBotAgents(loadState());
@@ -192,6 +196,7 @@ export function createStudioServer({ port, token, host, allowedOrigins } = {}) {
     if (urlObj.pathname.startsWith('/api/webhook/')) return true;
     const headerToken = typeof req.headers['x-sidecar-token'] === 'string' ? req.headers['x-sidecar-token'].trim() : '';
     const queryToken = urlObj.searchParams.get('token')?.trim() || '';
+    if (safeTokenCompare(headerToken, internalBridgeToken)) return true;
     return safeTokenCompare(headerToken, resolvedToken) || safeTokenCompare(queryToken, resolvedToken);
   }
 
@@ -397,6 +402,39 @@ html,body{margin:0;padding:0;background:transparent;color:var(--foreground);font
         return sendJson(res, 415, { error: 'Unsupported artifact type for inline embed' });
       }
 
+      if (method === 'GET' && urlObj.pathname === '/api/computer/live-frame') {
+        const botId = String(urlObj.searchParams.get('botId') || '').trim();
+        const fresh = urlObj.searchParams.get('fresh') === '1';
+        const state = loadState();
+        const bot = findBot(state, botId);
+        if (!bot) return sendJson(res, 404, { error: 'Bot not found' });
+        const session = getBotBrowserSession(bot.id);
+        const st = session.getStatus();
+        if (st.running && (fresh || !session.lastFrameBuffer)) {
+          try {
+            await session.captureAndPersist({ saveToDisk: false });
+          } catch {
+            // fall through to cached frame
+          }
+        }
+        if (session.lastFrameBuffer) {
+          res.writeHead(200, { 'Content-Type': session.lastFrameMime || 'image/jpeg', 'Cache-Control': 'no-store' });
+          res.end(session.lastFrameBuffer);
+          return;
+        }
+        const diskPath = bot.computer?.lastScreenPath;
+        if (diskPath && existsSync(diskPath)) {
+          const ext = extname(diskPath).toLowerCase();
+          const mime = ext === '.png' ? 'image/png' : ext === '.svg' ? 'image/svg+xml; charset=utf-8' : 'image/jpeg';
+          res.writeHead(200, { 'Content-Type': mime, 'Cache-Control': 'no-store' });
+          res.end(readFileSync(diskPath));
+          return;
+        }
+        res.writeHead(204);
+        res.end();
+        return;
+      }
+
       if (method === 'GET' && urlObj.pathname === '/api/computer/download') {
         const botId = String(urlObj.searchParams.get('botId') || '').trim();
         const scope = urlObj.searchParams.get('scope') === 'shared' ? 'shared' : 'bot';
@@ -450,6 +488,15 @@ html,body{margin:0;padding:0;background:transparent;color:var(--foreground);font
         server.once('error', rejectPromise);
         server.listen(listenPort, targetHost, () => {
           const actualPort = server.address()?.port || listenPort;
+          try {
+            writeFileSync(
+              getStudioBridgeRuntimePath(),
+              JSON.stringify({ pid: process.pid, port: actualPort, token: internalBridgeToken, startedAt: nowIso() }, null, 2),
+              { encoding: 'utf-8', mode: 0o600 }
+            );
+          } catch {
+            // ignore best-effort runtime file write
+          }
           console.log(`[gravitybot studio] listening on http://${targetHost}:${actualPort}${isDryRun() ? ' (DRY RUN)' : ''}`);
           resolvePromise({ server, port: actualPort, host: targetHost });
         });
@@ -458,6 +505,16 @@ html,body{margin:0;padding:0;background:transparent;color:var(--foreground);font
     stop() {
       unsubscribeState();
       clearInterval(sseHeartbeat);
+      try {
+        const rtPath = getStudioBridgeRuntimePath();
+        if (existsSync(rtPath)) {
+          const cur = JSON.parse(readFileSync(rtPath, 'utf-8'));
+          if (cur?.pid === process.pid) rmSync(rtPath, { force: true });
+        }
+      } catch {
+        // ignore runtime file cleanup errors
+      }
+      stopAllBotBrowsers().catch(() => {});
       for (const client of sseClients) {
         try {
           client.end();

@@ -154,6 +154,29 @@ function summarizeToolCall(tc, index) {
     if (toolName === 'bot_skill_save') return { id: `tc_${index}`, kind: 'tool', label: 'Saved a skill', detail: toolName };
     if (toolName === 'bot_routine_upsert') return { id: `tc_${index}`, kind: 'tool', label: 'Updated a routine', detail: toolName };
     if (toolName === 'bot_section_upsert') return { id: `tc_${index}`, kind: 'tool', label: 'Organized section', detail: toolName };
+    if (toolName === 'bot_browser') {
+      const subArgs = name === 'call_mcp_tool' && args.Arguments && typeof args.Arguments === 'object' ? args.Arguments : args;
+      const bAct = unwrapQuotedString(String(subArgs.action || 'snapshot')).toLowerCase();
+      const bUrl = unwrapQuotedString(String(subArgs.url || ''));
+      const bText = unwrapQuotedString(String(subArgs.text || ''));
+      const label =
+        bAct === 'open'
+          ? `Opened ${bUrl.slice(0, 64) || 'page'}`
+          : bAct === 'click' || bAct === 'dblclick'
+            ? `Clicked on page${subArgs.ref ? ` (ref #${subArgs.ref})` : ''}`
+            : bAct === 'type'
+              ? `Typed "${bText.slice(0, 28)}"`
+              : bAct === 'scroll'
+                ? `Scrolled ${subArgs.direction || 'down'}`
+                : 'Checked browser page';
+      return {
+        id: `tc_${index}`,
+        kind: 'browser',
+        label,
+        detail: bUrl || bAct,
+        browserUrl: bUrl.startsWith('http') ? bUrl : null
+      };
+    }
     return { id: `tc_${index}`, kind: 'tool', label: `Used ${toolName || 'tool'}`, detail: toolName };
   }
   return { id: `tc_${index}`, kind: 'tool', label: `Used ${name}`, detail: name };

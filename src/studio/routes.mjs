@@ -64,6 +64,7 @@ import {
   writeComputerFile
 } from '../store/index.mjs';
 import { syncAllBotAgents } from '../runtime/agent_sync.mjs';
+import { runBotBrowserAction } from '../computer/browser_engine.mjs';
 import { decideApproval, expireOpenApprovals } from '../approvals/index.mjs';
 import {
   decorateRoutine,
@@ -296,6 +297,13 @@ export function createStudioRoutes({ bootId, buildSnapshot }) {
       'POST:/api/computer/capture-screen',
       async ({ body }) => {
         const res = await captureHostScreenPreview(body.botId);
+        return { ok: true, ...res, snapshot: buildSnapshot() };
+      }
+    ],
+    [
+      'POST:/api/computer/browser',
+      async ({ body }) => {
+        const res = await runBotBrowserAction(body || {});
         return { ok: true, ...res, snapshot: buildSnapshot() };
       }
     ],

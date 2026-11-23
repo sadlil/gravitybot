@@ -330,6 +330,14 @@ export function undoConfigReceipt(receiptId) {
       const idx = (s.routines || []).findIndex((r) => r.id === act.previous.id);
       if (idx >= 0) s.routines[idx] = { ...s.routines[idx], ...act.previous, updatedAt: nowIso() };
     });
+  } else if (act.type === 'restore_computer' && act.previous) {
+    mutateState((s) => {
+      const b = findBot(s, receipt.botId);
+      if (b) {
+        b.computer = { ...(b.computer || {}), ...act.previous };
+        b.updatedAt = nowIso();
+      }
+    });
   }
 
   const { state: nextState, result: updated } = mutateState((s) => {

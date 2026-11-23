@@ -31,6 +31,7 @@ export function createBotSubthread({ botId, title, kind = 'topic', parentThreadI
         })
       ],
       activeConversationId: null,
+      computerOverride: null,
       unreadCount: 0,
       lastReadMessageId: null,
       lastMessageAt: ts,

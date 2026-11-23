@@ -1,0 +1,822 @@
+// Bot Computer state, placement overrides, Takeover cards, and confined Bot/Shared Drive storage.
+
+import { execFile } from 'node:child_process';
+import {
+  copyFileSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync
+} from 'node:fs';
+import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
+import {
+  COMPUTER_MODE_LABELS,
+  COMPUTER_MODES,
+  MAX_COMPUTER_ACTIVITY,
+  MAX_COMPUTER_FILE_BYTES,
+  MAX_COMPUTER_FRAMES,
+  MAX_TAKEOVERS
+} from '../core/constants.mjs';
+import {
+  getBotComputerDir,
+  getComputerRootDir,
+  getConversationBrowserSandboxDirs,
+  getSharedComputerDir,
+  isDryRun
+} from '../core/paths.mjs';
+import { nowIso, shortId, toStringList } from '../core/utils.mjs';
+import { findBot, findGroup, findThread, requireBot, requireThread } from './bots.mjs';
+import { pushMessage } from './messages.mjs';
+import { loadState, makeMessage, mutateState } from './persistence.mjs';
+
+export const COMPUTER_MODE_DETAILS = [
+  {
+    id: 'off',
+    label: COMPUTER_MODE_LABELS.off,
+    summary: 'Conversation and memory only — shell, file writes, and browser are off.'
+  },
+  {
+    id: 'browser',
+    label: COMPUTER_MODE_LABELS.browser,
+    summary: 'Built-in browser and Bot Drive files — host shell and outside edits stay off.'
+  },
+  {
+    id: 'workspace',
+    label: COMPUTER_MODE_LABELS.workspace,
+    summary: 'Private Bot Drive, Shared Team Drive, built-in browser, and sandboxed shell.'
+  },
+  {
+    id: 'host',
+    label: COMPUTER_MODE_LABELS.host,
+    summary: 'Approved folders and local tools on this computer under Auto-Review.'
+  },
+  {
+    id: 'container',
+    label: COMPUTER_MODE_LABELS.container,
+    summary: 'Isolated Docker, Podman, or SSH container target.'
+  }
+];
+
+const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg']);
+const TEXT_EXTS = new Set([
+  '.md', '.txt', '.json', '.jsonl', '.csv', '.tsv', '.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx',
+  '.py', '.sh', '.zsh', '.yml', '.yaml', '.toml', '.ini', '.cfg', '.html', '.htm', '.css', '.sql', '.xml', '.log'
+]);
+
+export function makeDefaultComputer(mode = 'workspace') {
+  return {
+    mode: COMPUTER_MODES.includes(mode) ? mode : 'workspace',
+    status: 'idle',
+    currentUrl: null,
+    lastScreenPath: null,
+    lastScreenAt: null,
+    screenHistory: [],
+    recentCommands: [],
+    visitedOrigins: [],
+    blockedOrigins: [],
+    allowedPaths: [],
+    hostConsentGrantedAt: null,
+    containerTarget: null
+  };
+}
+
+export function normalizeAllowedPaths(rawPaths) {
+  const list = toStringList(rawPaths);
+  const out = [];
+  const seen = new Set();
+  for (const p of list) {
+    const trimmed = String(p || '').trim();
+    if (!trimmed) continue;
+    const abs = resolve(trimmed);
+    if (seen.has(abs)) continue;
+    seen.add(abs);
+    out.push(abs);
+    if (out.length >= 20) break;
+  }
+  return out;
+}
+
+export function normalizeBotComputer(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const mode = COMPUTER_MODES.includes(src.mode) ? src.mode : 'workspace';
+  const status = ['idle', 'working', 'waiting', 'takeover_needed'].includes(src.status) ? src.status : 'idle';
+  return {
+    mode,
+    status,
+    currentUrl: typeof src.currentUrl === 'string' && src.currentUrl.trim() ? src.currentUrl.trim() : null,
+    lastScreenPath: typeof src.lastScreenPath === 'string' && src.lastScreenPath.trim() ? src.lastScreenPath.trim() : null,
+    lastScreenAt: typeof src.lastScreenAt === 'string' && src.lastScreenAt.trim() ? src.lastScreenAt.trim() : null,
+    screenHistory: Array.isArray(src.screenHistory)
+      ? src.screenHistory
+          .filter((f) => f && typeof f === 'object' && f.path)
+          .slice(-MAX_COMPUTER_FRAMES)
+          .map((f) => ({
+            id: String(f.id || shortId('frm')),
+            path: String(f.path),
+            url: f.url ? String(f.url) : null,
+            label: f.label ? String(f.label).slice(0, 120) : '',
+            conversationId: f.conversationId ? String(f.conversationId) : null,
+            timestamp: f.timestamp || nowIso()
+          }))
+      : [],
+    recentCommands: Array.isArray(src.recentCommands)
+      ? src.recentCommands
+          .filter((c) => c && typeof c === 'object' && c.command)
+          .slice(-MAX_COMPUTER_ACTIVITY)
+          .map((c) => ({
+            id: String(c.id || shortId('cmd')),
+            command: String(c.command).slice(0, 240),
+            summary: c.summary ? String(c.summary).slice(0, 120) : '',
+            conversationId: c.conversationId ? String(c.conversationId) : null,
+            timestamp: c.timestamp || nowIso()
+          }))
+      : [],
+    visitedOrigins: toStringList(src.visitedOrigins).slice(-20),
+    blockedOrigins: toStringList(src.blockedOrigins).slice(-12),
+    allowedPaths: normalizeAllowedPaths(src.allowedPaths),
+    hostConsentGrantedAt:
+      typeof src.hostConsentGrantedAt === 'string' && src.hostConsentGrantedAt.trim() ? src.hostConsentGrantedAt.trim() : null,
+    containerTarget:
+      typeof src.containerTarget === 'string' && src.containerTarget.trim() ? src.containerTarget.trim().slice(0, 160) : null
+  };
+}
+
+/**
+ * Resolves the effective computer mode for a Bot turn.
+ * Matches MausBot's rule: if the Bot's own `Works on` is `off`, no chat of that Bot gets a computer;
+ * otherwise a thread's `computerOverride` overrides the Bot's default for that thread only.
+ */
+export function resolveEffectiveComputerMode(bot, thread = null) {
+  const botMode = COMPUTER_MODES.includes(bot?.computer?.mode) ? bot.computer.mode : 'workspace';
+  if (botMode === 'off') return 'off';
+  const override = thread?.computerOverride;
+  if (override && COMPUTER_MODES.includes(override)) return override;
+  return botMode;
+}
+
+export function ensureBotComputerDirs(botId) {
+  const botRoot = getBotComputerDir(botId);
+  const sharedRoot = getSharedComputerDir();
+  for (const sub of ['downloads', 'scripts', 'outputs']) {
+    mkdirSync(join(botRoot, sub), { recursive: true });
+  }
+  return { botRoot, sharedRoot, computerRoot: getComputerRootDir() };
+}
+
+export function configureBotComputer(botId, patch = {}) {
+  return mutateState((state) => {
+    const bot = requireBot(state, botId);
+    bot.computer = normalizeBotComputer(bot.computer);
+    const previous = JSON.parse(JSON.stringify(bot.computer));
+    const ts = nowIso();
+
+    if (patch.mode !== undefined) {
+      const nextMode = String(patch.mode || '').trim().toLowerCase();
+      if (!COMPUTER_MODES.includes(nextMode)) {
+        throw new Error(`Invalid computer mode "${patch.mode}". Choose one of: ${COMPUTER_MODES.join(', ')}.`);
+      }
+      bot.computer.mode = nextMode;
+      if (nextMode === 'off') {
+        for (const st of bot.subthreads || []) st.computerOverride = null;
+        bot.computerOverride = null;
+      }
+    }
+
+    if (patch.allowedPaths !== undefined) {
+      bot.computer.allowedPaths = normalizeAllowedPaths(patch.allowedPaths);
+    }
+
+    if (patch.grantHostConsent === true) {
+      bot.computer.hostConsentGrantedAt = ts;
+    } else if (patch.grantHostConsent === false) {
+      bot.computer.hostConsentGrantedAt = null;
+    } else if (patch.hostConsentGrantedAt !== undefined) {
+      bot.computer.hostConsentGrantedAt = patch.hostConsentGrantedAt ? String(patch.hostConsentGrantedAt) : null;
+    }
+
+    if (patch.containerTarget !== undefined) {
+      const target = String(patch.containerTarget || '').trim().slice(0, 160);
+      bot.computer.containerTarget = target || null;
+    }
+
+    if (bot.computer.mode !== 'off') {
+      ensureBotComputerDirs(bot.id);
+    }
+
+    bot.updatedAt = ts;
+    return { bot, computer: bot.computer, previous };
+  });
+}
+
+export function setThreadComputerOverride(threadId, modeOrNull) {
+  return mutateState((state) => {
+    const target = requireThread(state, threadId);
+    if (target.type === 'group') {
+      throw new Error('Each Bot in a group chat uses its own computer setting.');
+    }
+    const bot = target.bot || target.thread;
+    const thread = target.thread;
+
+    const isRunning = Object.values(state.conversationBindings || {}).some(
+      (b) =>
+        b?.botId === bot.id &&
+        (b.turns || []).some((t) => t.status === 'running' && (t.targetThreadId === thread.id || (!t.targetThreadId && thread.id === bot.id)))
+    );
+    if (isRunning) {
+      throw new Error('Wait for the current run to finish before changing where this chat works.');
+    }
+
+    const raw = modeOrNull === null || modeOrNull === undefined ? '' : String(modeOrNull).trim().toLowerCase();
+    if (!raw || raw === 'follow' || raw === 'default' || raw === 'auto') {
+      thread.computerOverride = null;
+    } else {
+      if (!COMPUTER_MODES.includes(raw)) {
+        throw new Error(`Invalid computer mode "${modeOrNull}".`);
+      }
+      if (bot.computer?.mode === 'off' && raw !== 'off') {
+        throw new Error(`${bot.name}'s computer is turned off. Enable a computer for ${bot.name} first.`);
+      }
+      thread.computerOverride = raw === bot.computer?.mode ? null : raw;
+    }
+    thread.updatedAt = nowIso();
+    return {
+      threadId: thread.id,
+      botId: bot.id,
+      computerOverride: thread.computerOverride || null,
+      effectiveMode: resolveEffectiveComputerMode(bot, thread)
+    };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Confined Bot Drive & Shared Team Drive Filesystem Operations
+// ---------------------------------------------------------------------------
+
+function resolveDriveRoot(botId, scope = 'bot') {
+  if (scope === 'shared') return getSharedComputerDir();
+  if (!botId) throw new Error('botId is required for Bot Drive access.');
+  ensureBotComputerDirs(botId);
+  return getBotComputerDir(botId);
+}
+
+function nearestExistingRealpath(targetPath) {
+  let cur = resolve(targetPath);
+  for (;;) {
+    if (existsSync(cur)) {
+      return realpathSync(cur);
+    }
+    const parent = dirname(cur);
+    if (parent === cur) return cur;
+    cur = parent;
+  }
+}
+
+export function resolveSafeDrivePath({ botId, scope = 'bot', relPath = '' }) {
+  const rawRel = String(relPath || '').replace(/\\/g, '/').trim();
+  if (rawRel.includes('\0')) throw new Error('Invalid file path.');
+  const rootDir = resolveDriveRoot(botId, scope);
+  const realRoot = realpathSync(rootDir);
+  const stripped = rawRel.replace(/^\/+/, '');
+  const candidate = stripped ? resolve(realRoot, stripped) : realRoot;
+
+  if (candidate !== realRoot && !candidate.startsWith(`${realRoot}${sep}`)) {
+    throw new Error('Path must stay inside the Bot Computer drive.');
+  }
+
+  const realNearest = nearestExistingRealpath(candidate);
+  if (realNearest !== realRoot && !realNearest.startsWith(`${realRoot}${sep}`)) {
+    throw new Error('Symbolic link outside the Bot Computer drive is not allowed.');
+  }
+
+  const normalizedRel = candidate === realRoot ? '' : relative(realRoot, candidate).split(sep).join('/');
+  return { rootDir: realRoot, targetPath: candidate, relPath: normalizedRel };
+}
+
+function describeEntry(absPath, relPath) {
+  const st = lstatSync(absPath);
+  const isDir = st.isDirectory();
+  const ext = isDir ? '' : extname(absPath).toLowerCase();
+  return {
+    name: basename(absPath),
+    relPath,
+    absPath,
+    kind: isDir ? 'dir' : 'file',
+    size: isDir ? 0 : st.size,
+    mtimeMs: st.mtimeMs,
+    updatedAt: new Date(st.mtimeMs).toISOString(),
+    ext,
+    isImage: !isDir && IMAGE_EXTS.has(ext),
+    isText: !isDir && (TEXT_EXTS.has(ext) || ext === '')
+  };
+}
+
+function walkDriveSummary(rootDir, maxVisited = 250) {
+  let fileCount = 0;
+  let totalBytes = 0;
+  const stack = [rootDir];
+  let visited = 0;
+  while (stack.length > 0 && visited < maxVisited) {
+    const dir = stack.pop();
+    let entries = [];
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const ent of entries) {
+      if (ent.name.startsWith('.')) continue;
+      if (++visited > maxVisited) break;
+      const full = join(dir, ent.name);
+      try {
+        if (ent.isSymbolicLink()) continue;
+        if (ent.isDirectory()) stack.push(full);
+        else if (ent.isFile()) {
+          fileCount++;
+          totalBytes += statSync(full).size;
+        }
+      } catch {
+        // ignore transient fs race
+      }
+    }
+  }
+  return { fileCount, totalBytes };
+}
+
+export function listComputerFiles({ botId, scope = 'bot', subpath = '' } = {}) {
+  const normScope = scope === 'shared' ? 'shared' : 'bot';
+  const { rootDir, targetPath, relPath } = resolveSafeDrivePath({ botId, scope: normScope, relPath: subpath });
+  mkdirSync(targetPath, { recursive: true });
+
+  const entries = [];
+  for (const name of readdirSync(targetPath)) {
+    if (name.startsWith('.')) continue;
+    const childAbs = join(targetPath, name);
+    try {
+      const st = lstatSync(childAbs);
+      if (st.isSymbolicLink()) continue;
+      const childRel = relPath ? `${relPath}/${name}` : name;
+      entries.push(describeEntry(childAbs, childRel));
+    } catch {
+      // skip unreadable entry
+    }
+  }
+
+  entries.sort((a, b) => {
+    if (a.kind !== b.kind) return a.kind === 'dir' ? -1 : 1;
+    if (a.kind === 'dir') return a.name.localeCompare(b.name);
+    return b.mtimeMs - a.mtimeMs || a.name.localeCompare(b.name);
+  });
+
+  const botRoot = botId ? getBotComputerDir(botId) : null;
+  const sharedRoot = getSharedComputerDir();
+  const stagedDir = botRoot ? join(botRoot, '.staged_uploads') : null;
+  const stagedUploads =
+    stagedDir && existsSync(stagedDir)
+      ? readdirSync(stagedDir).filter((n) => !n.startsWith('.'))
+      : [];
+
+  return {
+    scope: normScope,
+    subpath: relPath,
+    rootPath: rootDir,
+    botRoot,
+    sharedRoot,
+    entries,
+    stagedUploads,
+    summary: walkDriveSummary(rootDir)
+  };
+}
+
+export function readComputerFile({ botId, scope = 'bot', relPath, maxBytes = 128_000 } = {}) {
+  if (!relPath) throw new Error('relPath is required.');
+  const normScope = scope === 'shared' ? 'shared' : 'bot';
+  const { targetPath, relPath: cleanRel } = resolveSafeDrivePath({ botId, scope: normScope, relPath });
+  if (!existsSync(targetPath)) throw new Error(`File not found: ${cleanRel}`);
+  const info = describeEntry(targetPath, cleanRel);
+  if (info.kind === 'dir') throw new Error(`"${cleanRel}" is a folder.`);
+
+  if (info.isImage) {
+    return {
+      ...info,
+      scope: normScope,
+      content: null,
+      truncated: false
+    };
+  }
+
+  const buf = readFileSync(targetPath);
+  const slice = buf.subarray(0, maxBytes);
+  const looksBinary = slice.includes(0);
+  return {
+    ...info,
+    scope: normScope,
+    isBinary: looksBinary,
+    content: looksBinary ? null : slice.toString('utf-8'),
+    truncated: buf.length > maxBytes
+  };
+}
+
+export function writeComputerFile({
+  botId,
+  scope = 'bot',
+  relPath,
+  content = '',
+  encoding = 'utf-8',
+  mkdir = false
+} = {}) {
+  if (!relPath) throw new Error('File path is required.');
+  const normScope = scope === 'shared' ? 'shared' : 'bot';
+  const { targetPath, relPath: cleanRel } = resolveSafeDrivePath({ botId, scope: normScope, relPath });
+  if (!cleanRel) throw new Error('Provide a file or folder name inside the drive.');
+
+  if (mkdir) {
+    mkdirSync(targetPath, { recursive: true });
+    return describeEntry(targetPath, cleanRel);
+  }
+
+  const buf =
+    encoding === 'base64'
+      ? Buffer.from(String(content || ''), 'base64')
+      : Buffer.from(String(content ?? ''), 'utf-8');
+
+  if (buf.length > MAX_COMPUTER_FILE_BYTES) {
+    throw new Error(`File exceeds the ${Math.round(MAX_COMPUTER_FILE_BYTES / (1024 * 1024))} MB limit.`);
+  }
+
+  mkdirSync(dirname(targetPath), { recursive: true });
+  writeFileSync(targetPath, buf);
+  return describeEntry(targetPath, cleanRel);
+}
+
+export function deleteComputerFile({ botId, scope = 'bot', relPath } = {}) {
+  if (!relPath) throw new Error('File path is required.');
+  const normScope = scope === 'shared' ? 'shared' : 'bot';
+  const { rootDir, targetPath, relPath: cleanRel } = resolveSafeDrivePath({ botId, scope: normScope, relPath });
+  if (!cleanRel || targetPath === rootDir) {
+    throw new Error('Cannot delete the root drive directory.');
+  }
+  if (!existsSync(targetPath)) throw new Error(`File not found: ${cleanRel}`);
+  rmSync(targetPath, { recursive: true, force: true });
+  return { deleted: true, scope: normScope, relPath: cleanRel };
+}
+
+export function copyComputerFile({ botId, fromScope = 'bot', fromPath, toScope = 'shared', toPath = '' } = {}) {
+  if (!fromPath) throw new Error('Source path is required.');
+  const srcScope = fromScope === 'shared' ? 'shared' : 'bot';
+  const dstScope = toScope === 'shared' ? 'shared' : 'bot';
+  const src = resolveSafeDrivePath({ botId, scope: srcScope, relPath: fromPath });
+  if (!existsSync(src.targetPath) || lstatSync(src.targetPath).isDirectory()) {
+    throw new Error(`Source file not found: ${src.relPath || fromPath}`);
+  }
+  const destRel = String(toPath || '').trim() || basename(src.targetPath);
+  const dst = resolveSafeDrivePath({ botId, scope: dstScope, relPath: destRel });
+  mkdirSync(dirname(dst.targetPath), { recursive: true });
+  copyFileSync(src.targetPath, dst.targetPath);
+  return {
+    copied: true,
+    from: { scope: srcScope, relPath: src.relPath },
+    to: { scope: dstScope, ...describeEntry(dst.targetPath, dst.relPath) }
+  };
+}
+
+/**
+ * Stages a single-segment filename into Antigravity's `browser_sandbox/uploads` or `references`
+ * directory for the Bot's active conversation (and queues it in `.staged_uploads` if no conversation is open yet).
+ */
+export function stageComputerFileForBrowser({
+  botId,
+  scope = 'bot',
+  relPath,
+  conversationId = null,
+  role = 'uploads'
+} = {}) {
+  const state = loadState();
+  const bot = requireBot(state, botId);
+  const srcScope = scope === 'shared' ? 'shared' : 'bot';
+  const src = resolveSafeDrivePath({ botId: bot.id, scope: srcScope, relPath });
+  if (!existsSync(src.targetPath) || lstatSync(src.targetPath).isDirectory()) {
+    throw new Error(`File not found: ${src.relPath || relPath}`);
+  }
+  const singleName = basename(src.targetPath).replace(/[^a-zA-Z0-9._-]+/g, '_');
+  const targetRole = role === 'references' ? 'references' : 'uploads';
+  const activeConv = conversationId || bot.activeConversationId || null;
+
+  // Always save in Bot's pending staging queue so a new conversation receives it too
+  const botQueueDir = join(getBotComputerDir(bot.id), targetRole === 'references' ? '.staged_references' : '.staged_uploads');
+  mkdirSync(botQueueDir, { recursive: true });
+  const queuedPath = join(botQueueDir, singleName);
+  copyFileSync(src.targetPath, queuedPath);
+
+  let stagedPath = queuedPath;
+  if (activeConv) {
+    const sandboxDirs = getConversationBrowserSandboxDirs(activeConv);
+    const destDir = targetRole === 'references' ? sandboxDirs.referencesDir : sandboxDirs.uploadsDir;
+    mkdirSync(destDir, { recursive: true });
+    stagedPath = join(destDir, singleName);
+    copyFileSync(src.targetPath, stagedPath);
+  }
+
+  return {
+    staged: true,
+    filename: singleName,
+    role: targetRole,
+    conversationId: activeConv,
+    stagedPath
+  };
+}
+
+export function flushStagedFilesToConversation(botId, conversationId) {
+  if (!botId || !conversationId) return { uploads: [], references: [] };
+  const botDir = getBotComputerDir(botId);
+  const sandboxDirs = getConversationBrowserSandboxDirs(conversationId);
+  const synced = { uploads: [], references: [] };
+
+  for (const [sub, key, destDir] of [
+    ['.staged_uploads', 'uploads', sandboxDirs.uploadsDir],
+    ['.staged_references', 'references', sandboxDirs.referencesDir]
+  ]) {
+    const qDir = join(botDir, sub);
+    if (!existsSync(qDir)) continue;
+    let names = [];
+    try {
+      names = readdirSync(qDir).filter((n) => !n.startsWith('.'));
+    } catch {
+      continue;
+    }
+    if (!names.length) continue;
+    mkdirSync(destDir, { recursive: true });
+    for (const name of names) {
+      const from = join(qDir, name);
+      const to = join(destDir, name);
+      try {
+        if (statSync(from).isFile()) {
+          copyFileSync(from, to);
+          synced[key].push(key === 'references' ? to : name);
+        }
+      } catch {
+        // ignore copy race
+      }
+    }
+  }
+  return synced;
+}
+
+// ---------------------------------------------------------------------------
+// Live Screen Telemetry & Takeover / Sign-in Needed Cards
+// ---------------------------------------------------------------------------
+
+export function recordBotComputerTelemetry(
+  botId,
+  {
+    conversationId = null,
+    currentUrl = undefined,
+    screenshotPath = null,
+    screenLabel = '',
+    visitedOrigins = [],
+    blockedOrigins = [],
+    commands = []
+  } = {}
+) {
+  return mutateState((state) => {
+    const bot = findBot(state, botId);
+    if (!bot) return null;
+    bot.computer = normalizeBotComputer(bot.computer);
+    const ts = nowIso();
+
+    if (currentUrl !== undefined && currentUrl) {
+      bot.computer.currentUrl = String(currentUrl).trim();
+    }
+
+    for (const origin of visitedOrigins || []) {
+      const clean = String(origin || '').trim();
+      if (!clean) continue;
+      bot.computer.visitedOrigins = [
+        ...bot.computer.visitedOrigins.filter((x) => x !== clean),
+        clean
+      ].slice(-20);
+      if (!currentUrl) bot.computer.currentUrl = clean;
+    }
+
+    if (Array.isArray(blockedOrigins) && blockedOrigins.length > 0) {
+      for (const origin of blockedOrigins) {
+        const clean = String(origin || '').trim();
+        if (!clean) continue;
+        bot.computer.blockedOrigins = [
+          ...bot.computer.blockedOrigins.filter((x) => x !== clean),
+          clean
+        ].slice(-12);
+      }
+    }
+
+    if (screenshotPath && existsSync(screenshotPath)) {
+      const absShot = resolve(screenshotPath);
+      bot.computer.lastScreenPath = absShot;
+      bot.computer.lastScreenAt = ts;
+      const already = bot.computer.screenHistory.find((f) => f.path === absShot);
+      if (!already) {
+        bot.computer.screenHistory.push({
+          id: shortId('frm'),
+          path: absShot,
+          url: bot.computer.currentUrl || null,
+          label: String(screenLabel || bot.computer.currentUrl || 'Browser view').slice(0, 120),
+          conversationId: conversationId || null,
+          timestamp: ts
+        });
+        if (bot.computer.screenHistory.length > MAX_COMPUTER_FRAMES) {
+          bot.computer.screenHistory = bot.computer.screenHistory.slice(-MAX_COMPUTER_FRAMES);
+        }
+      }
+    }
+
+    for (const cmd of commands || []) {
+      const rawCmd = typeof cmd === 'string' ? cmd : cmd?.command;
+      if (!rawCmd) continue;
+      const summary = typeof cmd === 'object' && cmd?.summary ? String(cmd.summary) : '';
+      const trimmedCmd = String(rawCmd).trim().slice(0, 240);
+      if (bot.computer.recentCommands.at(-1)?.command === trimmedCmd && bot.computer.recentCommands.at(-1)?.conversationId === conversationId) {
+        continue;
+      }
+      bot.computer.recentCommands.push({
+        id: shortId('cmd'),
+        command: trimmedCmd,
+        summary: summary.slice(0, 120),
+        conversationId: conversationId || null,
+        timestamp: ts
+      });
+      if (bot.computer.recentCommands.length > MAX_COMPUTER_ACTIVITY) {
+        bot.computer.recentCommands = bot.computer.recentCommands.slice(-MAX_COMPUTER_ACTIVITY);
+      }
+    }
+
+    return bot.computer;
+  });
+}
+
+export function createTakeoverCard({
+  botId,
+  threadId = null,
+  conversationId = null,
+  kind = 'signin',
+  origin = '',
+  url = '',
+  title = '',
+  reason = '',
+  screenshotPath = null
+} = {}) {
+  return mutateState((state) => {
+    const bot = requireBot(state, botId);
+    bot.computer = normalizeBotComputer(bot.computer);
+    state.takeovers = Array.isArray(state.takeovers) ? state.takeovers : [];
+    const targetThread = threadId ? findThread(state, threadId)?.thread || bot : bot;
+    const cleanOrigin = String(origin || url || '').trim();
+    const normKind = ['signin', 'payment', 'captcha', 'takeover'].includes(kind) ? kind : 'signin';
+
+    // Deduplicate open pending takeover on the same conversation & origin/kind
+    const existing = state.takeovers.find(
+      (tk) =>
+        tk.status === 'pending' &&
+        tk.botId === bot.id &&
+        tk.conversationId === (conversationId || null) &&
+        tk.kind === normKind &&
+        (tk.origin || '') === cleanOrigin
+    );
+    if (existing) {
+      if (screenshotPath && existsSync(screenshotPath)) existing.screenshotPath = resolve(screenshotPath);
+      return existing;
+    }
+
+    const ts = nowIso();
+    const defaultTitle =
+      normKind === 'payment'
+        ? `Payment step needed${cleanOrigin ? ` on ${cleanOrigin}` : ''}`
+        : normKind === 'captcha'
+          ? `Verification needed${cleanOrigin ? ` on ${cleanOrigin}` : ''}`
+          : `Sign in needed${cleanOrigin ? ` on ${cleanOrigin}` : ''}`;
+
+    const card = {
+      id: shortId('tko'),
+      botId: bot.id,
+      threadId: targetThread.id,
+      conversationId: conversationId || bot.activeConversationId || null,
+      kind: normKind,
+      origin: cleanOrigin,
+      url: String(url || cleanOrigin || '').trim(),
+      title: String(title || defaultTitle).slice(0, 180),
+      reason:
+        String(
+          reason ||
+            (normKind === 'payment'
+              ? 'Bots never enter payment details. Complete checkout in the browser, then resume.'
+              : 'Bots never handle passwords, MFA, or CAPTCHAs. Finish in the browser, then click Continue.')
+        ).slice(0, 320),
+      screenshotPath: screenshotPath && existsSync(screenshotPath) ? resolve(screenshotPath) : bot.computer.lastScreenPath || null,
+      status: 'pending',
+      createdAt: ts,
+      resolvedAt: null
+    };
+
+    state.takeovers.unshift(card);
+    if (state.takeovers.length > MAX_TAKEOVERS) state.takeovers.length = MAX_TAKEOVERS;
+
+    const msgFields = {
+      role: 'takeover',
+      fromBotId: bot.id,
+      takeoverId: card.id,
+      conversationId: card.conversationId,
+      text: card.title,
+      timestamp: ts
+    };
+    pushMessage(targetThread, makeMessage(msgFields));
+    if (targetThread.id !== bot.id) {
+      const grp = findGroup(state, targetThread.id);
+      if (grp) grp.unreadCount = (Number(grp.unreadCount) || 0) + 1;
+      pushMessage(bot, makeMessage(msgFields));
+    }
+
+    bot.status = 'waiting';
+    bot.statusText = normKind === 'payment' ? 'Payment needed' : 'Sign-in needed';
+    bot.computer.status = 'takeover_needed';
+    bot.unreadCount = (Number(bot.unreadCount) || 0) + 1;
+    return card;
+  });
+}
+
+export function resolveTakeoverCard(takeoverId, { status = 'completed' } = {}) {
+  return mutateState((state) => {
+    state.takeovers = Array.isArray(state.takeovers) ? state.takeovers : [];
+    const card = state.takeovers.find((tk) => tk.id === takeoverId);
+    if (!card) throw new Error(`Takeover card not found: ${takeoverId}`);
+    if (card.status !== 'pending') return card;
+
+    card.status = status === 'dismissed' ? 'dismissed' : 'completed';
+    card.resolvedAt = nowIso();
+
+    const bot = findBot(state, card.botId);
+    if (bot) {
+      bot.computer = normalizeBotComputer(bot.computer);
+      const otherPending = state.takeovers.some((tk) => tk.botId === bot.id && tk.status === 'pending');
+      const aprPending = (state.approvals || []).some((a) => a.botId === bot.id && a.status === 'pending');
+      if (!otherPending && !aprPending) {
+        bot.status = 'idle';
+        bot.statusText = '';
+        bot.computer.status = 'idle';
+      }
+    }
+    return card;
+  });
+}
+
+/**
+ * Captures a preview frame on macOS when `This Mac` (`host`) mode is enabled and consented
+ * (or synthesizes a placeholder SVG preview in DRY_RUN mode for automated tests).
+ */
+export function captureHostScreenPreview(botId) {
+  const state = loadState();
+  const bot = requireBot(state, botId);
+  const comp = normalizeBotComputer(bot.computer);
+  if (comp.mode !== 'host') {
+    throw new Error(`Switch ${bot.name} to "This Mac" first to capture a desktop preview.`);
+  }
+  if (!comp.hostConsentGrantedAt) {
+    throw new Error(`Approve "This Mac" access for ${bot.name} before capturing a desktop preview.`);
+  }
+
+  const { botRoot } = ensureBotComputerDirs(bot.id);
+  const tsStamp = Date.now();
+
+  if (isDryRun()) {
+    const svgPath = join(botRoot, 'outputs', `desktop-preview-${tsStamp}.svg`);
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="480" viewBox="0 0 800 480">
+  <rect width="800" height="480" rx="18" fill="#111827"/>
+  <rect x="24" y="24" width="752" height="36" rx="10" fill="#1f2937"/>
+  <circle cx="46" cy="42" r="6" fill="#ef4444"/><circle cx="66" cy="42" r="6" fill="#f59e0b"/><circle cx="86" cy="42" r="6" fill="#10b981"/>
+  <text x="116" y="47" fill="#e5e7eb" font-family="system-ui, sans-serif" font-size="14">${bot.name} · Desktop Preview (Dry Run)</text>
+  <rect x="24" y="80" width="752" height="376" rx="12" fill="#0f172a" stroke="#334155"/>
+  <text x="400" y="268" text-anchor="middle" fill="#94a3b8" font-family="monospace" font-size="16">${botRoot}</text>
+</svg>`;
+    writeFileSync(svgPath, svg, 'utf-8');
+    recordBotComputerTelemetry(bot.id, { screenshotPath: svgPath, screenLabel: 'This Mac preview' });
+    return Promise.resolve({ ok: true, path: svgPath });
+  }
+
+  if (process.platform !== 'darwin') {
+    throw new Error('On-demand desktop screen capture is currently supported on macOS.');
+  }
+
+  const outPath = join(botRoot, 'outputs', `desktop-preview-${tsStamp}.png`);
+  return new Promise((resolvePromise, rejectPromise) => {
+    execFile('/usr/sbin/screencapture', ['-x', outPath], { timeout: 6000 }, (err) => {
+      if (err || !existsSync(outPath)) {
+        rejectPromise(new Error('Could not capture screen — check macOS Screen Recording permission for Antigravity.'));
+        return;
+      }
+      recordBotComputerTelemetry(bot.id, { screenshotPath: outPath, screenLabel: 'This Mac preview' });
+      resolvePromise({ ok: true, path: outPath });
+    });
+  });
+}

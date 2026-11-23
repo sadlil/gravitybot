@@ -425,6 +425,7 @@ export function bindConversation(conversationId, fields = {}) {
       groupId: fields.groupId !== undefined ? fields.groupId : existing.groupId || null,
       subthreadId: fields.subthreadId !== undefined ? fields.subthreadId : existing.subthreadId || null,
       model: fields.model || existing.model || null,
+      computerMode: fields.computerMode || existing.computerMode || null,
       kind: fields.kind || existing.kind || 'direct',
       routineAccess: fields.routineAccess || existing.routineAccess || 'standard',
       background: fields.background !== undefined ? Boolean(fields.background) : existing.background !== undefined ? existing.background : true,

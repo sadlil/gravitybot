@@ -1,12 +1,24 @@
 // GravityBot shared domain constants and defaults.
 
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 export const STUDIO_PROJECT_NAME = 'gravitybot/studio';
 export const UI_LINK = 'sidecar://gravitybot/studio/';
 
 export const MAX_THREAD_MESSAGES = 250;
 export const MAX_SUBTHREADS_PER_BOT = 25;
 export const MAX_QUESTIONS = 80;
+export const MAX_TAKEOVERS = 60;
+export const MAX_COMPUTER_FRAMES = 12;
+export const MAX_COMPUTER_ACTIVITY = 24;
+export const MAX_COMPUTER_FILE_BYTES = 10 * 1024 * 1024;
+export const COMPUTER_MODES = ['off', 'browser', 'workspace', 'host', 'container'];
+export const COMPUTER_MODE_LABELS = {
+  off: 'Chat only',
+  browser: 'Browser & Drive',
+  workspace: 'Bot Computer',
+  host: 'This Mac',
+  container: 'Container / SSH'
+};
 export const MAX_GROUP_MEMBERS = 6;
 export const MIN_GROUP_MEMBERS = 2;
 export const MAX_ROUTINES_PER_BOT = 50;

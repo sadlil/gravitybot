@@ -44,6 +44,7 @@ import {
 import { expireOpenApprovals } from '../approvals/index.mjs';
 import { finishRunRecord, startRunRecord } from '../routines/service.mjs';
 import { syncAllBotAgents } from './agent_sync.mjs';
+import { cleanupBotBrowserSession } from '../computer/browser_engine.mjs';
 import { scheduleDryRunTurn } from './dry_run.mjs';
 import { parseTranscriptTurns } from './transcript.mjs';
 
@@ -354,14 +355,17 @@ function deliverCompletedTurn({
   error = null,
   deliveredStepIndex = null,
   matchedUserStepIndex = null,
-  quietComplete = false
+  quietComplete = false,
+  preserveComputerSession = false
 }) {
   const groupFollowups = [];
+  let finishedBotId = null;
   mutateState((state) => {
     const binding = state.conversationBindings[conversationId];
     if (!binding) return;
     const turn = (binding.turns || []).find((t) => t.id === turnId);
     if (!turn || turn.status !== 'running') return;
+    finishedBotId = turn.botId;
 
     const bot = findBot(state, turn.botId);
     const ts = nowIso();
@@ -521,6 +525,10 @@ function deliverCompletedTurn({
     if (bot) refreshBotStatus(state, bot.id);
   });
 
+  if (finishedBotId && !preserveComputerSession) {
+    cleanupBotBrowserSession(finishedBotId).catch(() => {});
+  }
+
   for (const next of groupFollowups) {
     launchBotTurn({
       botId: next.botId,
@@ -663,7 +671,8 @@ export function syncConversationTranscript(conversationId, { stopped = false, st
         libraryItems: parsed.libraryItems,
         deliveredStepIndex: parsed.finalStepIndex,
         matchedUserStepIndex: parsed.userStepIndex,
-        quietComplete: !parsed.finalReply
+        quietComplete: !parsed.finalReply,
+        preserveComputerSession: Boolean(parsed.computerTelemetry?.takeoverHint)
       });
       if (parsed.computerTelemetry?.takeoverHint) {
         createTakeoverCard({
@@ -1344,6 +1353,7 @@ export function cancelThreadTurns(threadId) {
   expireOpenApprovals({ threadId, reason: 'Stopped by user' });
   const ts = nowIso();
   let stoppedCount = 0;
+  const cleanedBotIds = [];
   mutateState((state) => {
     const target = findThread(state, threadId);
     if (!target) throw new Error(`Conversation not found: ${threadId}`);
@@ -1390,9 +1400,13 @@ export function cancelThreadTurns(threadId) {
         b.status = 'idle';
         b.statusText = '';
         if (b.computer) b.computer.status = 'idle';
+        cleanedBotIds.push(b.id);
       }
     }
   });
+  for (const bid of cleanedBotIds) {
+    cleanupBotBrowserSession(bid).catch(() => {});
+  }
   return { stoppedCount };
 }
 

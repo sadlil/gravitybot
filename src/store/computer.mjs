@@ -771,6 +771,43 @@ export function resolveTakeoverCard(takeoverId, { status = 'completed' } = {}) {
   });
 }
 
+export function clearBotComputerTransientState(botId, { force = false } = {}) {
+  return mutateState((state) => {
+    const bot = findBot(state, botId);
+    if (!bot) return null;
+    bot.computer = normalizeBotComputer(bot.computer);
+
+    if (!force) {
+      const hasPendingTakeover = (state.takeovers || []).some((tk) => tk.botId === bot.id && tk.status === 'pending');
+      const hasRunningTurn = Object.values(state.conversationBindings || {}).some(
+        (b) => b?.botId === bot.id && (b.turns || []).some((t) => t.status === 'running')
+      );
+      if (hasPendingTakeover || hasRunningTurn) return bot.computer;
+    }
+
+    // Remove auto-captured transient browser/desktop preview frames while keeping real deliverables untouched
+    try {
+      const outputsDir = join(getBotComputerDir(bot.id), 'outputs');
+      if (existsSync(outputsDir)) {
+        for (const name of readdirSync(outputsDir)) {
+          if (/^(?:browser|desktop-preview)-\d+\.(?:jpg|jpeg|png|svg|webp)$/i.test(name)) {
+            rmSync(join(outputsDir, name), { force: true });
+          }
+        }
+      }
+    } catch {
+      // ignore file cleanup errors
+    }
+
+    bot.computer.status = 'idle';
+    bot.computer.currentUrl = null;
+    bot.computer.lastScreenPath = null;
+    bot.computer.lastScreenAt = null;
+    bot.computer.screenHistory = [];
+    return bot.computer;
+  });
+}
+
 /**
  * Captures a preview frame on macOS when `This Mac` (`host`) mode is enabled and consented
  * (or synthesizes a placeholder SVG preview in DRY_RUN mode for automated tests).

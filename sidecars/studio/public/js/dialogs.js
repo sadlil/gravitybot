@@ -1136,6 +1136,7 @@ function openCtxMenu(x, y, id, type) {
     const b = getBot(id);
     if (!b) return;
     const sections = getSections();
+    items.push({ label: 'Open Computer', icon: 'monitor', fn: () => openComputerWindow(b.id) });
     items.push({ label: b.pinned ? 'Unpin' : 'Pin to top', icon: b.pinned ? 'pinFilled' : 'pin', fn: () => api('/api/bots/upsert', { id: b.id, pinned: !b.pinned }) });
     items.push({ label: 'New topic…', icon: 'plus', fn: () => openSubthreadDlg({ botId: b.id }) });
     items.push({ label: 'Edit Bot', icon: 'edit', fn: () => openEditBotDlg(b.id) });
@@ -1195,4 +1196,228 @@ function openCtxMenu(x, y, id, type) {
     });
   }
   showContextMenuAt(x, y, items);
+}
+
+
+// ---------------------------------------------------------------------------
+// Interactive Bot Computer Window (Live Screen + Direct Click/Scroll/Key Control + Pop-Out)
+// ---------------------------------------------------------------------------
+
+let compWinStreamTimer = null;
+let compWinFrameBusy = false;
+
+function stopComputerWindowStream() {
+  if (compWinStreamTimer) {
+    clearInterval(compWinStreamTimer);
+    compWinStreamTimer = null;
+  }
+}
+
+function preloadComputerLiveFrame(botId, { fresh = false } = {}) {
+  if (compWinFrameBusy || !botId) return;
+  const imgEl = $('compWinImg');
+  if (!imgEl && !$('compWinEmpty')) return;
+  compWinFrameBusy = true;
+  const url = withTokenUrl(`/api/computer/live-frame?botId=${encodeURIComponent(botId)}${fresh ? '&fresh=1' : ''}&t=${Date.now()}`);
+  const pre = new Image();
+  pre.onload = () => {
+    compWinFrameBusy = false;
+    ui.compWinHasFrame = true;
+    ui.compWinLastFrameSrc = url;
+    const liveImg = $('compWinImg');
+    if (liveImg) {
+      liveImg.src = url;
+    } else if ($('dlgComputer')?.open) {
+      renderComputerWindow();
+    }
+  };
+  pre.onerror = () => {
+    compWinFrameBusy = false;
+  };
+  pre.src = url;
+}
+
+async function refreshComputerWindowStatus(botId = ui.compWinBotId) {
+  if (!botId) return;
+  try {
+    const res = await api('/api/computer/browser', { botId, action: 'status' });
+    ui.compWinStatus = res;
+    if (res.running || res.screenshotPath) {
+      preloadComputerLiveFrame(botId, { fresh: Boolean(res.running) });
+    }
+    if ($('dlgComputer')?.open && !hasActiveInputInside($('dlgComputer'))) {
+      renderComputerWindow();
+    }
+  } catch {
+    // ignore transient status error
+  }
+}
+
+function openComputerWindow(botId) {
+  const b = getBot(botId) || getSelected()?.bot || (getSelected()?.type === 'bot' ? getSelected().item : null);
+  if (!b) return;
+  ui.compWinBotId = b.id;
+  ui.compWinHasFrame = Boolean(b.computer?.lastScreenPath);
+  ui.compWinLastFrameSrc = b.computer?.lastScreenPath
+    ? withTokenUrl(`/api/artifact-embed?path=${encodeURIComponent(b.computer.lastScreenPath)}`)
+    : '';
+  ui.compWinMaskInput = false;
+  renderComputerWindow();
+  openDlg('dlgComputer');
+  refreshComputerWindowStatus(b.id);
+
+  stopComputerWindowStream();
+  compWinStreamTimer = setInterval(() => {
+    const dlg = $('dlgComputer');
+    if (!dlg || !dlg.open || document.hidden) {
+      if (!dlg?.open) stopComputerWindowStream();
+      return;
+    }
+    const curBot = getBot(ui.compWinBotId);
+    if (!curBot) return;
+    if (ui.compWinStatus?.running || curBot.status === 'working') {
+      preloadComputerLiveFrame(curBot.id, { fresh: true });
+    }
+  }, 950);
+}
+
+function renderComputerWindow() {
+  const body = $('dlgComputerBody');
+  if (!body) return;
+  const bot = getBot(ui.compWinBotId);
+  if (!bot) return;
+  const comp = bot.computer || { mode: 'workspace', status: 'idle' };
+  const st = ui.compWinStatus?.botId === bot.id ? ui.compWinStatus : null;
+  const currentUrl =
+    (st?.url && st.url !== 'about:blank' ? st.url : '') ||
+    comp.currentUrl ||
+    '';
+  const tabs = st?.tabs || [];
+  const isStandalone = window.location.pathname === '/computer';
+  const pendingTko = (snapshot?.takeovers || []).find((tk) => tk.botId === bot.id && tk.status === 'pending');
+  const frameSrc =
+    ui.compWinLastFrameSrc ||
+    (comp.lastScreenPath ? withTokenUrl(`/api/artifact-embed?path=${encodeURIComponent(comp.lastScreenPath)}`) : '');
+  const liveConv = bot.activeConversationId && !String(bot.activeConversationId).startsWith('dry_') ? bot.activeConversationId : '';
+
+  const statusText = pendingTko
+    ? 'Sign-in needed'
+    : bot.status === 'working'
+      ? bot.statusText || 'Working…'
+      : st?.running
+        ? 'Live browser'
+        : comp.mode === 'off'
+          ? 'Off'
+          : 'Ready';
+
+  body.innerHTML = `
+    <header class="gb-cwin-head">
+      <div class="gb-cwin-title-wrap">
+        ${mascotSvg(bot.mascot, bot.color, 24)}
+        <div>
+          <h2 id="dlgComputerTitle" class="gb-cwin-title">${esc(bot.name)}'s Computer</h2>
+          <div class="gb-cwin-sub">${esc(friendlyComputerMode(comp.mode || 'workspace'))} · ${esc(statusText)}</div>
+        </div>
+      </div>
+
+      <form id="formCompWinUrl" class="gb-cwin-urlbar">
+        <button type="button" class="gb-mini-btn" data-cwin-act="back" title="Back" aria-label="Back" ${comp.mode === 'off' ? 'disabled' : ''}>←</button>
+        <button type="button" class="gb-mini-btn" data-cwin-act="forward" title="Forward" aria-label="Forward" ${comp.mode === 'off' ? 'disabled' : ''}>→</button>
+        <button type="button" class="gb-mini-btn" data-cwin-act="reload" title="Reload" aria-label="Reload" ${comp.mode === 'off' ? 'disabled' : ''}>${iconSvg('refresh', 12)}</button>
+        <label for="compWinUrlInput" class="visually-hidden">Address or search query</label>
+        <input
+          type="text"
+          id="compWinUrlInput"
+          class="gb-cwin-url-input gb-mono"
+          value="${esc(currentUrl)}"
+          placeholder="Enter a URL or search query to open in ${esc(bot.name)}'s browser…"
+          ${comp.mode === 'off' ? 'disabled' : ''}
+        />
+        <button type="submit" class="gb-btn gb-btn-sm" ${comp.mode === 'off' ? 'disabled' : ''}>Go</button>
+      </form>
+
+      <div class="gb-cwin-actions">
+        ${
+          pendingTko
+            ? `<button type="button" class="gb-btn gb-btn-primary gb-btn-sm" data-resolve-tko="${esc(pendingTko.id)}" data-tko-status="completed">Done — Continue</button>`
+            : ''
+        }
+        ${
+          !isStandalone
+            ? `<button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnPopOutComputer" title="Pop out in a separate window">${iconSvg('external', 12)}<span>Pop out</span></button>`
+            : ''
+        }
+        ${liveConv ? `<button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-open-conv="${esc(liveConv)}" title="View raw Antigravity transcript">Logs</button>` : ''}
+        ${
+          !isStandalone
+            ? `<button type="button" class="gb-icon-btn" id="btnCloseComputerWin" aria-label="Close Computer window">${iconSvg('close', 15)}</button>`
+            : ''
+        }
+      </div>
+    </header>
+
+    ${
+      tabs.length > 1
+        ? `<div class="gb-cwin-tabs" role="tablist" aria-label="Browser tabs">
+            ${tabs
+              .map(
+                (t) => `<button type="button" class="gb-cwin-tab ${t.active ? 'active' : ''}" data-cwin-tab="${esc(t.id)}" role="tab" aria-selected="${Boolean(t.active)}">
+                  ${iconSvg('globe', 11)}
+                  <span>${esc((t.title || t.url || 'Tab').slice(0, 34))}</span>
+                </button>`
+              )
+              .join('')}
+            <button type="button" class="gb-mini-btn" data-cwin-act="new_tab" title="New tab" aria-label="New tab">${iconSvg('plus', 12)}</button>
+          </div>`
+        : ''
+    }
+
+    <div class="gb-cwin-stage" id="compWinStage" tabindex="0" aria-label="Interactive browser screen for ${esc(bot.name)}">
+      ${
+        frameSrc
+          ? `<div class="gb-cwin-canvas-wrap" id="compWinCanvasWrap">
+              <img id="compWinImg" src="${esc(frameSrc)}" alt="${esc(bot.name)} live screen" draggable="false" />
+              <span class="gb-cwin-ripple" id="compWinRipple" hidden></span>
+            </div>`
+          : `<div class="gb-cwin-empty" id="compWinEmpty">
+              ${mascotSvg(bot.mascot, bot.color, 52)}
+              <h3>${esc(comp.mode === 'off' ? `${bot.name}'s computer is set to Chat only` : `${bot.name}'s Browser & Computer`)}</h3>
+              <p>${esc(
+                comp.mode === 'off'
+                  ? 'Switch Works on to Bot Computer in the details panel when you want this Bot to browse websites or run scripts.'
+                  : `Ask ${bot.name} in chat to browse any website, or launch a browser session right here and click, scroll, or sign in directly.`
+              )}</p>
+              ${
+                comp.mode !== 'off'
+                  ? `<div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:4px">
+                      <button type="button" class="gb-btn gb-btn-primary" data-cwin-launch="https://duckduckgo.com">${iconSvg('globe', 13)}<span>Start Browser</span></button>
+                      ${comp.mode === 'host' && comp.hostConsentGrantedAt ? `<button type="button" class="gb-btn" id="btnCaptureHostScreen">Capture This Mac</button>` : ''}
+                    </div>`
+                  : ''
+              }
+            </div>`
+      }
+    </div>
+
+    ${
+      comp.mode !== 'off'
+        ? `<footer class="gb-cwin-foot">
+            <span class="gb-cwin-hint">${iconSvg('monitor', 12)}<span>Interactive control active — click or scroll on screen, or send text to the focused input:</span></span>
+            <form id="formCompWinType" class="gb-cwin-typebar">
+              <label for="compWinTypeInput" class="visually-hidden">Type or paste text into page</label>
+              <input
+                type="${ui.compWinMaskInput ? 'password' : 'text'}"
+                id="compWinTypeInput"
+                class="gb-input"
+                autocomplete="off"
+                placeholder="Type or paste text / password into focused field…"
+              />
+              <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnToggleMaskCompInput" title="Mask text (for passwords)">${ui.compWinMaskInput ? 'Show' : 'Mask'}</button>
+              <button type="submit" class="gb-btn gb-btn-sm">Type</button>
+              <button type="button" class="gb-btn gb-btn-primary gb-btn-sm" id="btnCompWinTypeEnter">Type + Enter</button>
+            </form>
+          </footer>`
+        : ''
+    }
+  `;
 }

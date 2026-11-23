@@ -132,6 +132,15 @@ function formatRecentGroupTranscript(state, group, limit = 12, afterTimestamp = 
   return lines.join('\n');
 }
 
+function formatRecentDirectTranscript(thread, bot, limit = 8) {
+  const msgs = (thread?.messages || []).filter((m) => (m.role === 'user' || m.role === 'bot') && m.text);
+  if (msgs.length <= 1) return '';
+  // Exclude the very last user message if it matches the prompt currently being sent
+  const prior = msgs.slice(0, -1).slice(-limit);
+  if (!prior.length) return '';
+  return prior.map((m) => `${m.role === 'user' ? 'User' : bot.name}: ${m.text}`).join('\n');
+}
+
 function refreshBotStatus(state, botId) {
   const bot = findBot(state, botId);
   if (!bot) return;
@@ -484,12 +493,14 @@ export async function launchBotTurn({
   const currentDigest = computePersonaDigest(bot, state.sharedMemory, { section, everyBotRules });
 
   if (isDryRun()) {
-    const existingId =
+    const rawExistingId =
       !routineId && !group
         ? subthread
           ? subthread.activeConversationId
           : bot.activeConversationId
         : null;
+    const existingId =
+      rawExistingId && state.conversationBindings?.[rawExistingId]?.model === model ? rawExistingId : null;
     const conversationId = existingId || `dry_${shortId('conv')}`;
     const turnId = shortId('turn');
     const { result: worklogEntry } = appendBotWorklog(bot.id, {
@@ -518,6 +529,7 @@ export async function launchBotTurn({
         botId: bot.id,
         groupId: group?.id || null,
         subthreadId: subthread?.id || null,
+        model,
         kind: routineId ? 'routine' : senderBot ? 'handoff' : group ? 'group' : subthread ? 'subthread' : 'direct',
         routineAccess: routineId ? routineAccess : 'standard',
         background: true,
@@ -570,7 +582,7 @@ export async function launchBotTurn({
   let reusedThread = false;
   let apiRes = null;
 
-  const existingId =
+  const candidateId =
     reuseThread && !routineId
       ? group
         ? group.conversations?.[bot.id] || null
@@ -578,6 +590,8 @@ export async function launchBotTurn({
           ? subthread.activeConversationId || null
           : bot.activeConversationId || null
       : null;
+  const existingId =
+    candidateId && state.conversationBindings?.[candidateId]?.model === model ? candidateId : null;
 
   if (existingId) {
     const existingBinding = state.conversationBindings?.[existingId];
@@ -624,7 +638,12 @@ export async function launchBotTurn({
   }
 
   if (!conversationId) {
-    const fullPrompt = buildBotRunPrompt(bot, prompt, {
+    const activeThreadObj = subthread || (!group && !routineId ? bot : null);
+    const priorDirectHistory = activeThreadObj ? formatRecentDirectTranscript(activeThreadObj, bot, 8) : '';
+    const promptWithRolloverContext = priorDirectHistory
+      ? `[Recent chat history]\n${priorDirectHistory}\n\n${prompt}`
+      : prompt;
+    const fullPrompt = buildBotRunPrompt(bot, promptWithRolloverContext, {
       routineName,
       skillSlug,
       sharedMemory: state.sharedMemory,
@@ -690,6 +709,7 @@ export async function launchBotTurn({
       botId: bot.id,
       groupId: group?.id || null,
       subthreadId: subthread?.id || null,
+      model,
       kind: routineId ? 'routine' : senderBot ? 'handoff' : group ? 'group' : subthread ? 'subthread' : 'direct',
       routineAccess: routineId ? routineAccess : 'standard',
       background: true,

@@ -201,15 +201,27 @@ export function resolveStudioProjectId() {
   return process.env.ANTIGRAVITY_PROJECT_ID?.trim() || null;
 }
 
+const MODEL_ALIASES = {
+  hydrogen: 'gemini-4-hydrogen-low',
+  'hydrogen-low': 'gemini-4-hydrogen-low',
+  hydrogen_low: 'gemini-4-hydrogen-low',
+  'hydrogen-medium': 'gemini-4-hydrogen-medium',
+  hydrogen_medium: 'gemini-4-hydrogen-medium',
+  'hydrogen-high': 'gemini-4-hydrogen-high',
+  hydrogen_high: 'gemini-4-hydrogen-high',
+  'hydrogen-xhigh': 'gemini-4-hydrogen-xhigh',
+  hydrogen_xhigh: 'gemini-4-hydrogen-xhigh'
+};
+
 /**
- * Resolves the model tier passed to `agentapi`. Defaults to Antigravity's
- * scaled `pro` tier so conversational configuration stays reliable.
+ * Resolves the model passed to `agentapi`. Defaults to Antigravity's fast,
+ * lightweight Gemini 4 Hydrogen (Low) model (`gemini-4-hydrogen-low`).
  */
 export function resolveModel(bot) {
   const override = process.env.GRAVITYBOT_DEFAULT_MODEL?.trim();
   const raw = String(bot?.model || 'auto').trim();
-  if (!raw || raw === 'auto' || raw === 'default') return override || 'pro';
-  return raw;
+  if (!raw || raw === 'auto' || raw === 'default') return override || 'gemini-4-hydrogen-low';
+  return MODEL_ALIASES[raw.toLowerCase()] || raw;
 }
 
 export function resolveTimezone(settings = {}) {

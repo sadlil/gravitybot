@@ -289,7 +289,12 @@ export function upsertBot(input = {}) {
     if (input.skills !== undefined) bot.skills = toStringList(input.skills);
     if (input.tools !== undefined && toStringList(input.tools).length) bot.tools = toStringList(input.tools);
     if (input.model !== undefined) {
+      const prevModel = bot.model;
       bot.model = input.model === 'auto' || input.model === 'default' ? 'auto' : String(input.model).trim();
+      if (prevModel !== bot.model) {
+        bot.activeConversationId = null;
+        for (const st of bot.subthreads || []) st.activeConversationId = null;
+      }
     }
     if (input.pinned !== undefined) bot.pinned = Boolean(input.pinned);
     if (input.hidden !== undefined) bot.hidden = Boolean(input.hidden);

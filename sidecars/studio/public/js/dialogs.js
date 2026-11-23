@@ -167,7 +167,16 @@ function openEditBotDlg(botId, { expandAdvanced = false } = {}) {
   if ($('formBot')) $('formBot').hidden = false;
   if ($('dlgBotCard')) $('dlgBotCard').classList.add('gb-dlg-sm');
   if ($('botDlgInstructions')) $('botDlgInstructions').value = bot.instructions || '';
-  if ($('botDlgModel')) $('botDlgModel').value = ['auto', 'pro', 'flash', 'flash_lite'].includes(bot.model) ? bot.model : 'auto';
+  const knownModels = [
+    'auto',
+    'gemini-4-hydrogen-low',
+    'gemini-4-hydrogen-medium',
+    'gemini-4-hydrogen-high',
+    'flash_lite',
+    'flash',
+    'pro'
+  ];
+  if ($('botDlgModel')) $('botDlgModel').value = knownModels.includes(bot.model) ? bot.model : 'auto';
   if ($('botDlgAntiJobs')) $('botDlgAntiJobs').value = (bot.antiJobs || []).join('\n');
   if ($('botDlgBoundaries')) $('botDlgBoundaries').value = (bot.approvalBoundaries || []).join('\n');
   if ($('botDlgNotifications')) $('botDlgNotifications').checked = bot.notifications !== false;

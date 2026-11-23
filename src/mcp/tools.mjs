@@ -112,7 +112,11 @@ export function buildMcpTools() {
           role: { type: 'string', description: 'Alias for label.' },
           sectionId: { type: ['string', 'null'], description: 'Section ID or name to group this Bot under (null to unassign).' },
           pinned: { type: 'boolean', description: 'Pin and highlight this Bot at the top of the sidebar.' },
-          model: { type: 'string', description: 'Model tier ("auto", "pro", "flash", "flash_lite") or model ID.' },
+          model: {
+            type: 'string',
+            description:
+              'Model tier or ID ("auto" defaults to fast "gemini-4-hydrogen-low"; also supports "gemini-4-hydrogen-medium", "gemini-4-hydrogen-high", "flash_lite", "flash", "pro").'
+          },
           instructions: { type: 'string', description: 'Bot job and working instructions.' },
           antiJobs: { type: 'array', items: { type: 'string' }, description: 'Actions the Bot must never take.' },
           approvalBoundaries: { type: 'array', items: { type: 'string' }, description: 'Actions that require user approval first.' },

@@ -65,6 +65,57 @@ function resolveAgentApiBinary() {
   return 'agentapi';
 }
 
+export function canExecAgentApiLocally() {
+  return Boolean(isDryRun() || process.env.ANTIGRAVITY_LS_ADDRESS?.trim());
+}
+
+export function formatAgentApiError(err, stdout = '', stderr = '') {
+  const tryJsonError = (txt) => {
+    const t = String(txt || '').trim();
+    if (!t) return '';
+    try {
+      const parsed = JSON.parse(t);
+      if (parsed?.error) return String(parsed.error).trim();
+      if (parsed?.message) return String(parsed.message).trim();
+    } catch {
+      const m = /"error"\s*:\s*"([^"]+)"/.exec(t);
+      if (m) return m[1].trim();
+    }
+    return '';
+  };
+
+  let raw =
+    tryJsonError(stdout) ||
+    tryJsonError(stderr) ||
+    String(stderr || '')
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l && !/^Command failed:/i.test(l))
+      .slice(0, 2)
+      .join(' ') ||
+    '';
+
+  if (!raw && err) {
+    if (err.killed || /ETIMEDOUT/i.test(String(err.code || err.message || ''))) {
+      raw = 'Antigravity took too long to respond.';
+    } else if (err.code === 'ENOENT') {
+      raw = 'Could not find the Antigravity agentapi CLI.';
+    } else {
+      const firstLine = String(err.message || '')
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .find((l) => l && !/^Command failed:/i.test(l));
+      raw = firstLine || 'Could not reach Antigravity.';
+    }
+  }
+
+  if (/ANTIGRAVITY_LS_ADDRESS is not set/i.test(raw)) {
+    return 'Antigravity connection unavailable — make sure GravityBot Studio is open.';
+  }
+  const clean = String(raw || 'Could not reach Antigravity.').replace(/\s+/g, ' ').trim();
+  return clean.length > 220 ? `${clean.slice(0, 217)}…` : clean;
+}
+
 export function execAgentApi(args, { timeoutMs = 15000 } = {}) {
   return new Promise((resolvePromise) => {
     const studioProjectId = resolveStudioProjectId();
@@ -88,7 +139,11 @@ export function execAgentApi(args, { timeoutMs = 15000 } = {}) {
 
     execFile(file, finalArgs, { encoding: 'utf-8', env, timeout: timeoutMs }, (err, stdout, stderr) => {
       if (err) {
-        resolvePromise({ ok: false, error: err.message, stderr: stderr ? String(stderr).trim() : undefined });
+        resolvePromise({
+          ok: false,
+          error: formatAgentApiError(err, stdout, stderr),
+          stderr: stderr ? String(stderr).trim().slice(0, 400) : undefined
+        });
         return;
       }
       const trimmed = String(stdout || '').trim();
@@ -540,6 +595,9 @@ export function syncPendingTurns() {
       if (t.status === 'running' && t.activityMsgId) activeActivityIds.add(t.activityMsgId);
     }
   }
+  for (const d of latest.pendingDispatches || []) {
+    if (d?.activityMsgId) activeActivityIds.add(d.activityMsgId);
+  }
   const orphanedBotIds = new Set();
   const hasOrphan = (thread) =>
     (thread?.messages || []).some(
@@ -605,7 +663,8 @@ export async function launchBotTurn({
   taskLinkMsgId = null,
   hopCount = 0,
   reuseThread = true,
-  trigger = 'chat'
+  trigger = 'chat',
+  existingActivityMsgId = null
 }) {
   const state = loadState();
   syncAllBotAgents(state);
@@ -632,12 +691,15 @@ export async function launchBotTurn({
           : `[Bot] ${bot.name}`);
 
   const startedAt = nowIso();
-  const { result: activityMsg } = appendMessage(targetThreadId, {
+  const existingActMsg = existingActivityMsgId
+    ? findThread(state, targetThreadId)?.thread?.messages?.find((m) => m.id === existingActivityMsgId) || null
+    : null;
+  const activityMsg = existingActMsg || appendMessage(targetThreadId, {
     role: 'activity',
     fromBotId: bot.id,
     text: '',
     activity: { state: 'working', startedAt, finishedAt: null, steps: [] }
-  });
+  }).result;
 
   mutateState((s) => {
     const b = findBot(s, bot.id);
@@ -648,6 +710,54 @@ export async function launchBotTurn({
       b.updatedAt = startedAt;
     }
   });
+
+  // When invoked from an MCP server process that lacks Antigravity LS env vars,
+  // enqueue the turn in PLUGIN_DATA state so the running Studio sidecar executes it natively.
+  if (!canExecAgentApiLocally()) {
+    const dispatchId = shortId('dsp');
+    mutateState((s) => {
+      if (!Array.isArray(s.pendingDispatches)) s.pendingDispatches = [];
+      s.pendingDispatches.push({
+        id: dispatchId,
+        enqueuedAt: startedAt,
+        activityMsgId: activityMsg.id,
+        params: {
+          botId: bot.id,
+          prompt,
+          title,
+          skillSlug,
+          modelOverride,
+          routineName,
+          routineId,
+          runId,
+          routineAccess,
+          webhookPayload,
+          quietWhenIdle,
+          previousRunSummary,
+          senderBotId,
+          groupId,
+          subthreadId,
+          originThreadId,
+          taskLinkMsgId,
+          hopCount,
+          reuseThread,
+          trigger
+        }
+      });
+      if (s.pendingDispatches.length > 50) {
+        s.pendingDispatches = s.pendingDispatches.slice(-50);
+      }
+    });
+    return {
+      ok: true,
+      queued: true,
+      dispatchId,
+      botId: bot.id,
+      botName: bot.name,
+      model,
+      projectId: resolveStudioProjectId()
+    };
+  }
 
   const section = bot.sectionId ? (state.sections || []).find((s) => s.id === bot.sectionId) || null : null;
   const everyBotRules = state.settings?.everyBotRules || '';
@@ -922,6 +1032,31 @@ export async function launchBotTurn({
     projectId: resolveStudioProjectId(),
     apiResult: apiRes
   };
+}
+
+export async function drainPendingDispatches() {
+  if (!canExecAgentApiLocally()) return [];
+  const state = loadState();
+  if (!Array.isArray(state.pendingDispatches) || state.pendingDispatches.length === 0) return [];
+  let claimed = [];
+  mutateState((s) => {
+    if (!Array.isArray(s.pendingDispatches) || s.pendingDispatches.length === 0) return;
+    claimed = s.pendingDispatches.splice(0, s.pendingDispatches.length);
+  });
+  const launched = [];
+  for (const item of claimed) {
+    if (!item?.params?.botId) continue;
+    try {
+      const res = await launchBotTurn({
+        ...item.params,
+        existingActivityMsgId: item.activityMsgId || null
+      });
+      launched.push(res);
+    } catch (err) {
+      console.error('[gravitybot] pending dispatch error:', err);
+    }
+  }
+  return launched;
 }
 
 export const launchBotConversation = launchBotTurn;

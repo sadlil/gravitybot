@@ -2,7 +2,7 @@
 
 import { loadState, mutateState, tidyAllBotsMemories } from '../store/index.mjs';
 import { matchesCron, routineTimezone } from './cron.mjs';
-import { runRoutineNow, syncPendingTurns } from '../runtime/executor.mjs';
+import { drainPendingDispatches, runRoutineNow, syncPendingTurns } from '../runtime/executor.mjs';
 
 export class RoutineScheduler {
   #cronTimer = null;
@@ -29,6 +29,9 @@ export class RoutineScheduler {
         } catch (err) {
           console.error('[gravitybot scheduler] sync error:', err);
         }
+        drainPendingDispatches().catch((err) => {
+          console.error('[gravitybot scheduler] dispatch error:', err);
+        });
       }, syncIntervalMs);
       this.#syncTimer.unref?.();
     }

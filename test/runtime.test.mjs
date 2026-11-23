@@ -26,7 +26,10 @@ const { parseTranscriptTurns } = await import('../src/runtime/transcript.mjs');
 const {
   cancelThreadTurns,
   delegateTaskToSubthread,
+  drainPendingDispatches,
   findMentionedBots,
+  formatAgentApiError,
+  handoffBetweenBots,
   sendChatMessage,
   syncConversationTranscript,
   syncPendingTurns
@@ -328,4 +331,52 @@ test('stopped silent turns and orphaned working activities finalize cleanly inst
   assert.equal(finalBot.status, 'idle');
   assert.equal(finalBot.messages.find((m) => m.id === stopAct.id)?.activity?.state, 'done');
   assert.equal(finalBot.messages.find((m) => m.id === orphanAct.id)?.activity?.state, 'done');
+});
+
+test('MCP bot-to-bot handoff queues cleanly when LS env is absent, drains in sidecar, and formats agentapi errors concisely', async () => {
+  // 1. Verbose execFile error never leaks full CLI args or system prompt
+  const concise = formatAgentApiError(
+    new Error('Command failed: /bin/agentapi new-conversation --profile=bot-pixel -- <identity>HUGE PROMPT</identity>'),
+    '{"error":"ANTIGRAVITY_LS_ADDRESS is not set"}',
+    ''
+  );
+  assert.doesNotMatch(concise, /Command failed:/);
+  assert.doesNotMatch(concise, /HUGE PROMPT/);
+  assert.match(concise, /GravityBot Studio is open/i);
+
+  // 2. Simulate MCP process (non-dry-run without ANTIGRAVITY_LS_ADDRESS) calling handoffBetweenBots
+  const { result: sender } = upsertBot({ name: 'SenderBot', instructions: 'Delegate tasks.' });
+  const { result: receiver } = upsertBot({ name: 'ReceiverBot', instructions: 'Handle delegated tasks.' });
+
+  const prevDry = process.env.GRAVITYBOT_DRY_RUN;
+  const prevAddr = process.env.ANTIGRAVITY_LS_ADDRESS;
+  delete process.env.GRAVITYBOT_DRY_RUN;
+  delete process.env.ANTIGRAVITY_LS_ADDRESS;
+  try {
+    const handoffRes = await handoffBetweenBots({
+      fromBotId: sender.id,
+      toBotId: receiver.id,
+      message: 'Please run hourly health check',
+      expectReply: true
+    });
+    assert.equal(handoffRes.ok, true);
+    assert.equal(handoffRes.launch.queued, true);
+    assert.equal(loadState().pendingDispatches.length, 1);
+    // Zero error messages dumped onto recipient Bot
+    const recvBeforeDrain = findBot(loadState(), receiver.id);
+    assert.equal(recvBeforeDrain.messages.some((m) => m.kind === 'error'), false);
+  } finally {
+    if (prevDry !== undefined) process.env.GRAVITYBOT_DRY_RUN = prevDry;
+    if (prevAddr !== undefined) process.env.ANTIGRAVITY_LS_ADDRESS = prevAddr;
+  }
+
+  // 3. Studio sidecar drains pendingDispatches and wakes ReceiverBot cleanly (in dry-run mode)
+  const drained = await drainPendingDispatches();
+  assert.equal(drained.length, 1);
+  assert.equal(drained[0].ok, true);
+  assert.equal(loadState().pendingDispatches.length, 0);
+  await wait(140);
+  const recvAfter = findBot(loadState(), receiver.id);
+  assert.equal(recvAfter.status, 'idle');
+  assert.equal(recvAfter.messages.some((m) => m.kind === 'error'), false);
 });

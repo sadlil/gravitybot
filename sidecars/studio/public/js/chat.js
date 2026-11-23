@@ -34,6 +34,18 @@ function getEffectiveModelForThread(cur = getSelected()) {
   return b?.model || 'auto';
 }
 
+const COMPUTER_MODE_NAMES = {
+  off: 'Chat only',
+  browser: 'Browser & Drive',
+  workspace: 'Bot Computer',
+  host: 'This Mac',
+  container: 'Container / SSH'
+};
+
+function friendlyComputerMode(mode) {
+  return COMPUTER_MODE_NAMES[mode] || 'Bot Computer';
+}
+
 function renderChatMoreMenu(cur) {
   const menu = $('chatMoreMenu');
   if (!menu || !cur) return;
@@ -43,6 +55,7 @@ function renderChatMoreMenu(cur) {
 
   rows.push({ action: 'find-chat', icon: 'search', label: 'Find in chat', kbd: '⌘F' });
   if (type !== 'group' && ownerBot) {
+    rows.push({ action: 'open-computer', icon: 'monitor', label: 'Computer & files' });
     rows.push({ action: 'new-topic', icon: 'plus', label: 'New topic', kbd: '⌘T' });
     rows.push({ action: 'schedule-bot', icon: 'clock', label: 'Schedules' });
   }
@@ -78,11 +91,30 @@ function renderComposerToolsMenu(cur) {
   if (!menu || !cur) return;
   const ownerBot = cur.bot || (cur.type === 'bot' ? cur.item : null);
   const skills = snapshot?.skills || [];
+  const isAdvanced = snapshot?.settings?.interfaceMode === 'advanced';
   const parts = [];
 
   if (ownerBot) {
+    parts.push(`<button type="button" class="gb-menu-item" data-composer-tool="open-computer"><span class="gb-menu-label">${iconSvg('monitor', 14)}<span>Computer &amp; files</span></span></button>`);
     parts.push(`<button type="button" class="gb-menu-item" data-composer-tool="new-topic"><span class="gb-menu-label">${iconSvg('plus', 14)}<span>New topic</span></span><kbd>⌘T</kbd></button>`);
     parts.push(`<button type="button" class="gb-menu-item" data-composer-tool="schedule"><span class="gb-menu-label">${iconSvg('clock', 14)}<span>Schedule check-in</span></span></button>`);
+  }
+  if (ownerBot && cur.type !== 'group' && (isAdvanced || cur.item.computerOverride)) {
+    const botMode = ownerBot.computer?.mode || 'workspace';
+    const override = cur.item.computerOverride || '';
+    const botOff = botMode === 'off';
+    parts.push('<div class="gb-menu-sep"></div>');
+    parts.push('<div class="gb-menu-heading">Works on (this chat)</div>');
+    parts.push(
+      `<button type="button" class="gb-menu-item ${!override ? 'active' : ''}" data-thread-comp="follow"><span class="gb-menu-label"><span>Follow ${esc(ownerBot.name)} (${esc(friendlyComputerMode(botMode))})</span></span>${!override ? iconSvg('check', 13) : ''}</button>`
+    );
+    for (const [mId, mLabel] of Object.entries(COMPUTER_MODE_NAMES)) {
+      if (mId === botMode) continue;
+      const disabled = botOff && mId !== 'off';
+      parts.push(
+        `<button type="button" class="gb-menu-item ${override === mId ? 'active' : ''}" data-thread-comp="${esc(mId)}" ${disabled ? 'disabled title="Turn on this Bot\'s computer first"' : ''}><span class="gb-menu-label"><span>${esc(mLabel)}</span></span>${override === mId ? iconSvg('check', 13) : ''}</button>`
+      );
+    }
   }
   if (skills.length) {
     if (parts.length) parts.push('<div class="gb-menu-sep"></div>');
@@ -154,7 +186,12 @@ function renderChatHead() {
   statusEl.className = 'gb-head-status-pill';
   if (ownerBot) {
     const pending = pendingApprovalsForBot(ownerBot.id).length;
-    if (pending) {
+    const pendingTko = (snapshot?.takeovers || []).filter((tk) => tk.botId === ownerBot.id && tk.status === 'pending');
+    if (pendingTko.length) {
+      statusEl.textContent = pendingTko[0].kind === 'payment' ? 'Payment needed' : 'Sign-in needed';
+      statusEl.classList.add('attention');
+      statusEl.hidden = false;
+    } else if (pending) {
       statusEl.textContent = 'Needs your OK';
       statusEl.classList.add('attention');
       statusEl.hidden = false;
@@ -221,7 +258,12 @@ function renderActivityRow(m) {
         open
           ? `<div class="gb-act-steps">${
               steps.length
-                ? steps.map((s) => `<div class="gb-act-step">${iconSvg('dot', 9)}<span>${esc(s.label)}</span></div>`).join('')
+                ? steps
+                    .map((s) => {
+                      const sIcon = s.kind === 'browser' ? 'globe' : s.kind === 'command' ? 'terminal' : s.kind === 'file' ? 'file' : 'dot';
+                      return `<div class="gb-act-step">${iconSvg(sIcon, sIcon === 'dot' ? 9 : 11)}<span>${esc(s.label)}</span></div>`;
+                    })
+                    .join('')
                 : `<div class="gb-act-step"><span>${working ? 'Getting started…' : 'No steps recorded.'}</span></div>`
             }</div>`
           : ''
@@ -292,6 +334,45 @@ function renderReceiptCard(m) {
             : r
               ? `<button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-undo-receipt="${esc(r.id)}">${iconSvg('undo', 12)}<span>Undo</span></button>`
               : ''
+        }
+      </div>
+    </div>
+  `;
+}
+
+function renderTakeoverCard(m) {
+  const tk = (snapshot?.takeovers || []).find((x) => x.id === m.takeoverId);
+  if (!tk) return '';
+  const pending = tk.status === 'pending';
+  const statusLabel = pending ? 'Waiting for you' : tk.status === 'dismissed' ? 'Dismissed' : 'Completed';
+  const statusCls = pending ? 'pending' : tk.status === 'dismissed' ? 'denied' : 'allowed';
+  const shotUrl = tk.screenshotPath
+    ? withTokenUrl(`/api/artifact-embed?path=${encodeURIComponent(tk.screenshotPath)}`)
+    : '';
+  const convId = tk.conversationId && !String(tk.conversationId).startsWith('dry_') ? tk.conversationId : '';
+
+  return `
+    <div class="gb-approval-card gb-takeover-card ${statusCls}">
+      <div class="gb-apr-head">
+        <span class="gb-apr-title">${iconSvg('globe', 15)}<span>${esc(tk.title || 'Sign in needed')}</span></span>
+        <span class="gb-apr-status ${statusCls}">${iconSvg(pending ? 'alert' : 'check', 11)}<span>${esc(statusLabel)}</span></span>
+      </div>
+      <div class="gb-apr-body">
+        ${shotUrl ? `<div class="gb-takeover-shot"><img src="${esc(shotUrl)}" alt="Paused browser view for ${esc(tk.origin || tk.title)}" loading="lazy" /></div>` : ''}
+        ${tk.origin ? `<div class="gb-apr-target">${esc(tk.origin)}</div>` : ''}
+        ${tk.reason ? `<div class="gb-apr-reason" dir="auto">${esc(tk.reason)}</div>` : ''}
+        ${
+          pending
+            ? `<div class="gb-apr-actions">
+                ${
+                  convId
+                    ? `<button type="button" class="gb-btn gb-btn-sm" data-open-conv="${esc(convId)}">${iconSvg('external', 12)}<span>Open &amp; take control</span></button>`
+                    : `<button type="button" class="gb-btn gb-btn-sm" data-open-comp-tab="${esc(tk.botId)}">${iconSvg('monitor', 12)}<span>Open Computer</span></button>`
+                }
+                <button type="button" class="gb-btn gb-btn-primary gb-btn-sm" data-resolve-tko="${esc(tk.id)}" data-tko-status="completed">Done — Continue</button>
+                <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-resolve-tko="${esc(tk.id)}" data-tko-status="dismissed">Dismiss</button>
+              </div>`
+            : ''
         }
       </div>
     </div>
@@ -475,6 +556,7 @@ function renderTranscript(forceScroll = false) {
   const msgs = item.messages || [];
 
   const aprSnap = (snapshot?.approvals || []).filter((a) => a.botId === ownerBot?.id || a.threadId === item.id);
+  const tkoSnap = (snapshot?.takeovers || []).filter((t) => t.botId === ownerBot?.id || t.threadId === item.id);
   const qSnap = (snapshot?.questions || []).filter((q) => q.threadId === item.id || q.botId === ownerBot?.id);
   const rcptSnap = (snapshot?.receipts || []).filter((r) => r.botId === ownerBot?.id || r.threadId === item.id);
   const anchor = ui.unreadAnchor?.threadId === item.id ? ui.unreadAnchor : null;
@@ -482,6 +564,7 @@ function renderTranscript(forceScroll = false) {
     item.id,
     msgs,
     aprSnap.map((a) => [a.id, a.status, a.decision, a.savedRuleId]),
+    tkoSnap.map((t) => [t.id, t.status, t.screenshotPath]),
     qSnap.map((q) => [q.id, q.status, q.answer]),
     rcptSnap.map((r) => [r.id, r.undone]),
     [...ui.expandedAct],
@@ -524,6 +607,7 @@ function renderTranscript(forceScroll = false) {
 
     if (m.role === 'activity') { html += renderActivityRow(m); continue; }
     if (m.role === 'approval') { html += renderApprovalCard(m); continue; }
+    if (m.role === 'takeover') { html += renderTakeoverCard(m); continue; }
     if (m.role === 'question') { html += renderQuestionCard(m); continue; }
     if (m.role === 'task_link') { html += renderTaskLinkCard(m); continue; }
     if (m.role === 'receipt') { html += renderReceiptCard(m); continue; }
@@ -599,6 +683,11 @@ function renderTranscript(forceScroll = false) {
 function renderComposerChips() {
   const cur = getSelected();
   const chips = [];
+  if (cur && cur.type !== 'group' && cur.item.computerOverride) {
+    chips.push(
+      `<span class="gb-chip">${iconSvg('monitor', 12)} <span>This chat: <strong>${esc(friendlyComputerMode(cur.item.computerOverride))}</strong></span> <button type="button" data-clear-comp-override="1" aria-label="Follow Bot computer setting">${iconSvg('close', 12)}</button></span>`
+    );
+  }
   if (ui.skillSlug) {
     const sk = (snapshot?.skills || []).find((s) => s.slug === ui.skillSlug);
     chips.push(`<span class="gb-chip">Using skill: <strong>${esc(sk?.title || ui.skillSlug)}</strong> <button type="button" data-clear-skill="1" aria-label="Remove skill">${iconSvg('close', 12)}</button></span>`);

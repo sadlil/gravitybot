@@ -6,8 +6,81 @@ import { basename, dirname, join } from 'node:path';
 import { cleanReplyText, getCandidateBrainDirs } from '../core/index.mjs';
 
 const URL_RE = /https?:\/\/[^\s)>"'`\]]+/gi;
+const IMAGE_PATH_RE = /(?:file:\/\/)?(\/[^\s"'<>\]\)]+\.(?:png|jpg|jpeg|webp|gif|svg))/gi;
+const AUTH_HOST_RE = /(?:^|\.)(?:accounts\.google\.com|myaccount\.google\.com|login\.microsoftonline\.com|appleid\.apple\.com|okta\.com|auth0\.com)(?:$|:|\/)|\b(?:login|signin|sign-in|sso|oauth|auth)\./i;
+const PAYMENT_HOST_RE = /(?:^|\.)(?:stripe\.com|paypal\.com|adyen\.com|braintreegateway\.com|pay\.google\.com)(?:$|:|\/)|\b(?:checkout|billing|pay)\./i;
 const transcriptCache = new Map();
 const MAX_TRANSCRIPT_CACHE = 64;
+
+function normalizeExtractedUrl(raw) {
+  return String(raw || '').trim().replace(/[.,;:!?)\]]+$/, '');
+}
+
+export function parseBrowserHostFacts(rawContent) {
+  const text = String(rawContent || '');
+  if (!text.includes('BROWSER_HOST_FACTS')) return null;
+
+  const visitedOrigins = [];
+  const blockedOrigins = [];
+  let screenshotPath = null;
+  const paymentRequired = /\bPAYMENT_REQUIRED\b/i.test(text);
+
+  const addUnique = (arr, val) => {
+    const clean = normalizeExtractedUrl(val);
+    if (clean && !arr.includes(clean)) arr.push(clean);
+  };
+
+  for (const line of text.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+
+    if (/screenshot/i.test(trimmed)) {
+      const shotMatch = /(?:file:\/\/)?(\/[^\s"'<>\]\)]+\.(?:png|jpg|jpeg|webp|gif|svg))/i.exec(trimmed);
+      if (shotMatch) screenshotPath = shotMatch[1];
+    }
+
+    const isBlockedLine = /(?:^|[\s_.-])(?:blocked|declined|denied|payment_required|protected)(?:$|[\s_.:=-])/i.test(trimmed);
+    const isVisitedLine = !isBlockedLine && /(?:^|[\s_.-])(?:visited|step[-_ ]end|origins?|tabs?|navigated)(?:$|[\s_.:=-])/i.test(trimmed);
+
+    const urlsInLine = [...trimmed.matchAll(URL_RE)].map((m) => normalizeExtractedUrl(m[0]));
+    if (isBlockedLine) {
+      if (urlsInLine.length) {
+        urlsInLine.forEach((u) => addUnique(blockedOrigins, u));
+      } else {
+        for (const hostMatch of trimmed.matchAll(/\b([a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/[^\s,;\])"']*)?)/gi)) {
+          const cand = hostMatch[1];
+          if (!/\.(?:png|jpg|jpeg|webp|gif|svg|jsonl?)$/i.test(cand)) {
+            addUnique(blockedOrigins, cand);
+          }
+        }
+      }
+    } else if (isVisitedLine) {
+      urlsInLine.forEach((u) => addUnique(visitedOrigins, u));
+    }
+  }
+
+  if (!screenshotPath) {
+    const anyShot = IMAGE_PATH_RE.exec(text);
+    IMAGE_PATH_RE.lastIndex = 0;
+    if (anyShot) screenshotPath = anyShot[1];
+  }
+
+  if (visitedOrigins.length === 0 && blockedOrigins.length === 0) {
+    for (const m of text.matchAll(URL_RE)) {
+      const u = normalizeExtractedUrl(m[0]);
+      if (AUTH_HOST_RE.test(u) || PAYMENT_HOST_RE.test(u)) addUnique(blockedOrigins, u);
+      else addUnique(visitedOrigins, u);
+    }
+  }
+
+  return {
+    visitedOrigins,
+    blockedOrigins,
+    screenshotPath,
+    currentUrl: visitedOrigins.at(-1) || blockedOrigins.at(-1) || null,
+    paymentRequired
+  };
+}
 
 function unwrapQuotedString(v) {
   if (typeof v !== 'string') return '';
@@ -58,7 +131,20 @@ function summarizeToolCall(tc, index) {
     return { id: `tc_${index}`, kind: 'search', label: `Searched: ${q.slice(0, 72)}`, detail: q };
   }
   if (name === 'invoke_subagent') {
+    const typeName = unwrapQuotedString(args.TypeName || args.typeName);
     const role = unwrapQuotedString(args.Role || args.TypeName);
+    const promptText = unwrapQuotedString(args.Prompt || args.prompt);
+    if (typeName.toLowerCase() === 'browser') {
+      const firstUrl = URL_RE.exec(promptText)?.[0] || '';
+      URL_RE.lastIndex = 0;
+      return {
+        id: `tc_${index}`,
+        kind: 'browser',
+        label: role ? `Browser: ${role}` : 'Used browser',
+        detail: normalizeExtractedUrl(firstUrl) || role || 'browser',
+        browserUrl: normalizeExtractedUrl(firstUrl) || null
+      };
+    }
     return { id: `tc_${index}`, kind: 'tool', label: `Asked ${role || 'helper'}`, detail: role };
   }
   if (name === 'call_mcp_tool' || name.startsWith('mcp_')) {
@@ -216,6 +302,15 @@ export function parseTranscriptTurns(conversationId, options = {}) {
         finishedAt: null,
         steps: [],
         libraryItems: [],
+        usedBrowser: false,
+        computerTelemetry: {
+          currentUrl: null,
+          screenshotPath: null,
+          visitedOrigins: [],
+          blockedOrigins: [],
+          commands: [],
+          takeoverHint: null
+        },
         finalReply: null,
         sawFinalStep: false,
         finalStepIndex: null,
@@ -228,6 +323,47 @@ export function parseTranscriptTurns(conversationId, options = {}) {
     }
     if (!current) continue;
     if (idx > current.maxStepIndex) current.maxStepIndex = idx;
+
+    if (step.type === 'SYSTEM_MESSAGE' && String(step.content || '').includes('BROWSER_HOST_FACTS')) {
+      const facts = parseBrowserHostFacts(step.content);
+      if (facts) {
+        current.usedBrowser = true;
+        for (const u of facts.visitedOrigins) {
+          if (!current.computerTelemetry.visitedOrigins.includes(u)) current.computerTelemetry.visitedOrigins.push(u);
+        }
+        for (const b of facts.blockedOrigins) {
+          if (!current.computerTelemetry.blockedOrigins.includes(b)) current.computerTelemetry.blockedOrigins.push(b);
+        }
+        if (facts.currentUrl) current.computerTelemetry.currentUrl = facts.currentUrl;
+        if (facts.screenshotPath) current.computerTelemetry.screenshotPath = facts.screenshotPath;
+        if (facts.paymentRequired) {
+          const origin = facts.blockedOrigins.at(-1) || facts.visitedOrigins.at(-1) || '';
+          current.computerTelemetry.takeoverHint = {
+            kind: 'payment',
+            origin,
+            url: origin,
+            screenshotPath: facts.screenshotPath || current.computerTelemetry.screenshotPath
+          };
+        } else if (facts.blockedOrigins.some((o) => PAYMENT_HOST_RE.test(o))) {
+          const origin = facts.blockedOrigins.find((o) => PAYMENT_HOST_RE.test(o)) || '';
+          current.computerTelemetry.takeoverHint = {
+            kind: 'payment',
+            origin,
+            url: origin,
+            screenshotPath: facts.screenshotPath || current.computerTelemetry.screenshotPath
+          };
+        } else if (facts.blockedOrigins.some((o) => AUTH_HOST_RE.test(o))) {
+          const origin = facts.blockedOrigins.find((o) => AUTH_HOST_RE.test(o)) || '';
+          current.computerTelemetry.takeoverHint = {
+            kind: 'signin',
+            origin,
+            url: origin,
+            screenshotPath: facts.screenshotPath || current.computerTelemetry.screenshotPath
+          };
+        }
+      }
+      continue;
+    }
 
     if (step.type === 'ERROR_MESSAGE') {
       const errText = String(step.error || step.content || 'Execution error').trim();
@@ -244,8 +380,19 @@ export function parseTranscriptTurns(conversationId, options = {}) {
         for (const tc of toolCalls) {
           const item = summarizeToolCall(tc, ++stepCounter);
           current.steps.push({ id: item.id, kind: item.kind, label: item.label, detail: item.detail });
+          if (item.kind === 'browser') {
+            current.usedBrowser = true;
+            if (item.browserUrl && !current.computerTelemetry.currentUrl) {
+              current.computerTelemetry.currentUrl = item.browserUrl;
+            }
+          } else if (item.kind === 'command' && item.detail) {
+            current.computerTelemetry.commands.push({ command: item.detail, summary: item.label });
+          }
           if (item.libraryFile) {
             current.libraryItems.push({ ...item.libraryFile, conversationId });
+            if (/\.(?:png|jpg|jpeg|webp|svg)$/i.test(item.libraryFile.path || '') && !current.computerTelemetry.screenshotPath) {
+              current.computerTelemetry.screenshotPath = item.libraryFile.path;
+            }
           }
         }
         current.hadReplyAfterError = true;
@@ -259,6 +406,31 @@ export function parseTranscriptTurns(conversationId, options = {}) {
           current.finalReply = cleaned;
           for (const link of extractLinksFromText(cleaned, conversationId)) {
             current.libraryItems.push(link);
+          }
+          if (current.usedBrowser && !current.computerTelemetry.takeoverHint) {
+            const asksHandoff = /\b(?:browser|tab|continue|resume|take over)\b/i.test(cleaned);
+            if (asksHandoff && /\b(?:payment|checkout|card details|billing)\b/i.test(cleaned)) {
+              current.computerTelemetry.takeoverHint = {
+                kind: 'payment',
+                origin: current.computerTelemetry.currentUrl || '',
+                url: current.computerTelemetry.currentUrl || '',
+                screenshotPath: current.computerTelemetry.screenshotPath
+              };
+            } else if (asksHandoff && /\b(?:captcha|verify you are human|bot check|turnstile)\b/i.test(cleaned)) {
+              current.computerTelemetry.takeoverHint = {
+                kind: 'captcha',
+                origin: current.computerTelemetry.currentUrl || '',
+                url: current.computerTelemetry.currentUrl || '',
+                screenshotPath: current.computerTelemetry.screenshotPath
+              };
+            } else if (asksHandoff && /\b(?:sign in|log in|two-factor|2fa|mfa|passkey|sso)\b/i.test(cleaned)) {
+              current.computerTelemetry.takeoverHint = {
+                kind: 'signin',
+                origin: current.computerTelemetry.currentUrl || '',
+                url: current.computerTelemetry.currentUrl || '',
+                screenshotPath: current.computerTelemetry.screenshotPath
+              };
+            }
           }
         }
       }

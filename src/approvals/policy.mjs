@@ -1,5 +1,9 @@
 // Pure Auto-Review risk evaluation policy for GravityBot tool calls.
 
+import { resolve, sep } from 'node:path';
+import { COMPUTER_MODE_LABELS } from '../core/constants.mjs';
+import { getCandidateBrainDirs, getComputerRootDir } from '../core/paths.mjs';
+
 const INTERNAL_SAFE_TOOLS = new Set([
   'bot_roster_list',
   'bot_section_upsert',
@@ -22,8 +26,54 @@ const INTERNAL_SAFE_TOOLS = new Set([
   'bot_send_message',
   'bot_activate_in_conversation',
   'group_post_message',
-  'bot_approval_list'
+  'bot_approval_list',
+  'bot_computer_files'
 ]);
+
+const COMPUTER_PRIVILEGE_RANK = {
+  off: 0,
+  browser: 1,
+  workspace: 2,
+  container: 3,
+  host: 4
+};
+
+function isPathInsideAny(rawPath, allowedDirs = []) {
+  if (!rawPath || typeof rawPath !== 'string') return false;
+  let cleaned = rawPath.trim();
+  if (!cleaned) return false;
+  if (cleaned.startsWith('file://')) {
+    try {
+      cleaned = decodeURIComponent(new URL(cleaned).pathname);
+    } catch {
+      return false;
+    }
+  }
+  const abs = resolve(cleaned);
+  return allowedDirs.some((dir) => {
+    if (!dir) return false;
+    const root = resolve(dir);
+    return abs === root || abs.startsWith(`${root}${sep}`);
+  });
+}
+
+function matchesContainerTargetCommand(commandLine, containerTarget) {
+  const cmd = String(commandLine || '').trim();
+  const rawTarget = String(containerTarget || '').trim();
+  if (!cmd || !rawTarget) return false;
+  const [driverRaw, nameRaw] = rawTarget.includes(':') ? rawTarget.split(':', 2) : ['docker', rawTarget];
+  const driver = driverRaw.trim().toLowerCase();
+  const targetName = (nameRaw || '').trim();
+  if (!targetName) return false;
+  const esc = targetName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (driver === 'ssh') {
+    return new RegExp(`^\\s*(?:ssh|scp|rsync)\\b[\\s\\S]*\\b${esc}\\b`, 'i').test(cmd);
+  }
+  if (driver === 'podman') {
+    return new RegExp(`^\\s*podman\\s+(?:exec|cp|ps|inspect|logs)\\b[\\s\\S]*\\b${esc}\\b`, 'i').test(cmd);
+  }
+  return new RegExp(`^\\s*docker\\s+(?:exec|cp|ps|inspect|logs)\\b[\\s\\S]*\\b${esc}\\b`, 'i').test(cmd);
+}
 
 const READ_ONLY_SHELL_RE = /^\s*(ls|cat|head|tail|wc|pwd|which|echo|grep|rg|git\s+(status|log|diff|show|branch))\b/i;
 
@@ -277,7 +327,162 @@ export function evaluateToolCall({ state, bot, toolCall, binding = null }) {
         suggestedPattern: 'bot_profile_upsert'
       };
     }
+    if (args.computerMode && (args.computerMode === 'host' || args.computerMode === 'container')) {
+      const curRank = COMPUTER_PRIVILEGE_RANK[bot?.computer?.mode || 'workspace'] ?? 2;
+      const nextRank = COMPUTER_PRIVILEGE_RANK[args.computerMode] ?? 2;
+      if (nextRank > curRank) {
+        return {
+          verdict: 'ask',
+          toolName,
+          target: COMPUTER_MODE_LABELS[args.computerMode] || String(args.computerMode),
+          title: `Allow "${bot.name}" to use ${COMPUTER_MODE_LABELS[args.computerMode] || args.computerMode}`,
+          reason: 'Expanding where a Bot can run commands or access files requires your OK.',
+          warnings: ['Changes computer access boundary'],
+          ruleId: null,
+          canAlwaysAllow: false,
+          grantsHostConsent: args.computerMode === 'host',
+          suggestedPattern: 'bot_computer_configure'
+        };
+      }
+    }
     return { verdict: 'allow', toolName, target };
+  }
+
+  if (toolName === 'bot_computer_configure') {
+    const curMode = bot?.computer?.mode || 'workspace';
+    const nextMode = args.mode ? String(args.mode).trim().toLowerCase() : curMode;
+    const curRank = COMPUTER_PRIVILEGE_RANK[curMode] ?? 2;
+    const nextRank = COMPUTER_PRIVILEGE_RANK[nextMode] ?? curRank;
+    const addsHostPaths = Array.isArray(args.allowedPaths) && args.allowedPaths.length > (bot?.computer?.allowedPaths?.length || 0);
+    if (nextMode === 'host' || nextMode === 'container' || nextRank > curRank || addsHostPaths || args.grantHostConsent === true) {
+      const label = COMPUTER_MODE_LABELS[nextMode] || nextMode;
+      return {
+        verdict: 'ask',
+        toolName,
+        target: `${label}${args.containerTarget ? ` (${args.containerTarget})` : ''}`,
+        title: `Switch "${bot.name}" computer to ${label}`,
+        reason: 'Expanding computer or folder access requires your OK.',
+        warnings: nextMode === 'host' ? ['Acts directly on your computer'] : ['Changes computer access boundary'],
+        ruleId: null,
+        canAlwaysAllow: false,
+        grantsHostConsent: nextMode === 'host' || args.grantHostConsent === true,
+        suggestedPattern: 'bot_computer_configure'
+      };
+    }
+    return { verdict: 'allow', toolName, target };
+  }
+
+  // Enforce Bot Computer placement boundaries ("Works on": off | browser | workspace | host | container)
+  const botCompMode = bot?.computer?.mode || 'workspace';
+  const effectiveCompMode = botCompMode === 'off' ? 'off' : binding?.computerMode || botCompMode;
+  const subagentType = toolName === 'invoke_subagent' ? String(args.TypeName || args.typeName || '').trim().toLowerCase() : '';
+  const isFileWrite = toolName === 'write_file' || toolName === 'edit_file';
+  const safeSandboxRoots = [getComputerRootDir(), ...getCandidateBrainDirs()];
+
+  if (effectiveCompMode === 'off') {
+    if (toolName === 'run_command' || isFileWrite || (toolName === 'invoke_subagent' && subagentType === 'browser')) {
+      return {
+        verdict: 'deny',
+        toolName,
+        target,
+        reason: `${bot.name}'s computer is set to Chat only. Switch "Works on" in the Computer tab to allow commands, file edits, or browsing.`
+      };
+    }
+  } else if (effectiveCompMode === 'browser') {
+    if (toolName === 'run_command') {
+      return {
+        verdict: 'deny',
+        toolName,
+        target,
+        reason: `${bot.name} is set to Browser & Drive mode (shell commands are off). Switch "Works on" to Bot Computer to run commands.`
+      };
+    }
+    if (isFileWrite && target && !isPathInsideAny(target, safeSandboxRoots)) {
+      return {
+        verdict: 'ask',
+        toolName,
+        target,
+        title: `Write outside ${bot.name}'s Bot Drive`,
+        reason: `${bot.name} is in Browser & Drive mode and asked to edit a file outside its Bot Drive.`,
+        warnings: ['Modifies a file outside the Bot Drive'],
+        ruleId: null,
+        canAlwaysAllow: false,
+        suggestedPattern: target
+      };
+    }
+  } else if (effectiveCompMode === 'workspace') {
+    const rawFilePath = isFileWrite ? String(args.Path || args.path || '').trim() : '';
+    const isAbsoluteOutside =
+      rawFilePath &&
+      (rawFilePath.startsWith('/') || rawFilePath.startsWith('file://') || /^[a-zA-Z]:[\\/]/.test(rawFilePath)) &&
+      !isPathInsideAny(rawFilePath, [...safeSandboxRoots, process.cwd(), ...(bot?.computer?.allowedPaths || [])]);
+    if (isAbsoluteOutside) {
+      return {
+        verdict: 'ask',
+        toolName,
+        target: rawFilePath,
+        title: `Modify file outside ${bot.name}'s Bot Computer`,
+        reason: `${bot.name} works in its Bot Computer and asked to write outside its drive.`,
+        warnings: ['Modifies a host file outside Bot Computer'],
+        ruleId: null,
+        canAlwaysAllow: true,
+        suggestedPattern: rawFilePath
+      };
+    }
+  } else if (effectiveCompMode === 'host') {
+    if (!bot?.computer?.hostConsentGrantedAt && (toolName === 'run_command' || isFileWrite)) {
+      return {
+        verdict: 'ask',
+        toolName,
+        target,
+        title: `Allow ${bot.name} to use This Mac`,
+        reason: `${bot.name} is set to work on This Mac and needs your one-time OK before acting on local files or apps.`,
+        warnings: ['Acts directly on your computer'],
+        ruleId: null,
+        canAlwaysAllow: false,
+        grantsHostConsent: true,
+        suggestedPattern: 'host_computer_consent'
+      };
+    }
+    const allowedHostDirs = bot?.computer?.allowedPaths || [];
+    if (allowedHostDirs.length > 0 && isFileWrite && target && !isPathInsideAny(target, [...safeSandboxRoots, ...allowedHostDirs])) {
+      return {
+        verdict: 'ask',
+        toolName,
+        target,
+        title: 'Modify file outside approved folders',
+        reason: `This file is outside ${bot.name}'s approved folders on This Mac.`,
+        warnings: ['Outside approved folders'],
+        ruleId: null,
+        canAlwaysAllow: true,
+        suggestedPattern: target
+      };
+    }
+  } else if (effectiveCompMode === 'container') {
+    const cTarget = bot?.computer?.containerTarget || '';
+    if (toolName === 'run_command') {
+      if (!cTarget) {
+        return {
+          verdict: 'deny',
+          toolName,
+          target,
+          reason: `No Container / SSH target is configured for ${bot.name}. Add a Docker, Podman, or SSH target in the Computer tab, or switch Works on back to Bot Computer.`
+        };
+      }
+      if (!READ_ONLY_SHELL_RE.test(target) && !matchesContainerTargetCommand(target, cTarget)) {
+        return {
+          verdict: 'ask',
+          toolName,
+          target,
+          title: `Run host command outside container (${cTarget})`,
+          reason: `${bot.name} is assigned to container "${cTarget}", and this command runs on the host instead.`,
+          warnings: ['Runs on host outside container'],
+          ruleId: null,
+          canAlwaysAllow: false,
+          suggestedPattern: target
+        };
+      }
+    }
   }
 
   for (const antiJob of bot.antiJobs || []) {

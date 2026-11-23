@@ -27,6 +27,7 @@ export function createApprovalCard({
   reason = '',
   ruleId = null,
   canAlwaysAllow = true,
+  grantsHostConsent = false,
   suggestedPattern = '',
   background = false,
   ttlMs
@@ -50,6 +51,7 @@ export function createApprovalCard({
       reason: String(reason || ''),
       ruleId: ruleId || null,
       canAlwaysAllow: Boolean(canAlwaysAllow),
+      grantsHostConsent: Boolean(grantsHostConsent),
       suggestedPattern: String(suggestedPattern || target || '').slice(0, 200),
       background: Boolean(background),
       status: 'pending',
@@ -132,6 +134,9 @@ export function decideApproval(approvalId, decision) {
 
     const bot = findBot(state, approval.botId);
     if (bot) {
+      if (norm !== 'deny' && approval.grantsHostConsent && bot.computer) {
+        bot.computer.hostConsentGrantedAt = ts;
+      }
       const stillPending = state.approvals.some((a) => a.botId === bot.id && a.status === 'pending');
       if (!stillPending) {
         bot.status = norm === 'deny' ? 'idle' : 'working';

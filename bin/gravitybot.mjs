@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 // GravityBot maintenance CLI (`sync-agents`, `status`).
 
-import { getDataDir, getSkillsDir, loadState, resolveStudioProjectId, STUDIO_PROJECT_NAME } from '../src/store/index.mjs';
+import { getDataDir, getSkillsDir, loadState, mutateState, resolveStudioProjectId, STUDIO_PROJECT_NAME } from '../src/store/index.mjs';
 import { syncAllBotAgents } from '../src/runtime/agent_sync.mjs';
 
 const cmd = process.argv[2] || 'sync-agents';
 
 if (cmd === 'sync-agents') {
-  const state = loadState();
+  const { state } = mutateState(() => {});
   const files = syncAllBotAgents(state);
   console.log(`[gravitybot] Synced ${files.length} agent profile(s):`, files.join(', ') || '(none)');
 } else if (cmd === 'status') {

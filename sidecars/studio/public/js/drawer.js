@@ -29,7 +29,10 @@ function renderDrawer(force = false) {
     const g = cur.item;
     const members = (g.memberIds || []).map(getBot).filter(Boolean);
     const available = getBots().filter((b) => !g.memberIds.includes(b.id));
-    $('drawerTitle').textContent = 'Group';
+    const sections = getSections();
+    const pausedSet = new Set(g.pausedBotIds || []);
+    const mode = g.responderMode || 'smart';
+    $('drawerTitle').textContent = 'Group room';
     $('drawerBody').innerHTML = `
       <div class="gb-drawer-hero">
         ${renderAvatar(g, 'group', 44)}
@@ -41,21 +44,71 @@ function renderDrawer(force = false) {
           </button>
         </div>
       </div>
+
+      <div class="gb-inspector-cards">
+        <div class="gb-ins-card">
+          <div class="gb-ins-head"><span class="gb-ins-tag">Routing &amp; Section</span></div>
+          <div class="gb-stack" style="gap:8px;margin-top:4px">
+            <div class="gb-field-row">
+              <label for="drawerGroupSection" class="gb-field-label">Section</label>
+              <select id="drawerGroupSection" class="gb-select">
+                <option value="">No section</option>
+                ${sections.map((s) => `<option value="${esc(s.id)}" ${g.sectionId === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}
+              </select>
+            </div>
+            <div class="gb-field-row">
+              <label for="drawerGroupMode" class="gb-field-label">Who responds by default</label>
+              <select id="drawerGroupMode" class="gb-select">
+                <option value="smart" ${mode === 'smart' ? 'selected' : ''}>Smart (best expertise match)</option>
+                <option value="lead" ${mode === 'lead' ? 'selected' : ''}>Lead Bot only</option>
+                <option value="mentions" ${mode === 'mentions' ? 'selected' : ''}>@Mentions only</option>
+                <option value="everyone" ${mode === 'everyone' ? 'selected' : ''}>Everyone</option>
+              </select>
+            </div>
+            <div class="gb-field-row">
+              <label for="drawerGroupLead" class="gb-field-label">Room Lead</label>
+              <select id="drawerGroupLead" class="gb-select">
+                ${members.map((m) => `<option value="${esc(m.id)}" ${(g.leadBotId || members[0]?.id) === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div class="gb-ins-card">
+          <div class="gb-ins-head"><span class="gb-ins-tag">Shared Room Bulletin</span></div>
+          <form id="formGroupBulletin" class="gb-stack" style="gap:6px">
+            <label for="drawerGroupBulletin" class="visually-hidden">Shared room bulletin</label>
+            <textarea id="drawerGroupBulletin" class="gb-textarea" rows="2" placeholder="Shared goals, context, or rules for every Bot in this room…">${esc(g.instructions || '')}</textarea>
+            <div style="display:flex;justify-content:flex-end">
+              <button type="submit" class="gb-btn gb-btn-sm">Save bulletin</button>
+            </div>
+          </form>
+        </div>
+      </div>
+
       <div>
         <div class="gb-sec-title">Members (${members.length})</div>
         <div class="gb-list-stack">
           ${members
-            .map(
-              (m) => `<div class="gb-item-row">
-                <span class="gb-menu-label">${mascotSvg(m.mascot, m.color, 20)} <span>${esc(m.name)}</span></span>
-                ${members.length > 2 ? `<button type="button" class="gb-btn-danger-link" data-grp-rem="${esc(m.id)}">Remove</button>` : ''}
-              </div>`
-            )
+            .map((m) => {
+              const onHold = pausedSet.has(m.id);
+              const isLead = (g.leadBotId || members[0]?.id) === m.id;
+              return `<div class="gb-item-row ${onHold ? 'gb-mem-row-muted' : ''}">
+                <span class="gb-menu-label">
+                  ${mascotSvg(m.mascot, m.color, 20)}
+                  <span>${esc(m.name)}${isLead ? ' · Lead' : ''}${onHold ? ' (On hold)' : ''}</span>
+                </span>
+                <div class="gb-receipt-actions">
+                  <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-grp-hold="${esc(m.id)}">${onHold ? 'Resume' : 'Hold'}</button>
+                  ${members.length > 2 ? `<button type="button" class="gb-btn-danger-link" data-grp-rem="${esc(m.id)}">Remove</button>` : ''}
+                </div>
+              </div>`;
+            })
             .join('')}
         </div>
         ${
           available.length && members.length < 6
-            ? `<div class="gb-hero-pills">${available
+            ? `<div class="gb-hero-pills" style="margin-top:8px">${available
                 .map((b) => `<button type="button" class="gb-btn gb-btn-sm" data-grp-add="${esc(b.id)}">+ ${esc(b.name)}</button>`)
                 .join('')}</div>`
             : ''
@@ -68,7 +121,7 @@ function renderDrawer(force = false) {
     return;
   }
 
-  const bot = cur.item;
+  const bot = cur.bot || cur.item;
   const tab = ui.drawerTab || 'overview';
   const isAdvanced = snapshot?.settings?.interfaceMode === 'advanced';
   const routines = (snapshot.routines || []).filter((r) => r.botId === bot.id);

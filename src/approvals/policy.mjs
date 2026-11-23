@@ -17,6 +17,8 @@ const INTERNAL_SAFE_TOOLS = new Set([
   'bot_routine_toggle',
   'bot_routine_delete',
   'bot_followup_schedule',
+  'bot_delegate_task',
+  'bot_ask_question',
   'bot_send_message',
   'bot_activate_in_conversation',
   'group_post_message',

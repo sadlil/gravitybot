@@ -9,6 +9,7 @@ import {
   buildBotRunPrompt,
   clearThread,
   cloneBot,
+  createQuestionCard,
   deleteBot,
   deleteBotMemory,
   deleteCustomRule,
@@ -36,7 +37,7 @@ import {
 } from '../store/index.mjs';
 import { syncAllBotAgents } from '../runtime/agent_sync.mjs';
 import { decorateRoutine, deleteRoutine, setRoutineEnabled, upsertRoutine } from '../routines/service.mjs';
-import { handoffBetweenBots, launchBotTurn, runRoutineNow } from '../runtime/executor.mjs';
+import { delegateTaskToSubthread, handoffBetweenBots, launchBotTurn, runRoutineNow } from '../runtime/executor.mjs';
 
 export function buildMcpTools() {
   return [
@@ -72,10 +73,20 @@ export function buildMcpTools() {
             approvalBoundaries: b.approvalBoundaries,
             skills: b.skills,
             unreadCount: b.unreadCount,
+            subthreads: (b.subthreads || []).map((st) => ({ id: st.id, title: st.title, kind: st.kind, unreadCount: st.unreadCount })),
             memories: inc ? b.memories : b.memories.length,
             recentWorklog: inc ? b.worklog.slice(0, 5) : b.worklog.length
           })),
-          groups: state.groups.map((g) => ({ id: g.id, name: g.name, pinned: g.pinned, memberIds: g.memberIds })),
+          groups: state.groups.map((g) => ({
+            id: g.id,
+            name: g.name,
+            sectionId: g.sectionId || null,
+            responderMode: g.responderMode || 'smart',
+            leadBotId: g.leadBotId || null,
+            pausedBotIds: g.pausedBotIds || [],
+            pinned: g.pinned,
+            memberIds: g.memberIds
+          })),
           sharedMemory: state.sharedMemory,
           customRules: state.settings.customRules || [],
           skills: listSkillsOnDisk(state).map((s) => ({ slug: s.slug, title: s.title, description: s.description })),
@@ -593,6 +604,50 @@ export function buildMcpTools() {
       description: 'Deletes a routine by ID.',
       inputSchema: { type: 'object', properties: { routineId: { type: 'string' } }, required: ['routineId'] },
       handler: async (args) => ({ status: 'deleted', removed: deleteRoutine(args.routineId).result })
+    },
+    {
+      name: 'bot_delegate_task',
+      description: 'Spawns a dedicated task sub-thread for a Bot and posts a clean linked progress/summary card in the origin chat.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          botId: { type: 'string', description: 'Bot ID or name to execute the task.' },
+          title: { type: 'string', description: 'Short task title for the sub-thread.' },
+          prompt: { type: 'string', description: 'Full task instructions.' },
+          originThreadId: { type: 'string', description: 'Optional origin Bot/Group/Sub-thread ID to post the linked task card.' },
+          fromBotId: { type: 'string', description: 'Optional delegating Bot ID.' }
+        },
+        required: ['botId', 'prompt']
+      },
+      handler: async (args) => {
+        const res = await delegateTaskToSubthread(args);
+        return {
+          status: 'delegated',
+          subthreadId: res.subthread.id,
+          subthreadTitle: res.subthread.title,
+          conversationId: res.launch?.conversationId || null,
+          uiLink: UI_LINK
+        };
+      }
+    },
+    {
+      name: 'bot_ask_question',
+      description: 'Posts an interactive multiple-choice QuestionCard in chat so the user can answer with 1 click.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          botId: { type: 'string' },
+          threadId: { type: 'string', description: 'Optional thread ID (defaults to Bot main chat).' },
+          question: { type: 'string', description: 'Focused question to ask the user.' },
+          options: { type: 'array', items: { type: 'string' }, description: '2–6 concise answer options.' },
+          context: { type: 'string', description: 'Optional 1-line why this decision matters.' }
+        },
+        required: ['botId', 'question']
+      },
+      handler: async (args) => {
+        const { result: card } = createQuestionCard(args);
+        return { status: 'asked', questionCard: card, uiLink: UI_LINK };
+      }
     },
     {
       name: 'bot_dispatch_task',

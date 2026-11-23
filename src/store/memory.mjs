@@ -423,6 +423,7 @@ export function bindConversation(conversationId, fields = {}) {
       ...existing,
       botId: bot.id,
       groupId: fields.groupId !== undefined ? fields.groupId : existing.groupId || null,
+      subthreadId: fields.subthreadId !== undefined ? fields.subthreadId : existing.subthreadId || null,
       kind: fields.kind || existing.kind || 'direct',
       routineAccess: fields.routineAccess || existing.routineAccess || 'standard',
       background: fields.background !== undefined ? Boolean(fields.background) : existing.background !== undefined ? existing.background : true,

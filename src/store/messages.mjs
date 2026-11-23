@@ -20,7 +20,12 @@ export function appendMessage(threadId, fields, { markUnread = false } = {}) {
   return mutateState((state) => {
     const { thread } = requireThread(state, threadId);
     const msg = pushMessage(thread, makeMessage(fields));
-    if (markUnread) thread.unreadCount = (Number(thread.unreadCount) || 0) + 1;
+    if (fields?.role === 'user') {
+      thread.lastReadMessageId = msg.id;
+      thread.unreadCount = 0;
+    } else if (markUnread) {
+      thread.unreadCount = (Number(thread.unreadCount) || 0) + 1;
+    }
     return msg;
   });
 }
@@ -48,7 +53,7 @@ export function deleteMessage(threadId, messageId) {
 
 export function clearThread(threadId) {
   return mutateState((state) => {
-    const { type, thread } = requireThread(state, threadId);
+    const { type, thread, bot } = requireThread(state, threadId);
     const ts = nowIso();
     if (type === 'bot') {
       thread.messages = [
@@ -60,11 +65,22 @@ export function clearThread(threadId) {
         })
       ];
       thread.activeConversationId = null;
+    } else if (type === 'subthread') {
+      thread.messages = [
+        makeMessage({
+          role: 'bot',
+          fromBotId: bot?.id || thread.botId,
+          text: `Thread "${thread.title}" cleared.`,
+          timestamp: ts
+        })
+      ];
+      thread.activeConversationId = null;
     } else {
       thread.messages = [makeMessage({ role: 'event', kind: 'system', text: 'Chat cleared.', timestamp: ts })];
       thread.conversations = {};
     }
     thread.unreadCount = 0;
+    thread.lastReadMessageId = thread.messages.at(-1)?.id || null;
     return { cleared: true, threadId: thread.id };
   });
 }
@@ -86,7 +102,12 @@ export function markThreadRead(threadId, read = true) {
   return mutateState((state) => {
     const t = findThread(state, threadId);
     if (!t) return null;
-    t.thread.unreadCount = read ? 0 : Math.max(1, Number(t.thread.unreadCount) || 0);
+    if (read) {
+      t.thread.unreadCount = 0;
+      t.thread.lastReadMessageId = t.thread.messages?.at(-1)?.id || t.thread.lastReadMessageId || null;
+    } else {
+      t.thread.unreadCount = Math.max(1, Number(t.thread.unreadCount) || 0);
+    }
     return t.thread.id;
   });
 }

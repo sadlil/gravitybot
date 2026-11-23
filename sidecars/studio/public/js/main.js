@@ -11,6 +11,10 @@ const ui = {
   promptPreviewFetching: '',
   chatQueue: {},
   threadModel: {},
+  drafts: loadPref('drafts', {}),
+  pinnedLayout: loadPref('pinnedLayout', 'grid'),
+  unreadAnchor: null,
+  subthreadDlg: null,
   mobileView: window.location.pathname === '/sidebar' ? 'list' : 'chat',
   avatarPickerOpen: false,
   hiddenOpen: false,
@@ -56,15 +60,48 @@ function getGroup(id) { return getGroups().find((g) => g.id === id) || null; }
 function getSection(id) { return getSections().find((s) => s.id === id) || null; }
 function pendingApprovalsForBot(botId) { return (snapshot?.approvals || []).filter((a) => a.botId === botId && a.status === 'pending'); }
 
+function resolveThreadById(id) {
+  if (!id) return null;
+  const g = getGroup(id);
+  if (g) return { type: 'group', item: g, bot: null };
+  const b = getBot(id);
+  if (b) return { type: 'bot', item: b, bot: b };
+  for (const bot of getBots()) {
+    const st = (bot.subthreads || []).find((x) => x.id === id);
+    if (st) return { type: 'subthread', item: st, bot };
+  }
+  return null;
+}
+
 function getSelected() {
-  const g = getGroup(ui.selectedId);
-  if (g) return { type: 'group', item: g };
-  const b = getBot(ui.selectedId);
-  if (b) return { type: 'bot', item: b };
+  const found = resolveThreadById(ui.selectedId);
+  if (found) return found;
   const first = getBots().find((x) => !x.hidden && x.pinned) || getBots().find((x) => !x.hidden) || getBots()[0] || getGroups()[0] || null;
   if (!first) return null;
   ui.selectedId = first.id;
-  return { type: getGroup(first.id) ? 'group' : 'bot', item: first };
+  return getGroup(first.id) ? { type: 'group', item: first, bot: null } : { type: 'bot', item: first, bot: first };
+}
+
+function jumpToNamedThread(rawName) {
+  const needle = String(rawName || '').trim().toLowerCase().replace(/^#/, '');
+  if (!needle) return;
+  const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9_-]+/g, '-');
+  for (const g of getGroups()) {
+    if (g.name.toLowerCase() === needle || norm(g.name) === needle) { selectThread(g.id); return; }
+  }
+  for (const b of getBots()) {
+    if (b.name.toLowerCase() === needle || norm(b.name) === needle || b.id.toLowerCase() === needle) {
+      selectThread(b.id);
+      return;
+    }
+    for (const st of b.subthreads || []) {
+      if (st.title.toLowerCase() === needle || norm(st.title) === needle) {
+        selectThread(st.id);
+        return;
+      }
+    }
+  }
+  showToast(`No thread named #${rawName}`);
 }
 
 function applyTheme() {
@@ -136,10 +173,27 @@ function renderFirstBotPickers() {
   ).join('');
 }
 
+function saveCurrentComposerDraft(threadId) {
+  if (!threadId || !$('composerInput')) return;
+  const text = $('composerInput').value;
+  ui.drafts = ui.drafts || {};
+  if (text.trim() || ui.skillSlug || ui.replyToId) {
+    ui.drafts[threadId] = { text, skillSlug: ui.skillSlug || null, replyToId: ui.replyToId || null };
+  } else {
+    delete ui.drafts[threadId];
+  }
+  savePref('drafts', ui.drafts);
+}
+
 function selectThread(id) {
+  const prevId = ui.selectedId;
+  if (prevId && prevId !== id) {
+    saveCurrentComposerDraft(prevId);
+  }
   ui.selectedId = id;
-  ui.replyToId = null;
-  ui.skillSlug = null;
+  const savedDraft = ui.drafts?.[id] || null;
+  ui.replyToId = savedDraft?.replyToId || null;
+  ui.skillSlug = savedDraft?.skillSlug || null;
   ui.showAllLib = false;
   ui.showAllMem = false;
   ui.avatarPickerOpen = false;
@@ -147,8 +201,20 @@ function selectThread(id) {
   savePref('selectedId', id);
   const cur = getSelected();
   if (cur && Number(cur.item.unreadCount) > 0) {
+    ui.unreadAnchor = {
+      threadId: cur.item.id,
+      afterMsgId: cur.item.lastReadMessageId || null,
+      fallbackIndex: Math.max(0, (cur.item.messages || []).length - Number(cur.item.unreadCount))
+    };
     cur.item.unreadCount = 0;
-    api('/api/threads/mark-read', { threadId: id }).catch(() => {});
+    api('/api/threads/mark-read', { threadId: cur.item.id }).catch(() => {});
+  } else if (ui.unreadAnchor && ui.unreadAnchor.threadId !== id) {
+    ui.unreadAnchor = null;
+  }
+  if ($('composerInput')) {
+    $('composerInput').value = savedDraft?.text || '';
+    autosize();
+    updateSendBtn();
   }
   renderAll(true);
   $('composerInput')?.focus();
@@ -359,7 +425,13 @@ function bindEvents() {
       return;
     }
 
-    // Sidebar selection & unhide
+    // Sidebar selection, pin layout & unhide
+    if (t.closest('[data-toggle-pin-layout]')) {
+      ui.pinnedLayout = ui.pinnedLayout === 'list' ? 'grid' : 'list';
+      savePref('pinnedLayout', ui.pinnedLayout);
+      renderSidebar(true);
+      return;
+    }
     const unhide = t.closest('[data-unhide]');
     if (unhide) { api('/api/bots/upsert', { id: unhide.dataset.unhide, hidden: false }); return; }
     const selBtn = t.closest('[data-select-thread]');
@@ -468,9 +540,19 @@ function bindEvents() {
     }
     if (t.closest('[data-edit-rules]')) { openSettingsDlg({ expandRules: true }); return; }
 
-    // Handoff jump, reactions, skills & message actions
+    // Handoff jump, #ThreadName cross-links, question cards, reactions, skills & message actions
     const jump = t.closest('[data-jump-thread]');
     if (jump?.dataset.jumpThread) { selectThread(jump.dataset.jumpThread); return; }
+    const jumpName = t.closest('[data-jump-name]');
+    if (jumpName?.dataset.jumpName) { jumpToNamedThread(jumpName.dataset.jumpName); return; }
+    const ansQ = t.closest('[data-answer-q]');
+    if (ansQ) {
+      ansQ.disabled = true;
+      api('/api/questions/answer', { questionId: ansQ.dataset.answerQ, answer: ansQ.dataset.qVal })
+        .then(() => showToast('Answer sent'))
+        .catch((err) => { ansQ.disabled = false; showToast(err.message); });
+      return;
+    }
     const reactBtn = t.closest('[data-react-msg]');
     if (reactBtn) {
       const cur = getSelected();
@@ -720,6 +802,19 @@ function bindEvents() {
     if (gAdd) { const cur = getSelected(); if (cur?.type === 'group') api('/api/groups/upsert', { id: cur.item.id, memberIds: [...cur.item.memberIds, gAdd.dataset.grpAdd] }); return; }
     const gRem = t.closest('[data-grp-rem]');
     if (gRem) { const cur = getSelected(); if (cur?.type === 'group') api('/api/groups/upsert', { id: cur.item.id, memberIds: cur.item.memberIds.filter((x) => x !== gRem.dataset.grpRem) }); return; }
+    const gHold = t.closest('[data-grp-hold]');
+    if (gHold) {
+      const cur = getSelected();
+      if (cur?.type === 'group') {
+        const bid = gHold.dataset.grpHold;
+        const curPaused = cur.item.pausedBotIds || [];
+        const nextPaused = curPaused.includes(bid) ? curPaused.filter((x) => x !== bid) : [...curPaused, bid];
+        api('/api/groups/upsert', { id: cur.item.id, pausedBotIds: nextPaused }).then(() =>
+          showToast(nextPaused.includes(bid) ? 'Bot put on hold in this room' : 'Bot resumed in this room')
+        );
+      }
+      return;
+    }
 
     // Routines & Automations Hub
     if (t.closest('[data-stop]')) return;
@@ -875,9 +970,15 @@ function bindEvents() {
     const ep = cur.type === 'group' ? '/api/groups/upsert' : '/api/bots/upsert';
     api(ep, { id: cur.item.id, pinned: !cur.item.pinned }).then(() => showToast(cur.item.pinned ? 'Unpinned' : 'Pinned & highlighted'));
   });
+  $('btnHeadNewThread')?.addEventListener('click', () => {
+    const cur = getSelected();
+    const owner = cur?.bot || (cur?.type === 'bot' ? cur.item : null);
+    if (owner) openSubthreadDlg({ botId: owner.id });
+  });
   $('btnHeadEdit').addEventListener('click', () => {
     const cur = getSelected();
-    if (cur?.type === 'bot') openEditBotDlg(cur.item.id);
+    const owner = cur?.bot || (cur?.type === 'bot' ? cur.item : null);
+    if (owner) openEditBotDlg(owner.id);
   });
   $('btnToggleDrawer').addEventListener('click', () => { ui.drawerOpen = !ui.drawerOpen; renderAll(); });
   $('btnToggleComputer').addEventListener('click', () => { ui.drawerOpen = !ui.drawerOpen; renderAll(); });
@@ -893,12 +994,48 @@ function bindEvents() {
     $('btnJumpLatest').hidden = s.scrollHeight - s.scrollTop - s.clientHeight < 120;
   });
 
-  // Right-click context menu on sidebar rows
+  // Right-click context menu & HTML5 section drag-and-drop on sidebar rows
   $('rosterList').addEventListener('contextmenu', (e) => {
     const row = e.target.closest('.gb-row[data-thread-id]');
     if (!row) return;
     e.preventDefault();
     openCtxMenu(e.clientX, e.clientY, row.dataset.threadId, row.dataset.threadType);
+  });
+  $('rosterList').addEventListener('dragstart', (e) => {
+    const row = e.target.closest('.gb-row[data-thread-id]');
+    if (!row || !['bot', 'group'].includes(row.dataset.threadType)) return;
+    e.dataTransfer?.setData(
+      'text/plain',
+      JSON.stringify({ id: row.dataset.threadId, type: row.dataset.threadType })
+    );
+  });
+  $('rosterList').addEventListener('dragover', (e) => {
+    const zone = e.target.closest('[data-drop-section]');
+    if (!zone) return;
+    e.preventDefault();
+    zone.classList.add('drag-over');
+  });
+  $('rosterList').addEventListener('dragleave', (e) => {
+    const zone = e.target.closest('[data-drop-section]');
+    if (zone && !zone.contains(e.relatedTarget)) zone.classList.remove('drag-over');
+  });
+  $('rosterList').addEventListener('drop', (e) => {
+    const zone = e.target.closest('[data-drop-section]');
+    $('rosterList').querySelectorAll('.drag-over').forEach((el) => el.classList.remove('drag-over'));
+    if (!zone) return;
+    e.preventDefault();
+    try {
+      const data = JSON.parse(e.dataTransfer?.getData('text/plain') || '{}');
+      if (!data.id || !['bot', 'group'].includes(data.type)) return;
+      const targetSecId = zone.dataset.dropSection === '__none__' ? null : zone.dataset.dropSection;
+      const ep = data.type === 'group' ? '/api/groups/upsert' : '/api/bots/upsert';
+      api(ep, { id: data.id, sectionId: targetSecId }).then(() => {
+        const sec = targetSecId ? getSection(targetSecId) : null;
+        showToast(sec ? `Moved to ${sec.name}` : 'Removed from section');
+      });
+    } catch {
+      // ignore invalid drag payload
+    }
   });
 
   // Inline rename commit
@@ -1020,6 +1157,41 @@ function bindEvents() {
         showToast(ui.sectionDlg.id ? `Updated section ${res.section.name}` : `Created section ${res.section.name}`);
         if (cb) await cb(res.section);
       } catch (err) { showToast(err.message); }
+    } else if (f.id === 'formSubthread') {
+      e.preventDefault();
+      const title = $('subthreadTitleInput')?.value.trim();
+      if (!title || !ui.subthreadDlg) return;
+      try {
+        if (ui.subthreadDlg.subthreadId) {
+          await api('/api/subthreads/rename', { subthreadId: ui.subthreadDlg.subthreadId, title });
+          closeDlg('dlgSubthread');
+          showToast('Thread renamed');
+        } else {
+          const res = await api('/api/subthreads/create', { botId: ui.subthreadDlg.botId, title, kind: 'topic' });
+          closeDlg('dlgSubthread');
+          selectThread(res.subthread.id);
+          showToast(`Started thread "${res.subthread.title}"`);
+        }
+      } catch (err) {
+        showToast(err.message);
+      }
+    } else if (f.id === 'formGroupBulletin') {
+      e.preventDefault();
+      const cur = getSelected();
+      if (cur?.type === 'group') {
+        api('/api/groups/upsert', { id: cur.item.id, instructions: $('drawerGroupBulletin')?.value ?? '' })
+          .then(() => showToast('Room bulletin saved'))
+          .catch((err) => showToast(err.message));
+      }
+    } else if (f.dataset?.qForm) {
+      e.preventDefault();
+      const inp = f.querySelector('input');
+      const val = inp?.value.trim();
+      if (val) {
+        api('/api/questions/answer', { questionId: f.dataset.qForm, answer: val })
+          .then(() => showToast('Answer sent'))
+          .catch((err) => showToast(err.message));
+      }
     } else if (f.id === 'formNewGroup') {
       e.preventDefault();
       try {
@@ -1130,6 +1302,15 @@ function bindEvents() {
     } else if (t.id === 'drawerGroupName') {
       const cur = getSelected();
       if (cur?.type === 'group' && t.value.trim()) api('/api/groups/upsert', { id: cur.item.id, name: t.value.trim() });
+    } else if (t.id === 'drawerGroupSection') {
+      const cur = getSelected();
+      if (cur?.type === 'group') api('/api/groups/upsert', { id: cur.item.id, sectionId: t.value || null }).then(() => showToast('Group section updated'));
+    } else if (t.id === 'drawerGroupMode') {
+      const cur = getSelected();
+      if (cur?.type === 'group') api('/api/groups/upsert', { id: cur.item.id, responderMode: t.value }).then(() => showToast('Responder mode updated'));
+    } else if (t.id === 'drawerGroupLead') {
+      const cur = getSelected();
+      if (cur?.type === 'group') api('/api/groups/upsert', { id: cur.item.id, leadBotId: t.value });
     } else if (t.id === 'pkgScopeSelect' && ui.pkgDlg) {
       ui.pkgDlg.scope = t.value;
       refreshPackageExport();
@@ -1155,7 +1336,12 @@ function bindEvents() {
 
   // Composer input
   const ta = $('composerInput');
-  ta.addEventListener('input', () => { autosize(); updateSendBtn(); updateMentions(); });
+  ta.addEventListener('input', () => {
+    autosize();
+    updateSendBtn();
+    updateMentions();
+    if (ui.selectedId) saveCurrentComposerDraft(ui.selectedId);
+  });
   ta.addEventListener('keydown', (e) => {
     if (!$('mentionPicker').hidden && ui.mentionItems.length) {
       if (e.key === 'ArrowDown') { e.preventDefault(); ui.mentionIdx = (ui.mentionIdx + 1) % ui.mentionItems.length; $('mentionPicker').querySelectorAll('.gb-picker-item').forEach((el, i) => el.classList.toggle('selected', i === ui.mentionIdx)); return; }
@@ -1203,8 +1389,27 @@ function bindEvents() {
 }
 
 // ---------------------------------------------------------------------------
-// Bootstrap
+// Bootstrap & Live SSE Push
 // ---------------------------------------------------------------------------
+
+function connectLiveEvents() {
+  if (typeof window.EventSource !== 'function') return;
+  try {
+    const es = new window.EventSource(withTokenUrl('/api/events'));
+    es.addEventListener('version', (ev) => {
+      try {
+        const d = JSON.parse(ev.data || '{}');
+        if (!snapshot || d.version !== snapshot.version || d.bootId !== snapshot.bootId) {
+          poll();
+        }
+      } catch {
+        poll();
+      }
+    });
+  } catch {
+    // fallback polling remains active
+  }
+}
 
 bindEvents();
 if (snapshot) {
@@ -1212,4 +1417,5 @@ if (snapshot) {
 } else {
   api('/api/bootstrap').then((s) => applySnapshot(s)).catch((err) => showToast(err.message));
 }
-setInterval(poll, 1500);
+connectLiveEvents();
+setInterval(poll, 3500);

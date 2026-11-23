@@ -7,10 +7,20 @@ import { setupTestEnv, wait } from './helpers.mjs';
 const env = setupTestEnv('gb-runtime-');
 test.after(() => env.cleanup());
 
-const { findBot, findGroup, loadState, upsertBot, upsertGroup } = await import('../src/store/index.mjs');
+const {
+  answerQuestionCard,
+  createBotSubthread,
+  createQuestionCard,
+  findBot,
+  findGroup,
+  findThread,
+  loadState,
+  upsertBot,
+  upsertGroup
+} = await import('../src/store/index.mjs');
 const { createApprovalCard } = await import('../src/approvals/index.mjs');
 const { parseTranscriptTurns } = await import('../src/runtime/transcript.mjs');
-const { cancelThreadTurns, findMentionedBots, sendChatMessage } = await import('../src/runtime/executor.mjs');
+const { cancelThreadTurns, delegateTaskToSubthread, findMentionedBots, sendChatMessage } = await import('../src/runtime/executor.mjs');
 
 test('transcript parser extracts tool steps, final reply, and library files/links', () => {
   const convId = 'conv-transcript-sample';
@@ -103,4 +113,77 @@ test('worklog transitions to completed, group approvals surface in group thread,
   const cancelled = cancelThreadTurns(b2.id);
   assert.ok(cancelled.stoppedCount >= 1);
   assert.equal(findBot(loadState(), b2.id).status, 'idle');
+});
+
+test('sub-thread delegation posts linked task card, smart group room routes by expertise & RoomHold, and QuestionCard records answers', async () => {
+  process.env.GRAVITYBOT_DRY_RUN = '1';
+  process.env.GRAVITYBOT_DRY_RUN_FAST = '1';
+
+  const { result: sqlBot } = upsertBot({
+    name: 'PostgresPro',
+    label: 'Database & SQL migrations',
+    instructions: 'Optimize SQL queries, indexes, and Postgres schema.'
+  });
+  const { result: uiBot } = upsertBot({
+    name: 'DesignKit',
+    label: 'CSS & Accessibility',
+    instructions: 'Audit CSS layouts, contrast, and dialog focus.'
+  });
+
+  // 1. Sub-thread creation + task delegation posts task_link in origin chat and completes cleanly
+  const { result: topicSub } = createBotSubthread({ botId: sqlBot.id, title: 'Index audit', kind: 'topic' });
+  assert.equal(findThread(loadState(), topicSub.id)?.type, 'subthread');
+
+  const delRes = await delegateTaskToSubthread({
+    botId: sqlBot.id,
+    title: 'Analyze slow query',
+    prompt: 'Inspect pg_stat_statements for slow joins',
+    originThreadId: sqlBot.id
+  });
+  await wait(120);
+  const sAfterDel = loadState();
+  const originLink = findBot(sAfterDel, sqlBot.id).messages.find((m) => m.id === delRes.linkMessage.id);
+  assert.equal(originLink.role, 'task_link');
+  assert.equal(originLink.taskStatus, 'completed');
+  assert.ok(originLink.summary.length > 0);
+
+  // 2. Smart group room routing: smart match, mentions-only quiet mode, and pausedBotIds (RoomHold)
+  const { result: room } = upsertGroup({
+    name: 'Architecture Room',
+    memberIds: [sqlBot.id, uiBot.id],
+    responderMode: 'smart',
+    leadBotId: sqlBot.id
+  });
+
+  const uiTurn = await sendChatMessage({ threadId: room.id, text: 'Check CSS contrast and dialog accessibility' });
+  assert.deepEqual(uiTurn.responders, [uiBot.id], 'Smart mode wakes CSS specialist for accessibility message');
+  await wait(120);
+
+  // Put uiBot on RoomHold -> unmentioned CSS message falls back to active member (sqlBot), but explicit @DesignKit still wakes uiBot
+  upsertGroup({ id: room.id, pausedBotIds: [uiBot.id] });
+  const heldTurn = await sendChatMessage({ threadId: room.id, text: 'Another CSS layout question' });
+  assert.deepEqual(heldTurn.responders, [sqlBot.id]);
+  await wait(120);
+
+  const explicitHeld = await sendChatMessage({ threadId: room.id, text: '@DesignKit please chime in' });
+  assert.deepEqual(explicitHeld.responders, [uiBot.id]);
+  await wait(120);
+
+  // Mentions-only mode stays quiet when nobody is @mentioned
+  upsertGroup({ id: room.id, responderMode: 'mentions', pausedBotIds: [] });
+  const quietTurn = await sendChatMessage({ threadId: room.id, text: 'Just dropping a note for later' });
+  assert.equal(quietTurn.mode, 'group-quiet');
+  assert.equal(quietTurn.launches.length, 0);
+
+  // 3. Structured QuestionCard lifecycle
+  const { result: qCard } = createQuestionCard({
+    botId: sqlBot.id,
+    threadId: sqlBot.id,
+    question: 'Which migration strategy do you prefer?',
+    options: ['Expand/contract', 'In-place index concurrently']
+  });
+  assert.equal(qCard.status, 'pending');
+  const { result: answered } = answerQuestionCard(qCard.id, 'Expand/contract');
+  assert.equal(answered.status, 'answered');
+  assert.equal(answered.answer, 'Expand/contract');
 });

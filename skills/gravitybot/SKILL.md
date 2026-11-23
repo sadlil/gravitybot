@@ -19,9 +19,9 @@ Call `bot_roster_list` (`includeMemories: true`) first to see existing Bots, sec
 
 ## 2. Creating & Organizing Teammates
 
-1. **Sections:** Group related Bots with `bot_section_upsert` (`name: "Engineering"`). Deleting a section via `bot_section_delete` keeps its Bots and moves them to unsectioned.
+1. **Sections:** Group related Bots and Group Rooms with `bot_section_upsert` (`name`, `instructions`, `leadBotId`). Deleting a section via `bot_section_delete` keeps its Bots and Groups and moves them to unsectioned.
 2. **Profiles:** Create or update Bots via `bot_profile_upsert`:
-   - `mascot`: `"gemini"` | `"twin"` | `"nova"` | `"bloom"` | `"hex"`
+   - `mascot`: `"gemini"` | `"twin"` | `"nova"` | `"bloom"` | `"hex"` | `"orb"` | `"shield"` | `"spark"` | `"prism"` | `"crown"`
    - `model`: `"auto"` (defaults to scaled `pro`), `"pro"`, `"flash"`, or `"flash_lite"`
    - `pinned`: `true` highlights the Bot at the top of the Studio sidebar
    - `antiJobs`: hard `"Never do"` blocks enforced by Auto-Review
@@ -30,15 +30,15 @@ Call `bot_roster_list` (`includeMemories: true`) first to see existing Bots, sec
 
 ## 3. Memory & Reusable Skills
 
-- **Private vs. Shared Memory:** Save Bot-specific context via `bot_memory_add` (`preference`, `rule`, `fact`) and cross-team facts (user role, repo conventions, preferred style) via `shared_memory_upsert`. Never store credentials, tokens, or payment info.
+- **Private, Section & Shared Memory:** Save Bot-specific context via `bot_memory_add` (`preference`, `rule`, `fact`, optional `topic` and `expiresAt`), department facts via `section_memory_upsert`, and cross-team facts via `shared_memory_upsert`. Search across all tiers with `bot_memory_search`. Never store credentials, tokens, or payment info.
 - **Skills (`SKILL.md`):** Capture repeatable multi-step runbooks with `bot_skill_save` (`name`, `description`, `steps`, `validation`, `approvalBoundaries`, `assignToBotIds`). Users can invoke saved skills in Studio chat by typing `/<slug>`.
 
-## 4. Routines (Cron & Webhooks)
+## 4. Routines (Cron, Interval, Follow-ups & Webhooks)
 
-- **Cron Schedules:** Translate natural-language requests into 5-field cron expressions (`>= 5` minutes apart) and call `bot_routine_upsert` (`triggerType: "cron"`, `cronExpression`, `timezone`). Pause/resume with `bot_routine_toggle`.
-- **Webhook Triggers:** Create with `triggerType: "webhook"`. External callers trigger runs via `POST http://127.0.0.1:<studio-port>/api/webhook/<routineId>` with header `Authorization: Bearer <webhookKey>` and an optional JSON body injected into the routine prompt.
+- **Scheduled Check-ins:** Call `bot_routine_upsert` with `triggerType`: `"cron"` (`>= 5` min apart), `"interval"` (`intervalMinutes: 5..1440`), or `"once"` (`runAt`), optional `accessMode: "read_only"`, and `quietWhenIdle: true` (stays silent when output is `NOTHING NEW`). Schedule quick one-shot follow-ups with `bot_followup_schedule`. Pause/resume with `bot_routine_toggle`.
+- **Webhook Triggers:** Create with `triggerType: "webhook"`. External callers trigger runs via `POST http://127.0.0.1:<studio-port>/api/webhook/<routineId>` with header `Authorization: Bearer <webhookKey>` and an optional JSON body fenced inside `<untrusted_webhook_payload>`.
 
-## 5. Multi-Bot Handoffs & Group Chats
+## 5. Multi-Bot Handoffs, Sub-Threads, Smart Rooms & Question Cards
 
-- **Direct Handoff:** Call `bot_send_message` (`fromBotId`, `toBotId`, `message`, `expectReply: true`) to delegate a subtask and wake the recipient Bot.
-- **Group Chats:** Post updates to 2–6 Bot group threads via `group_post_message`, or dispatch background tasks via `bot_dispatch_task`.
+- **Direct Handoff & Task Sub-threads:** Call `bot_send_message` (`fromBotId`, `toBotId`, `message`, `expectReply: true`) for peer handoffs, or `bot_delegate_task` (`botId`, `title`, `prompt`, `originThreadId`) to run a focused task in a dedicated sub-thread and post a linked progress card back to the origin chat.
+- **Interactive Questions & Group Rooms:** Ask structured multiple-choice questions via `bot_ask_question` (`botId`, `question`, `options`). Post updates to group rooms via `group_post_message`, or dispatch background tasks via `bot_dispatch_task`.

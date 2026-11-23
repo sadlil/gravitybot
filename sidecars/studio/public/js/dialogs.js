@@ -315,6 +315,19 @@ function renderPackageDlg() {
 // Group, Routine, Settings, Shortcuts, Palette
 // ---------------------------------------------------------------------------
 
+function openSubthreadDlg({ botId, subthreadId = null } = {}) {
+  const existing = subthreadId ? resolveThreadById(subthreadId) : null;
+  const ownerId = botId || existing?.bot?.id || (getSelected()?.bot?.id || getSelected()?.item?.id);
+  if (!ownerId) return;
+  ui.subthreadDlg = { botId: ownerId, subthreadId: existing?.type === 'subthread' ? existing.item.id : null };
+  $('dlgSubthreadTitle').textContent = ui.subthreadDlg.subthreadId ? 'Rename thread' : 'New topic thread';
+  $('subthreadSubmitBtn').textContent = ui.subthreadDlg.subthreadId ? 'Save' : 'Start thread';
+  $('subthreadTitleInput').value = ui.subthreadDlg.subthreadId ? existing.item.title : '';
+  openDlg('dlgSubthread');
+  $('subthreadTitleInput').focus();
+  if (ui.subthreadDlg.subthreadId) $('subthreadTitleInput').select();
+}
+
 function openNewGroupDlg() {
   if (getBots().length < 2) { showToast('Create at least 2 Bots first.'); return; }
   ui.ngSelected = new Set(getBots().slice(0, 2).map((b) => b.id));
@@ -872,6 +885,11 @@ function buildPalette(raw) {
       const tag = [b.pinned ? 'Pinned' : '', sec?.name || '', b.label || ''].filter(Boolean).join(' · ') || 'Bot';
       items.push({ title: b.name, sub: tag, fn: () => selectThread(b.id) });
     }
+    for (const st of b.subthreads || []) {
+      if (q && st.title.toLowerCase().includes(q)) {
+        items.push({ title: `${b.name} ↳ ${st.title}`, sub: 'Thread', fn: () => selectThread(st.id) });
+      }
+    }
   }
   for (const g of getGroups()) {
     if (!q || g.name.toLowerCase().includes(q)) {
@@ -937,10 +955,42 @@ function paintPalette() {
 function openCtxMenu(x, y, id, type) {
   const menu = $('contextMenu');
   const items = [];
-  if (type === 'bot') {
+  if (type === 'subthread') {
+    const resolved = resolveThreadById(id);
+    if (!resolved || resolved.type !== 'subthread') return;
+    const st = resolved.item;
+    items.push({
+      label: 'Rename thread',
+      icon: 'edit',
+      fn: () => openSubthreadDlg({ botId: resolved.bot.id, subthreadId: st.id })
+    });
+    items.push({
+      label: 'Clear messages',
+      icon: 'refresh',
+      fn: () => api('/api/messages/clear', { threadId: st.id }).then(() => showToast('Thread cleared'))
+    });
+    items.push({ sep: true });
+    items.push({
+      label: 'Delete thread',
+      icon: 'trash',
+      danger: true,
+      fn: () =>
+        confirmAction(`Delete "${st.title}"?`, 'Removes this sub-thread. Main Bot chat and memories are kept.', () =>
+          api('/api/subthreads/delete', { subthreadId: st.id }).then(() => {
+            if (ui.selectedId === st.id) selectThread(resolved.bot.id);
+            showToast('Thread deleted');
+          })
+        )
+    });
+  } else if (type === 'bot') {
     const b = getBot(id);
     if (!b) return;
     const sections = getSections();
+    items.push({
+      label: 'New topic thread…',
+      icon: 'plus',
+      fn: () => openSubthreadDlg({ botId: b.id })
+    });
     items.push({
       label: b.pinned ? 'Unpin' : 'Pin & highlight',
       icon: b.pinned ? 'pinFilled' : 'pin',
@@ -1008,12 +1058,31 @@ function openCtxMenu(x, y, id, type) {
   } else {
     const g = getGroup(id);
     if (!g) return;
+    const sections = getSections();
     items.push({
       label: g.pinned ? 'Unpin' : 'Pin & highlight',
       icon: g.pinned ? 'pinFilled' : 'pin',
       fn: () => api('/api/groups/upsert', { id: g.id, pinned: !g.pinned })
     });
     items.push({ label: 'Rename', icon: 'edit', fn: () => { ui.renamingId = g.id; renderSidebar(); } });
+    if (sections.length) {
+      items.push({ sep: true });
+      items.push({ heading: 'Section' });
+      if (g.sectionId) {
+        items.push({
+          label: 'Remove from section',
+          icon: 'close',
+          fn: () => api('/api/groups/upsert', { id: g.id, sectionId: null }).then(() => showToast('Removed from section'))
+        });
+      }
+      for (const sec of sections) {
+        items.push({
+          label: sec.name,
+          icon: g.sectionId === sec.id ? 'check' : 'folder',
+          fn: () => api('/api/groups/upsert', { id: g.id, sectionId: sec.id }).then(() => showToast(`Moved to ${sec.name}`))
+        });
+      }
+    }
     items.push({ sep: true });
     items.push({
       label: 'Delete group',

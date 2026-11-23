@@ -14,6 +14,7 @@ import {
   buildPersonaDeltaPrompt,
   cleanReplyText,
   computePersonaDigest,
+  createBotSubthread,
   findBot,
   findGroup,
   findThread,
@@ -193,6 +194,14 @@ function deliverCompletedTurn({ conversationId, turnId, replyText, steps, librar
           reactions: []
         });
       }
+      if (turn.originThreadId && turn.taskLinkMsgId) {
+        const originTarget = findThread(state, turn.originThreadId);
+        const linkMsg = originTarget?.thread.messages.find((m) => m.id === turn.taskLinkMsgId);
+        if (linkMsg) {
+          linkMsg.taskStatus = 'failed';
+          linkMsg.summary = String(error).slice(0, 240);
+        }
+      }
       if (turn.routineId && turn.runId) {
         finishRunRecord(state, turn.routineId, turn.runId, { status: 'failed', error, conversationId });
       }
@@ -251,6 +260,29 @@ function deliverCompletedTurn({ conversationId, turnId, replyText, steps, librar
             prompt: `${bot.name} mentioned you in ${target.thread.name}:\n"${clean}"`,
             hopCount: (turn.hopCount || 0) + 1
           });
+        }
+      }
+    } else if (turn.targetType === 'subthread' && target && bot) {
+      pushMessage(target.thread, {
+        id: shortId('msg'),
+        role: 'bot',
+        fromBotId: bot.id,
+        text: clean,
+        conversationId,
+        timestamp: ts,
+        reactions: []
+      });
+      if (turn.originThreadId) {
+        target.thread.unreadCount = (Number(target.thread.unreadCount) || 0) + 1;
+        const originTarget = findThread(state, turn.originThreadId);
+        if (originTarget) {
+          const linkMsg = turn.taskLinkMsgId
+            ? originTarget.thread.messages.find((m) => m.id === turn.taskLinkMsgId)
+            : null;
+          if (linkMsg) {
+            linkMsg.taskStatus = 'completed';
+            linkMsg.summary = clean.slice(0, 260);
+          }
         }
       }
     } else if (bot) {
@@ -397,21 +429,26 @@ export async function launchBotTurn({
   previousRunSummary = '',
   senderBotId = null,
   groupId = null,
+  subthreadId = null,
+  originThreadId = null,
+  taskLinkMsgId = null,
   hopCount = 0,
   reuseThread = true,
   trigger = 'chat'
 }) {
   const state = loadState();
   syncAllBotAgents(state);
-  const bot = findBot(state, botId);
+  const subRef = subthreadId ? findThread(state, subthreadId) : null;
+  const subthread = subRef?.type === 'subthread' ? subRef.thread : null;
+  const bot = subRef?.bot || findBot(state, botId);
   if (!bot) throw new Error(`Bot not found: ${botId}`);
   const senderBot = senderBotId ? findBot(state, senderBotId) : null;
   const group = groupId ? findGroup(state, groupId) : null;
-  const targetThreadId = group ? group.id : bot.id;
-  const targetType = group ? 'group' : 'bot';
+  const targetThreadId = group ? group.id : subthread ? subthread.id : bot.id;
+  const targetType = group ? 'group' : subthread ? 'subthread' : 'bot';
   const model = modelOverride && modelOverride !== 'auto' ? String(modelOverride).trim() : resolveModel(bot);
   const tz = resolveTimezone(state.settings);
-  const background = Boolean(routineId || trigger.startsWith('routine:') || trigger === 'webhook');
+  const background = Boolean(routineId || trigger.startsWith('routine:') || trigger === 'webhook' || trigger === 'delegated_task');
 
   const convTitle =
     title ||
@@ -419,7 +456,9 @@ export async function launchBotTurn({
       ? `[Routine] ${bot.name}: ${routineName}`
       : group
         ? `[Group · ${group.name}] ${bot.name}`
-        : `[Bot] ${bot.name}`);
+        : subthread
+          ? `[Thread · ${subthread.title}] ${bot.name}`
+          : `[Bot] ${bot.name}`);
 
   const startedAt = nowIso();
   const { result: activityMsg } = appendMessage(targetThreadId, {
@@ -445,11 +484,16 @@ export async function launchBotTurn({
   const currentDigest = computePersonaDigest(bot, state.sharedMemory, { section, everyBotRules });
 
   if (isDryRun()) {
-    const existingId = !routineId && !group && bot.activeConversationId ? bot.activeConversationId : null;
+    const existingId =
+      !routineId && !group
+        ? subthread
+          ? subthread.activeConversationId
+          : bot.activeConversationId
+        : null;
     const conversationId = existingId || `dry_${shortId('conv')}`;
     const turnId = shortId('turn');
     const { result: worklogEntry } = appendBotWorklog(bot.id, {
-      type: routineId ? 'routine' : senderBot ? 'delegation' : 'task',
+      type: routineId ? 'routine' : senderBot || originThreadId ? 'delegation' : 'task',
       title: convTitle,
       summary: String(prompt || '').slice(0, 240),
       status: 'in_progress',
@@ -457,7 +501,12 @@ export async function launchBotTurn({
     });
     mutateState((s) => {
       const b = findBot(s, bot.id);
-      if (b && !group && !routineId) b.activeConversationId = conversationId;
+      if (subthread) {
+        const st = findThread(s, subthread.id)?.thread;
+        if (st) st.activeConversationId = conversationId;
+      } else if (b && !group && !routineId) {
+        b.activeConversationId = conversationId;
+      }
       if (group) {
         const g = findGroup(s, group.id);
         if (g) {
@@ -468,7 +517,8 @@ export async function launchBotTurn({
       const binding = bindConversation(conversationId, {
         botId: bot.id,
         groupId: group?.id || null,
-        kind: routineId ? 'routine' : senderBot ? 'handoff' : group ? 'group' : 'direct',
+        subthreadId: subthread?.id || null,
+        kind: routineId ? 'routine' : senderBot ? 'handoff' : group ? 'group' : subthread ? 'subthread' : 'direct',
         routineAccess: routineId ? routineAccess : 'standard',
         background: true,
         trigger,
@@ -482,6 +532,8 @@ export async function launchBotTurn({
         worklogId: worklogEntry?.id || null,
         targetThreadId,
         targetType,
+        originThreadId,
+        taskLinkMsgId,
         botId: bot.id,
         replyToBotId: senderBot?.id || null,
         routineId,
@@ -522,7 +574,9 @@ export async function launchBotTurn({
     reuseThread && !routineId
       ? group
         ? group.conversations?.[bot.id] || null
-        : bot.activeConversationId || null
+        : subthread
+          ? subthread.activeConversationId || null
+          : bot.activeConversationId || null
       : null;
 
   if (existingId) {
@@ -558,6 +612,9 @@ export async function launchBotTurn({
         if (group) {
           const g = findGroup(s, group.id);
           if (g && g.conversations[bot.id] === existingId) delete g.conversations[bot.id];
+        } else if (subthread) {
+          const st = findThread(s, subthread.id)?.thread;
+          if (st && st.activeConversationId === existingId) st.activeConversationId = null;
         } else {
           const b = findBot(s, bot.id);
           if (b && b.activeConversationId === existingId) b.activeConversationId = null;
@@ -616,7 +673,12 @@ export async function launchBotTurn({
   });
   mutateState((s) => {
     const b = findBot(s, bot.id);
-    if (b && !group && !routineId) b.activeConversationId = conversationId;
+    if (subthread) {
+      const st = findThread(s, subthread.id)?.thread;
+      if (st) st.activeConversationId = conversationId;
+    } else if (b && !group && !routineId) {
+      b.activeConversationId = conversationId;
+    }
     if (group) {
       const g = findGroup(s, group.id);
       if (g) {
@@ -627,7 +689,8 @@ export async function launchBotTurn({
     const binding = bindConversation(conversationId, {
       botId: bot.id,
       groupId: group?.id || null,
-      kind: routineId ? 'routine' : senderBot ? 'handoff' : group ? 'group' : 'direct',
+      subthreadId: subthread?.id || null,
+      kind: routineId ? 'routine' : senderBot ? 'handoff' : group ? 'group' : subthread ? 'subthread' : 'direct',
       routineAccess: routineId ? routineAccess : 'standard',
       background: true,
       trigger,
@@ -641,6 +704,8 @@ export async function launchBotTurn({
       worklogId: worklogEntry?.id || null,
       targetThreadId,
       targetType,
+      originThreadId,
+      taskLinkMsgId,
       botId: bot.id,
       replyToBotId: senderBot?.id || null,
       routineId,
@@ -688,6 +753,76 @@ export async function handoffBetweenBots({ fromBotId, toBotId, message, expectRe
 
 export const sendBotToBotAndWake = handoffBetweenBots;
 
+export async function delegateTaskToSubthread({ botId, title, prompt, originThreadId = null, fromBotId = null }) {
+  const state = loadState();
+  const bot = findBot(state, botId);
+  if (!bot) throw new Error(`Bot not found: ${botId}`);
+  const cleanPrompt = String(prompt || '').trim();
+  if (!cleanPrompt) throw new Error('Task prompt is required.');
+  const originId = originThreadId && findThread(state, originThreadId) ? originThreadId : bot.id;
+
+  const { result: sub } = createBotSubthread({
+    botId: bot.id,
+    title: title || cleanPrompt.slice(0, 44),
+    kind: 'task',
+    parentThreadId: originId,
+    introText: `Task brief:\n\n${cleanPrompt}`
+  });
+
+  const { result: linkMsg } = appendMessage(originId, {
+    role: 'task_link',
+    fromBotId: fromBotId || bot.id,
+    subthreadId: sub.id,
+    subthreadTitle: sub.title,
+    taskStatus: 'running',
+    summary: '',
+    text: cleanPrompt.slice(0, 220)
+  });
+
+  const launch = await launchBotTurn({
+    botId: bot.id,
+    subthreadId: sub.id,
+    originThreadId: originId,
+    taskLinkMsgId: linkMsg.id,
+    prompt: cleanPrompt,
+    title: `[Task] ${bot.name}: ${sub.title}`,
+    reuseThread: true,
+    trigger: 'delegated_task'
+  });
+
+  return { ok: true, subthread: sub, linkMessage: linkMsg, launch };
+}
+
+function pickSmartGroupResponder(activeMembers, text, group) {
+  if (!activeMembers.length) return null;
+  const words = Array.from(
+    new Set(
+      String(text || '')
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]+/g, ' ')
+        .split(/\s+/)
+        .filter((w) => w.length >= 3)
+    )
+  );
+  let bestBot = null;
+  let bestScore = 0;
+  for (const b of activeMembers) {
+    const roleCorpus = `${b.name} ${b.label || ''} ${(b.skills || []).join(' ')}`.toLowerCase();
+    const instCorpus = String(b.instructions || '').toLowerCase();
+    let score = 0;
+    for (const w of words) {
+      if (roleCorpus.includes(w)) score += 2;
+      else if (instCorpus.includes(w)) score += 1;
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      bestBot = b;
+    }
+  }
+  if (bestBot && bestScore > 0) return bestBot;
+  return activeMembers.find((b) => b.id === group.leadBotId) || activeMembers[0];
+}
+
 export function cancelThreadTurns(threadId) {
   expireOpenApprovals({ threadId, reason: 'Stopped by user' });
   const ts = nowIso();
@@ -695,7 +830,9 @@ export function cancelThreadTurns(threadId) {
   mutateState((state) => {
     const target = findThread(state, threadId);
     if (!target) throw new Error(`Conversation not found: ${threadId}`);
-    const affectedBotIds = new Set(target.type === 'bot' ? [target.thread.id] : target.thread.memberIds || []);
+    const affectedBotIds = new Set(
+      target.type === 'group' ? target.thread.memberIds || [] : [target.bot?.id || target.thread.id]
+    );
 
     for (const [convId, binding] of Object.entries(state.conversationBindings || {})) {
       for (const turn of binding.turns || []) {
@@ -755,13 +892,37 @@ export async function sendChatMessage({ threadId, text, skillSlug = null, replyT
     const members = group.memberIds.map((id) => findBot(state, id)).filter(Boolean);
     if (!members.length) return { ok: true, mode: 'group-empty', launches: [] };
 
-    let responders = /@everyone\b/i.test(raw) ? members : findMentionedBots(members, raw);
-    if (!responders.length && replyToId) {
+    const pausedSet = new Set(group.pausedBotIds || []);
+    const activeMembers = members.filter((b) => !pausedSet.has(b.id));
+    const explicitMentions = findMentionedBots(members, raw);
+
+    let responders = [];
+    if (/@everyone\b/i.test(raw)) {
+      responders = activeMembers.length ? activeMembers : members;
+    } else if (explicitMentions.length > 0) {
+      responders = explicitMentions;
+    } else if (replyToId) {
       const repliedMsg = (group.messages || []).find((m) => m.id === replyToId);
       const repliedBot = repliedMsg?.fromBotId ? members.find((b) => b.id === repliedMsg.fromBotId) : null;
-      if (repliedBot) responders = [repliedBot];
+      if (repliedBot && !pausedSet.has(repliedBot.id)) responders = [repliedBot];
     }
-    if (!responders.length) responders = [members[0]];
+
+    if (!responders.length) {
+      const mode = group.responderMode || 'smart';
+      if (mode === 'mentions') {
+        return { ok: true, mode: 'group-quiet', launches: [] };
+      }
+      if (mode === 'everyone') {
+        responders = activeMembers;
+      } else if (mode === 'lead') {
+        const lead = activeMembers.find((b) => b.id === group.leadBotId) || activeMembers[0];
+        if (lead) responders = [lead];
+      } else {
+        const picked = pickSmartGroupResponder(activeMembers, raw, group);
+        if (picked) responders = [picked];
+      }
+    }
+    if (!responders.length) return { ok: true, mode: 'group-quiet', launches: [] };
 
     for (const rBot of responders) {
       expireOpenApprovals({ botId: rBot.id, reason: 'Closed because you sent a new message' });
@@ -782,7 +943,24 @@ export async function sendChatMessage({ threadId, text, skillSlug = null, replyT
         })
       );
     }
-    return { ok: true, mode: 'group', launches };
+    return { ok: true, mode: 'group', responders: responders.map((b) => b.id), launches };
+  }
+
+  if (target.type === 'subthread') {
+    const bot = target.bot;
+    const sub = target.thread;
+    expireOpenApprovals({ botId: bot.id, reason: 'Closed because you sent a new message' });
+    appendMessage(sub.id, { role: 'user', text: raw, skillSlug, replyToId });
+    const launch = await launchBotTurn({
+      botId: bot.id,
+      subthreadId: sub.id,
+      prompt: raw,
+      skillSlug: skillSlug || undefined,
+      modelOverride,
+      reuseThread: true,
+      trigger: 'chat'
+    });
+    return { ok: true, mode: 'subthread', launch };
   }
 
   const bot = target.thread;

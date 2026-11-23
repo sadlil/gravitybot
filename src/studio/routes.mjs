@@ -2,13 +2,17 @@
 
 import {
   addBotMemory,
+  answerQuestionCard,
   BOT_TEMPLATES,
   clearThread,
   cloneBot,
   confirmBotMemory,
   createBotFromTemplate,
+  createBotSubthread,
+  createQuestionCard,
   deleteBot,
   deleteBotMemory,
+  deleteBotSubthread,
   deleteCustomRule,
   deleteGroup,
   deleteMessage,
@@ -26,6 +30,7 @@ import {
   previewBotPrompt,
   previewBotReset,
   readStateVersion,
+  renameBotSubthread,
   reorderSections,
   resetBotConversation,
   restoreBotRevision,
@@ -56,7 +61,14 @@ import {
   setRoutineEnabled,
   upsertRoutine
 } from '../routines/service.mjs';
-import { cancelThreadTurns, execAgentApi, handoffBetweenBots, runRoutineNow, sendChatMessage } from '../runtime/executor.mjs';
+import {
+  cancelThreadTurns,
+  delegateTaskToSubthread,
+  execAgentApi,
+  handoffBetweenBots,
+  runRoutineNow,
+  sendChatMessage
+} from '../runtime/executor.mjs';
 
 export function createStudioRoutes({ bootId, buildSnapshot }) {
   return new Map([
@@ -108,6 +120,57 @@ export function createStudioRoutes({ bootId, buildSnapshot }) {
       async ({ body }) => {
         markThreadRead(body.threadId, false);
         return { ok: true, snapshot: buildSnapshot() };
+      }
+    ],
+    [
+      'POST:/api/subthreads/create',
+      async ({ body }) => ({
+        ok: true,
+        subthread: createBotSubthread(body).result,
+        snapshot: buildSnapshot()
+      })
+    ],
+    [
+      'POST:/api/subthreads/rename',
+      async ({ body }) => ({
+        ok: true,
+        subthread: renameBotSubthread(body.subthreadId || body.id, body.title || body.name).result,
+        snapshot: buildSnapshot()
+      })
+    ],
+    [
+      'POST:/api/subthreads/delete',
+      async ({ body }) => ({
+        ok: true,
+        removed: deleteBotSubthread(body.subthreadId || body.id).result,
+        snapshot: buildSnapshot()
+      })
+    ],
+    [
+      'POST:/api/subthreads/delegate',
+      async ({ body }) => ({
+        ok: true,
+        ...(await delegateTaskToSubthread(body)),
+        snapshot: buildSnapshot()
+      })
+    ],
+    [
+      'POST:/api/questions/ask',
+      async ({ body }) => ({
+        ok: true,
+        question: createQuestionCard(body).result,
+        snapshot: buildSnapshot()
+      })
+    ],
+    [
+      'POST:/api/questions/answer',
+      async ({ body }) => {
+        const { result: question } = answerQuestionCard(body.questionId, body.answer);
+        const chatRes =
+          body.sendReply !== false
+            ? await sendChatMessage({ threadId: question.threadId, text: question.answer })
+            : null;
+        return { ok: true, question, chat: chatRes, snapshot: buildSnapshot() };
       }
     ],
 

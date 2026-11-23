@@ -186,6 +186,12 @@
             </div>
 
             <div class="gb-chat-head-right">
+              <button type="button" class="gb-icon-btn" id="btnHeadNewThread" title="New topic thread" aria-label="New topic thread" hidden>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                  <path d="M12 7v6M9 10h6" />
+                </svg>
+              </button>
               <button type="button" class="gb-icon-btn" id="btnHeadPin" title="Pin &amp; highlight" aria-label="Pin or unpin Bot" hidden>
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M12 17v5" />
@@ -487,6 +493,28 @@
           </button>
         </header>
         <div class="gb-dlg-body" id="dlgPackageBody"></div>
+      </div>
+    </dialog>
+
+    <!-- DIALOG: NEW / RENAME TOPIC SUB-THREAD -->
+    <dialog class="gb-dialog" id="dlgSubthread" closedby="any" aria-labelledby="dlgSubthreadTitle">
+      <div class="gb-dlg-card gb-dlg-xs">
+        <header class="gb-dlg-head">
+          <h2 id="dlgSubthreadTitle">New topic thread</h2>
+          <button type="button" class="gb-icon-btn" data-close-dlg="dlgSubthread" aria-label="Close">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
+          </button>
+        </header>
+        <div class="gb-dlg-body">
+          <form id="formSubthread" class="gb-stack">
+            <label for="subthreadTitleInput" class="visually-hidden">Thread title</label>
+            <input type="text" id="subthreadTitleInput" class="gb-big-input" placeholder="Topic (e.g. Auth refactor, Sprint Q4)" maxlength="60" required />
+            <footer class="gb-dlg-foot">
+              <button type="button" class="gb-btn gb-btn-ghost" data-close-dlg="dlgSubthread">Cancel</button>
+              <button type="submit" class="gb-btn gb-btn-primary" id="subthreadSubmitBtn">Start thread</button>
+            </footer>
+          </form>
+        </div>
       </div>
     </dialog>
 

@@ -206,6 +206,57 @@ test('Studio HTTP API E2E: sections, pinned highlights, editing, chat onboarding
     assert.equal(modelChat.launch.model, 'flash');
     await wait(120);
 
+    // 7d. Sub-threads, QuestionCards, Group section & responderMode, 7-day timeline, and authenticated SSE live stream
+    const unauthSse = await fetch(`${base}/api/events`);
+    assert.equal(unauthSse.status, 401);
+
+    const sseAbort = new AbortController();
+    const sseRes = await fetch(`${base}/api/events?token=${token}`, { signal: sseAbort.signal });
+    assert.equal(sseRes.status, 200);
+    assert.match(sseRes.headers.get('content-type') || '', /text\/event-stream/);
+    const reader = sseRes.body.getReader();
+    const firstSseChunk = new TextDecoder().decode((await reader.read()).value);
+    assert.match(firstSseChunk, /event: version/);
+
+    const { data: subCreated } = await post('/api/subthreads/create', {
+      botId: created.bot.id,
+      title: 'Auth token refactor',
+      kind: 'topic'
+    });
+    assert.equal(subCreated.subthread.title, 'Auth token refactor');
+
+    // Verify SSE immediately pushed the new version after mutation
+    const pushedChunk = new TextDecoder().decode((await reader.read()).value);
+    assert.match(pushedChunk, /event: version/);
+    sseAbort.abort();
+
+    const { data: qCreated } = await post('/api/questions/ask', {
+      botId: created.bot.id,
+      question: 'Use JWT or opaque session cookies?',
+      options: ['Opaque session cookies', 'Short-lived JWT']
+    });
+    assert.equal(qCreated.question.status, 'pending');
+    const { data: qAns } = await post('/api/questions/answer', {
+      questionId: qCreated.question.id,
+      answer: 'Opaque session cookies'
+    });
+    assert.equal(qAns.question.status, 'answered');
+    await wait(120);
+
+    const { data: smartGrp } = await post('/api/groups/upsert', {
+      name: 'Core Platform',
+      memberIds: [created.bot.id, fromTpl.bot.id],
+      sectionId: secRes.section.id,
+      responderMode: 'mentions',
+      instructions: 'Coordinate platform reviews.'
+    });
+    assert.equal(smartGrp.group.sectionId, secRes.section.id);
+    assert.equal(smartGrp.group.responderMode, 'mentions');
+
+    const { data: tlRes } = await get('/api/routines/timeline?days=7');
+    assert.equal(tlRes.ok, true);
+    assert.ok(Array.isArray(tlRes.days));
+
     // 8. Rendered Studio HTML & public brand/app-icon assets resolve cleanly
     const pageHtml = await (await fetch(`${base}/?token=${token}`)).text();
     assert.match(pageHtml, /Google Sans/);

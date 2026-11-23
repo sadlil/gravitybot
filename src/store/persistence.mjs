@@ -104,6 +104,7 @@ export function buildDefaultState() {
     forgottenHashes: [],
     routines: [],
     approvals: [],
+    questions: [],
     receipts: [],
     schedulerLastTickAt: null,
     conversationBindings: {},
@@ -188,6 +189,7 @@ export function normalizeState(state) {
   state.forgottenHashes = Array.isArray(state.forgottenHashes) ? state.forgottenHashes : [];
   state.routines = Array.isArray(state.routines) ? state.routines : [];
   state.approvals = Array.isArray(state.approvals) ? state.approvals : [];
+  state.questions = Array.isArray(state.questions) ? state.questions : [];
   state.receipts = Array.isArray(state.receipts) ? state.receipts : [];
   if (state.schedulerLastTickAt === undefined) state.schedulerLastTickAt = null;
   state.auditLog = Array.isArray(state.auditLog) ? state.auditLog : [];
@@ -251,14 +253,33 @@ export function normalizeState(state) {
     if (b.statusText === undefined) b.statusText = '';
     if (!Array.isArray(b.messages)) b.messages = [];
     if (prevSchema < 2) b.messages = b.messages.map((m) => migrateMessage(m, b.id));
+    if (b.lastReadMessageId === undefined) b.lastReadMessageId = null;
     if (!b.lastMessageAt) b.lastMessageAt = b.messages.at(-1)?.timestamp || b.updatedAt || ts;
+    if (!Array.isArray(b.subthreads)) b.subthreads = [];
+    for (const st of b.subthreads) {
+      if (!st.id) st.id = shortId('sub');
+      st.botId = b.id;
+      st.title = String(st.title || 'Topic').trim().slice(0, 60) || 'Topic';
+      if (!['topic', 'task'].includes(st.kind)) st.kind = 'topic';
+      if (!Array.isArray(st.messages)) st.messages = [];
+      if (typeof st.unreadCount !== 'number') st.unreadCount = 0;
+      if (st.lastReadMessageId === undefined) st.lastReadMessageId = null;
+      if (st.activeConversationId === undefined) st.activeConversationId = null;
+      if (!st.lastMessageAt) st.lastMessageAt = st.messages.at(-1)?.timestamp || st.updatedAt || ts;
+    }
   }
 
   for (const g of state.groups) {
     if (!Array.isArray(g.messages)) g.messages = [];
     if (!Array.isArray(g.memberIds)) g.memberIds = [];
+    if (!g.sectionId || !validSectionIds.has(g.sectionId)) g.sectionId = null;
+    if (g.instructions === undefined) g.instructions = '';
+    if (!['smart', 'lead', 'mentions', 'everyone'].includes(g.responderMode)) g.responderMode = 'smart';
+    if (!g.leadBotId || !g.memberIds.includes(g.leadBotId)) g.leadBotId = g.memberIds[0] || null;
+    g.pausedBotIds = Array.isArray(g.pausedBotIds) ? g.pausedBotIds.filter((id) => g.memberIds.includes(id)) : [];
     if (!g.conversations || typeof g.conversations !== 'object') g.conversations = {};
     if (typeof g.unreadCount !== 'number') g.unreadCount = 0;
+    if (g.lastReadMessageId === undefined) g.lastReadMessageId = null;
     if (!g.lastMessageAt) g.lastMessageAt = g.messages.at(-1)?.timestamp || g.updatedAt || ts;
   }
 
@@ -317,10 +338,25 @@ export function loadState() {
   }
 }
 
+const stateListeners = new Set();
+
+export function onStateChange(listener) {
+  if (typeof listener !== 'function') return () => {};
+  stateListeners.add(listener);
+  return () => stateListeners.delete(listener);
+}
+
 export function saveState(state) {
   state.version = (Number(state.version) || 1) + 1;
   state.updatedAt = nowIso();
   writeJsonAtomic(getStatePath(), state);
+  for (const fn of stateListeners) {
+    try {
+      fn(state.version, state.updatedAt);
+    } catch {
+      // ignore listener errors
+    }
+  }
   return state;
 }
 

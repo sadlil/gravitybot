@@ -70,6 +70,10 @@ function renderMd(raw) {
     });
     s = s.replace(/\[([^\]]+)\]\(((?:https?|sidecar):\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
     s = s.replace(/(^|[\s(>])(https?:\/\/[^\s<)"]+)/g, '$1<a href="$2" target="_blank" rel="noopener noreferrer">$2</a>');
+    s = s.replace(/(^|[\s(])#([a-zA-Z0-9][a-zA-Z0-9_-]{1,36})\b/g, (full, pre, tag) => {
+      if (/^([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(tag)) return full;
+      return `${pre}<button type="button" class="gb-thread-ref" data-jump-name="${tag}">#${tag}</button>`;
+    });
     s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
     s = s.replace(/~~([^~]+)~~/g, '<del>$1</del>');
     s = s.replace(/(^|[^*])\*([^*]+)\*(?!\*)/g, '$1<em>$2</em>');

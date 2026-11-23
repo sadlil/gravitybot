@@ -49,10 +49,16 @@ export function findSection(state, idOrName) {
 }
 
 export function findThread(state, threadId) {
+  if (!threadId) return null;
   const group = findGroup(state, threadId);
-  if (group) return { type: 'group', thread: group };
+  if (group) return { type: 'group', thread: group, bot: null };
   const bot = findBot(state, threadId);
-  if (bot) return { type: 'bot', thread: bot };
+  if (bot) return { type: 'bot', thread: bot, bot };
+  const needle = String(threadId).trim().toLowerCase();
+  for (const b of state.bots || []) {
+    const sub = (b.subthreads || []).find((st) => st.id.toLowerCase() === needle);
+    if (sub) return { type: 'subthread', thread: sub, bot: b };
+  }
   return null;
 }
 
@@ -132,6 +138,9 @@ export function deleteSection(sectionId) {
     for (const bot of state.bots) {
       if (bot.sectionId === target.id) bot.sectionId = null;
     }
+    for (const grp of state.groups || []) {
+      if (grp.sectionId === target.id) grp.sectionId = null;
+    }
     return target;
   });
 }
@@ -208,7 +217,9 @@ function makeBot(state, input, ts = nowIso()) {
     status: 'idle',
     statusText: '',
     unreadCount: 0,
+    lastReadMessageId: null,
     lastMessageAt: ts,
+    subthreads: [],
     computer: {
       mode: 'workspace',
       status: 'idle',
@@ -400,6 +411,7 @@ export function deleteBot(botId) {
     state.bots = state.bots.filter((b) => b.id !== target.id);
     state.routines = state.routines.filter((r) => r.botId !== target.id);
     state.approvals = state.approvals.filter((a) => a.botId !== target.id);
+    state.questions = (state.questions || []).filter((q) => q.botId !== target.id);
     for (const [convId, binding] of Object.entries(state.conversationBindings)) {
       if (binding?.botId === target.id) delete state.conversationBindings[convId];
     }
@@ -408,6 +420,8 @@ export function deleteBot(botId) {
     }
     for (const g of state.groups) {
       g.memberIds = g.memberIds.filter((id) => id !== target.id);
+      g.pausedBotIds = (g.pausedBotIds || []).filter((id) => id !== target.id);
+      if (g.leadBotId === target.id) g.leadBotId = g.memberIds[0] || null;
       delete g.conversations[target.id];
     }
     state.groups = state.groups.filter((g) => g.memberIds.length >= 1);
@@ -453,15 +467,29 @@ export function upsertGroup(input = {}) {
     if (!group) {
       if (!memberIds.length) throw new Error(`A group chat needs ${MIN_GROUP_MEMBERS} to ${MAX_GROUP_MEMBERS} Bots.`);
       const names = memberIds.map((id) => findBot(state, id).name);
+      const sectionId = input.sectionId ? resolveSectionId(state, input.sectionId) : null;
+      const responderMode = ['smart', 'lead', 'mentions', 'everyone'].includes(input.responderMode)
+        ? input.responderMode
+        : 'smart';
+      const leadBotId =
+        input.leadBotId && memberIds.includes(findBot(state, input.leadBotId)?.id)
+          ? findBot(state, input.leadBotId).id
+          : memberIds[0];
       group = {
         id: shortId('grp'),
         name: String(input.name || '').trim() || names.join(', '),
+        sectionId,
+        instructions: String(input.instructions || '').trim().slice(0, 2000),
+        responderMode,
+        leadBotId,
+        pausedBotIds: [],
         memberIds,
         messages: [
           makeMessage({ role: 'event', kind: 'system', text: `${names.join(', ')} are in this group.`, timestamp: ts })
         ],
         conversations: {},
         unreadCount: 0,
+        lastReadMessageId: null,
         pinned: Boolean(input.pinned),
         lastMessageAt: ts,
         createdAt: ts,
@@ -471,10 +499,26 @@ export function upsertGroup(input = {}) {
       return group;
     }
     if (input.name !== undefined && String(input.name).trim()) group.name = String(input.name).trim();
+    if (input.sectionId !== undefined) group.sectionId = resolveSectionId(state, input.sectionId);
+    if (input.instructions !== undefined) group.instructions = String(input.instructions || '').trim().slice(0, 2000);
+    if (input.responderMode !== undefined && ['smart', 'lead', 'mentions', 'everyone'].includes(input.responderMode)) {
+      group.responderMode = input.responderMode;
+    }
     if (input.memberIds !== undefined) {
       const removed = group.memberIds.filter((id) => !memberIds.includes(id));
       group.memberIds = memberIds;
+      group.pausedBotIds = (group.pausedBotIds || []).filter((id) => memberIds.includes(id));
+      if (!memberIds.includes(group.leadBotId)) group.leadBotId = memberIds[0] || null;
       for (const id of removed) delete group.conversations[id];
+    }
+    if (input.leadBotId !== undefined) {
+      const candidate = input.leadBotId ? findBot(state, input.leadBotId)?.id : null;
+      group.leadBotId = candidate && group.memberIds.includes(candidate) ? candidate : group.memberIds[0] || null;
+    }
+    if (input.pausedBotIds !== undefined) {
+      group.pausedBotIds = Array.from(
+        new Set(toStringList(input.pausedBotIds).map((id) => findBot(state, id)?.id).filter((id) => id && group.memberIds.includes(id)))
+      );
     }
     if (input.pinned !== undefined) group.pinned = Boolean(input.pinned);
     group.updatedAt = ts;

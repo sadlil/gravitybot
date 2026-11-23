@@ -12,7 +12,9 @@ import {
   isDryRun,
   listSkillsOnDisk,
   loadState,
+  onStateChange,
   pickNextBotIdentity,
+  readStateVersion,
   resolveStudioProjectId,
   resolveTimezone,
   STUDIO_PROJECT_NAME,
@@ -85,6 +87,7 @@ export function buildBootstrapSnapshot() {
     sharedMemory: state.sharedMemory || [],
     routines: (state.routines || []).map((r) => decorateRoutine(r, state.settings, state.bots)),
     approvals: state.approvals || [],
+    questions: (state.questions || []).slice(0, 60),
     receipts: (state.receipts || []).slice(0, 60),
     auditLog: (state.auditLog || []).slice(0, 40),
     skills: listSkillsOnDisk(state),
@@ -112,7 +115,31 @@ export function createStudioServer({ port, token } = {}) {
     console.error('[gravitybot studio] initial agent sync warning:', err);
   }
 
-  const scheduler = new RoutineScheduler();
+  const sseClients = new Set();
+  const broadcastVersion = (version = readStateVersion()) => {
+    if (sseClients.size === 0) return;
+    const msg = `event: version\ndata: ${JSON.stringify({ version, bootId: SERVER_BOOT_ID })}\n\n`;
+    for (const client of sseClients) {
+      try {
+        client.write(msg);
+      } catch {
+        sseClients.delete(client);
+      }
+    }
+  };
+  const unsubscribeState = onStateChange((version) => broadcastVersion(version));
+  const sseHeartbeat = setInterval(() => {
+    for (const client of sseClients) {
+      try {
+        client.write(': keepalive\n\n');
+      } catch {
+        sseClients.delete(client);
+      }
+    }
+  }, 15_000);
+  sseHeartbeat.unref?.();
+
+  const scheduler = new RoutineScheduler({ onRun: () => broadcastVersion() });
   scheduler.start();
   const preloadContent = loadPreloadJs();
   const routes = createStudioRoutes({ bootId: SERVER_BOOT_ID, buildSnapshot: buildBootstrapSnapshot });
@@ -269,6 +296,18 @@ export function createStudioServer({ port, token } = {}) {
         return sendJson(res, 401, { error: 'unauthorized' });
       }
 
+      if (method === 'GET' && urlObj.pathname === '/api/events') {
+        res.writeHead(200, {
+          'Content-Type': 'text/event-stream; charset=utf-8',
+          'Cache-Control': 'no-store',
+          Connection: 'keep-alive'
+        });
+        res.write(`event: version\ndata: ${JSON.stringify({ version: readStateVersion(), bootId: SERVER_BOOT_ID })}\n\n`);
+        sseClients.add(res);
+        req.on('close', () => sseClients.delete(res));
+        return;
+      }
+
       const handler = routes.get(`${method}:${urlObj.pathname}`);
       if (handler) {
         const query = Object.fromEntries(urlObj.searchParams.entries());
@@ -301,6 +340,17 @@ export function createStudioServer({ port, token } = {}) {
       });
     },
     stop() {
+      unsubscribeState();
+      clearInterval(sseHeartbeat);
+      for (const client of sseClients) {
+        try {
+          client.end();
+          client.destroy?.();
+        } catch {
+          // ignore socket close errors
+        }
+      }
+      sseClients.clear();
       scheduler.stop();
       return new Promise((resolvePromise) => server.close(() => resolvePromise()));
     }

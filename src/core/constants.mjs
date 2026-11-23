@@ -1,10 +1,12 @@
 // GravityBot shared domain constants and defaults.
 
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 export const STUDIO_PROJECT_NAME = 'gravitybot/studio';
 export const UI_LINK = 'sidecar://gravitybot/studio/';
 
 export const MAX_THREAD_MESSAGES = 250;
+export const MAX_SUBTHREADS_PER_BOT = 25;
+export const MAX_QUESTIONS = 80;
 export const MAX_GROUP_MEMBERS = 6;
 export const MIN_GROUP_MEMBERS = 2;
 export const MAX_ROUTINES_PER_BOT = 50;

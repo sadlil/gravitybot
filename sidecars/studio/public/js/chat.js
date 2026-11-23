@@ -11,17 +11,27 @@ function renderChatHead() {
   const cur = getSelected();
   if (!cur) return;
   const { type, item } = cur;
-  $('chatHeadAvatar').innerHTML = renderAvatar(item, type, 32);
-  $('chatHeadName').textContent = item.name;
+  const ownerBot = cur.bot || (type === 'bot' ? item : null);
+  $('chatHeadAvatar').innerHTML = renderAvatar(ownerBot || item, type === 'subthread' ? 'bot' : type, 32);
+  $('chatHeadName').textContent = type === 'subthread' ? item.title : item.name;
   const subEl = $('chatHeadSub');
   subEl.className = 'gb-head-sub';
 
   const pinBtn = $('btnHeadPin');
   const editBtn = $('btnHeadEdit');
+  const newThreadBtn = $('btnHeadNewThread');
 
   if (type === 'group') {
     const names = (item.memberIds || []).map((id) => getBot(id)?.name).filter(Boolean);
-    subEl.textContent = names.join(', ');
+    const modeTag =
+      item.responderMode === 'lead'
+        ? 'Lead'
+        : item.responderMode === 'mentions'
+          ? '@Mentions'
+          : item.responderMode === 'everyone'
+            ? 'Everyone'
+            : 'Smart';
+    subEl.textContent = `${modeTag} · ${names.join(', ')}`;
     if (pinBtn) {
       pinBtn.hidden = false;
       pinBtn.classList.toggle('pinned-on', Boolean(item.pinned));
@@ -29,6 +39,12 @@ function renderChatHead() {
       pinBtn.innerHTML = iconSvg(item.pinned ? 'pinFilled' : 'pin', 16);
     }
     if (editBtn) editBtn.hidden = true;
+    if (newThreadBtn) newThreadBtn.hidden = true;
+  } else if (type === 'subthread' && ownerBot) {
+    subEl.textContent = `${ownerBot.name} · ${item.kind === 'task' ? 'Task thread' : 'Topic thread'}`;
+    if (pinBtn) pinBtn.hidden = true;
+    if (editBtn) editBtn.hidden = false;
+    if (newThreadBtn) newThreadBtn.hidden = false;
   } else {
     const pending = pendingApprovalsForBot(item.id).length;
     const sec = item.sectionId ? getSection(item.sectionId) : null;
@@ -41,6 +57,7 @@ function renderChatHead() {
     } else {
       const parts = [item.label || (item.instructions ? 'Ready' : 'New Bot')];
       if (sec) parts.push(sec.name);
+      if (item.subthreads?.length) parts.push(`${item.subthreads.length} thread${item.subthreads.length === 1 ? '' : 's'}`);
       subEl.textContent = parts.join(' · ');
     }
     if (pinBtn) {
@@ -51,13 +68,15 @@ function renderChatHead() {
       pinBtn.innerHTML = iconSvg(item.pinned ? 'pinFilled' : 'pin', 16);
     }
     if (editBtn) editBtn.hidden = false;
+    if (newThreadBtn) newThreadBtn.hidden = false;
   }
 
   const hasSkills = (snapshot?.skills || []).length > 0;
+  const displayTarget = type === 'subthread' && ownerBot ? `${ownerBot.name} (${item.title})` : item.name;
   $('composerInput').placeholder =
     type === 'group'
       ? `Message ${item.name}… (@mention a Bot${hasSkills ? ', / for Skills' : ''})`
-      : `Message ${item.name}…${hasSkills ? ' (/ for Skills)' : ''}`;
+      : `Message ${displayTarget}…${hasSkills ? ' (/ for Skills)' : ''}`;
 
   const stopBtn = $('btnStopTurn');
   if (stopBtn) {
@@ -67,7 +86,7 @@ function renderChatHead() {
             const mb = getBot(id);
             return mb && (mb.status === 'working' || pendingApprovalsForBot(id).length > 0);
           })
-        : item.status === 'working' || pendingApprovalsForBot(item.id).length > 0;
+        : (ownerBot?.status === 'working' || pendingApprovalsForBot(ownerBot?.id || item.id).length > 0);
     stopBtn.hidden = !canStop;
   }
 }
@@ -180,6 +199,72 @@ function renderReceiptCard(m) {
   `;
 }
 
+function renderQuestionCard(m) {
+  const q = (snapshot?.questions || []).find((x) => x.id === m.questionId);
+  const questionText = q?.question || m.text || 'Question';
+  const pending = !q || q.status === 'pending';
+  const options = q?.options || [];
+  const bot = getBot(q?.botId || m.fromBotId);
+
+  return `
+    <div class="gb-approval-card ${pending ? 'pending' : 'allowed'}">
+      <div class="gb-apr-head">
+        <span class="gb-apr-title">${iconSvg('sparkles', 14)}<span>${esc(bot ? `${bot.name} asks:` : 'Question')}</span></span>
+        <span class="gb-apr-status ${pending ? 'pending' : 'allowed'}">${pending ? 'Waiting for answer' : 'Answered'}</span>
+      </div>
+      <div class="gb-apr-body">
+        <div style="font-weight:500;color:var(--text-1)">${esc(questionText)}</div>
+        ${q?.context ? `<div class="gb-apr-reason">${esc(q.context)}</div>` : ''}
+        ${
+          pending && q
+            ? `
+              ${
+                options.length
+                  ? `<div class="gb-apr-actions">
+                      ${options
+                        .map(
+                          (opt) => `<button type="button" class="gb-btn gb-btn-sm" data-answer-q="${esc(q.id)}" data-q-val="${esc(opt)}">${esc(opt)}</button>`
+                        )
+                        .join('')}
+                    </div>`
+                  : ''
+              }
+              <form class="gb-select-row" data-q-form="${esc(q.id)}" style="margin-top:6px">
+                <input type="text" class="gb-input" placeholder="Or type a custom answer…" aria-label="Custom answer" />
+                <button type="submit" class="gb-btn gb-btn-primary gb-btn-sm">Reply</button>
+              </form>
+            `
+            : q?.answer
+              ? `<div class="gb-apr-reason">Answered: <strong>${esc(q.answer)}</strong></div>`
+              : ''
+        }
+      </div>
+    </div>
+  `;
+}
+
+function renderTaskLinkCard(m) {
+  const status = m.taskStatus || 'running';
+  const pillCls = status === 'completed' ? 'succeeded' : status === 'failed' ? 'failed' : 'running';
+  return `
+    <div class="gb-receipt-card">
+      <div class="gb-receipt-left">
+        <span class="gb-receipt-icon">${iconSvg('layers', 12)}</span>
+        <div class="gb-receipt-text">
+          <div style="display:flex;align-items:center;gap:6px">
+            <span class="gb-receipt-summary">${esc(m.subthreadTitle || 'Delegated task')}</span>
+            <span class="gb-run-pill ${pillCls}">${esc(status)}</span>
+          </div>
+          <span class="gb-receipt-detail">${esc(m.summary || m.text || '')}</span>
+        </div>
+      </div>
+      <div class="gb-receipt-actions">
+        ${m.subthreadId ? `<button type="button" class="gb-btn gb-btn-sm" data-select-thread="${esc(m.subthreadId)}">Open thread →</button>` : ''}
+      </div>
+    </div>
+  `;
+}
+
 function renderJobOnboardingCard(bot) {
   const options = snapshot?.onboardingOptions?.length ? snapshot.onboardingOptions : JOB_OPTIONS;
   return `
@@ -230,28 +315,47 @@ function renderTranscript(forceScroll = false) {
   }
   const nearBottom = forceScroll || scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight < 90;
   const { type, item } = cur;
+  const ownerBot = cur.bot || (type === 'bot' ? item : null);
   const msgs = item.messages || [];
 
-  const aprSnap = (snapshot?.approvals || []).filter((a) => a.botId === item.id || a.threadId === item.id);
-  const rcptSnap = (snapshot?.receipts || []).filter((r) => r.botId === item.id || r.threadId === item.id);
+  const aprSnap = (snapshot?.approvals || []).filter((a) => a.botId === ownerBot?.id || a.threadId === item.id);
+  const qSnap = (snapshot?.questions || []).filter((q) => q.threadId === item.id || q.botId === ownerBot?.id);
+  const rcptSnap = (snapshot?.receipts || []).filter((r) => r.botId === ownerBot?.id || r.threadId === item.id);
+  const anchor = ui.unreadAnchor?.threadId === item.id ? ui.unreadAnchor : null;
   const sig = JSON.stringify([
     item.id,
     msgs,
     aprSnap.map((a) => [a.id, a.status, a.decision, a.savedRuleId]),
+    qSnap.map((q) => [q.id, q.status, q.answer]),
     rcptSnap.map((r) => [r.id, r.undone]),
     [...ui.expandedAct],
-    Boolean(item.onboardingDismissed),
-    Boolean(item.instructions)
+    anchor,
+    Boolean(ownerBot?.onboardingDismissed),
+    Boolean(ownerBot?.instructions)
   ]);
   if (!forceScroll && ui.lastTranscriptSig === sig) {
     return;
   }
   ui.lastTranscriptSig = sig;
 
+  let dividerIdx = -1;
+  if (anchor) {
+    if (anchor.afterMsgId) {
+      const foundIdx = msgs.findIndex((m) => m.id === anchor.afterMsgId);
+      if (foundIdx >= 0 && foundIdx < msgs.length - 1) dividerIdx = foundIdx + 1;
+    } else if (typeof anchor.fallbackIndex === 'number' && anchor.fallbackIndex > 0 && anchor.fallbackIndex < msgs.length) {
+      dividerIdx = anchor.fallbackIndex;
+    }
+  }
+
   let html = '';
   let lastDay = '';
 
-  for (const m of msgs) {
+  for (let idx = 0; idx < msgs.length; idx++) {
+    const m = msgs[idx];
+    if (idx === dividerIdx) {
+      html += `<div class="gb-unread-divider"><span>New messages</span></div>`;
+    }
     const dk = m.timestamp ? new Date(m.timestamp).toDateString() : '';
     if (dk && dk !== lastDay) {
       html += `<div class="gb-date-divider">${esc(dayLabel(m.timestamp))}</div>`;
@@ -260,6 +364,8 @@ function renderTranscript(forceScroll = false) {
 
     if (m.role === 'activity') { html += renderActivityRow(m); continue; }
     if (m.role === 'approval') { html += renderApprovalCard(m); continue; }
+    if (m.role === 'question') { html += renderQuestionCard(m); continue; }
+    if (m.role === 'task_link') { html += renderTaskLinkCard(m); continue; }
     if (m.role === 'receipt') { html += renderReceiptCard(m); continue; }
     if (m.role === 'handoff') {
       const from = getBot(m.fromBotId);
@@ -278,7 +384,7 @@ function renderTranscript(forceScroll = false) {
     }
 
     const isUser = m.role === 'user';
-    const sender = !isUser ? getBot(m.fromBotId) || (type === 'bot' ? item : null) : null;
+    const sender = !isUser ? getBot(m.fromBotId) || ownerBot : null;
     const quoted = m.replyToId ? msgs.find((x) => x.id === m.replyToId) : null;
     const reactions = Array.isArray(m.reactions) ? m.reactions : [];
 
@@ -351,7 +457,8 @@ function isThreadBusy(cur = getSelected()) {
       return mb && (mb.status === 'working' || pendingApprovalsForBot(id).length > 0);
     });
   }
-  return cur.item.status === 'working' || pendingApprovalsForBot(cur.item.id).length > 0;
+  const b = cur.bot || cur.item;
+  return b.status === 'working' || pendingApprovalsForBot(b.id).length > 0;
 }
 
 function syncComposerModelSelect() {
@@ -359,7 +466,8 @@ function syncComposerModelSelect() {
   const cur = getSelected();
   if (!sel || !cur) return;
   const override = ui.threadModel?.[cur.item.id];
-  const fallback = cur.type === 'bot' && ['auto', 'pro', 'flash', 'flash_lite'].includes(cur.item.model) ? cur.item.model : 'auto';
+  const b = cur.bot || (cur.type === 'bot' ? cur.item : null);
+  const fallback = b && ['auto', 'pro', 'flash', 'flash_lite'].includes(b.model) ? b.model : 'auto';
   sel.value = override || fallback;
 }
 
@@ -478,6 +586,13 @@ async function sendText(rawText, { forceNow = false } = {}) {
   const modelOverride = ui.threadModel?.[cur.item.id] || $('composerModelSelect')?.value || null;
   ui.replyToId = null;
   ui.skillSlug = null;
+  if (ui.drafts?.[cur.item.id]) {
+    delete ui.drafts[cur.item.id];
+    savePref('drafts', ui.drafts);
+  }
+  if (ui.unreadAnchor?.threadId === cur.item.id) {
+    ui.unreadAnchor = null;
+  }
   $('composerInput').value = '';
   autosize();
   renderComposerChips();
@@ -539,7 +654,7 @@ async function drainChatQueues() {
   if (ui.sending || !ui.chatQueue) return;
   for (const [threadId, list] of Object.entries(ui.chatQueue)) {
     if (!Array.isArray(list) || !list.length) continue;
-    const target = getGroup(threadId) ? { type: 'group', item: getGroup(threadId) } : getBot(threadId) ? { type: 'bot', item: getBot(threadId) } : null;
+    const target = resolveThreadById(threadId);
     if (!target || isThreadBusy(target)) continue;
     const batch = list.splice(0, list.length);
     renderComposerQueue();

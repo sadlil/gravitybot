@@ -70,6 +70,7 @@ import {
   runRoutineNow,
   sendChatMessage
 } from '../runtime/executor.mjs';
+import { enableInstalledPlugin, installPluginFromCatalog, listInstalledPlugins } from './plugins.mjs';
 
 export function createStudioRoutes({ bootId, buildSnapshot }) {
   return new Map([
@@ -478,6 +479,23 @@ export function createStudioRoutes({ bootId, buildSnapshot }) {
         const { result: removed } = deleteCustomRule(body.id || body.ruleId);
         expireOpenApprovals({ all: true, reason: 'Closed because Custom Rules changed' });
         return { ok: true, removed, snapshot: buildSnapshot() };
+      }
+    ],
+
+    // Antigravity Plugins (for native <plugin-card> actions inside Studio chat)
+    ['GET:/api/plugins/list', async () => ({ ok: true, plugins: listInstalledPlugins({ force: true }) })],
+    [
+      'POST:/api/plugins/install',
+      async ({ body }) => {
+        const res = installPluginFromCatalog(body.catalogId || body.id);
+        return { ok: true, ...res, snapshot: buildSnapshot() };
+      }
+    ],
+    [
+      'POST:/api/plugins/enable',
+      async ({ body }) => {
+        const res = enableInstalledPlugin(body.name || body.pluginName);
+        return { ok: true, ...res, snapshot: buildSnapshot() };
       }
     ],
 

@@ -693,9 +693,94 @@ function bindEvents() {
       return;
     }
     const cpyCode = t.closest('[data-copy-code]');
-    if (cpyCode) { copyText(cpyCode.parentElement?.querySelector('code')?.textContent || '', 'Code copied'); return; }
+    if (cpyCode) { copyText(cpyCode.closest('.gb-mermaid-card, pre')?.querySelector('code')?.textContent || '', 'Code copied'); return; }
     const cpyVal = t.closest('[data-copy-val]');
     if (cpyVal) { copyText(cpyVal.dataset.copyVal); return; }
+
+    // Antigravity Native UI Component interactions (<plugin-card>, sidecar:// pills, conversation:// links, carousels)
+    const pInstall = t.closest('[data-plugin-install]');
+    if (pInstall) {
+      const catalogId = pInstall.dataset.pluginInstall;
+      pInstall.disabled = true;
+      pInstall.textContent = 'Adding…';
+      api('/api/plugins/install', { catalogId })
+        .then((res) => {
+          ui.lastTranscriptSig = '';
+          renderTranscript();
+          showToast(`Added ${res.info?.displayName || 'plugin'}`);
+        })
+        .catch((err) => {
+          pInstall.disabled = false;
+          pInstall.textContent = 'Add';
+          showToast(err.message);
+        });
+      return;
+    }
+    const pEnable = t.closest('[data-plugin-enable]');
+    if (pEnable) {
+      const name = pEnable.dataset.pluginEnable;
+      pEnable.disabled = true;
+      pEnable.textContent = 'Enabling…';
+      api('/api/plugins/enable', { name })
+        .then(() => {
+          ui.lastTranscriptSig = '';
+          renderTranscript();
+          showToast(`Enabled ${name}`);
+        })
+        .catch((err) => {
+          pEnable.disabled = false;
+          pEnable.textContent = 'Enable';
+          showToast(err.message);
+        });
+      return;
+    }
+    if (t.closest('[data-plugin-auth]')) {
+      if (window.sidecar?.auth?.requestCredentialRefresh) {
+        window.sidecar.auth.requestCredentialRefresh();
+        showToast('Opened Plugins sign-in');
+      } else {
+        showToast('Open Plugins Manager in Antigravity to sign in');
+      }
+      return;
+    }
+    const openSidecar = t.closest('[data-open-sidecar]');
+    if (openSidecar?.dataset.openSidecar) {
+      const uri = openSidecar.dataset.openSidecar;
+      const bodyPart = uri.replace(/^sidecar:\/\//i, '');
+      const parts = bodyPart.split('/');
+      const sidecarId = parts.length >= 2 && parts[1] && !parts[1].includes('.') ? `${parts[0]}/${parts[1]}` : parts[0];
+      const pathPart = bodyPart.slice(sidecarId.length) || '/';
+      if (window.sidecar?.ui?.toggleAuxPane) {
+        window.sidecar.ui.toggleAuxPane({ tabType: 'sidecar', sidecarId, path: pathPart, uri });
+      } else {
+        copyText(uri, 'Plugin link copied');
+      }
+      return;
+    }
+    const openConv = t.closest('[data-open-conv]');
+    if (openConv?.dataset.openConv) {
+      const convId = openConv.dataset.openConv;
+      if (window.sidecar?.ui?.toggleConversation) {
+        window.sidecar.ui.toggleConversation(convId);
+      } else {
+        copyText(`conversation://${convId}`, 'Conversation link copied');
+      }
+      return;
+    }
+    const carStep = t.closest('[data-carousel-step]');
+    if (carStep) {
+      const car = carStep.closest('.gb-carousel');
+      if (car) {
+        const total = Number(car.dataset.carouselTotal || 1);
+        const cur = Number(car.dataset.carouselCur || 0);
+        const next = (cur + Number(carStep.dataset.carouselStep) + total) % total;
+        car.dataset.carouselCur = String(next);
+        car.querySelectorAll('.gb-carousel-slide').forEach((s, idx) => { s.hidden = idx !== next; });
+        const cnt = car.querySelector('.gb-carousel-count');
+        if (cnt) cnt.textContent = `${next + 1} / ${total}`;
+      }
+      return;
+    }
 
     // Mention picker & queue
     const mItem = t.closest('[data-mention-i]');
@@ -1352,6 +1437,14 @@ function bindEvents() {
       const next = ui.sidebarOrder[(idx + (k === ']' ? 1 : -1) + ui.sidebarOrder.length) % ui.sidebarOrder.length];
       if (next) selectThread(next);
     }
+  });
+
+  // Auto-resize inline <agent-embed> iframes
+  window.addEventListener('message', (ev) => {
+    if (ev.data?.type !== 'gb-embed-resize' || !ev.data.embedId) return;
+    const h = Math.max(60, Math.min(520, Number(ev.data.height) || 220));
+    const frame = document.querySelector(`iframe.gb-agent-embed[data-embed-id="${CSS.escape(String(ev.data.embedId))}"]`);
+    if (frame) frame.style.height = `${h}px`;
   });
 
   mediaDark?.addEventListener?.('change', applyTheme);

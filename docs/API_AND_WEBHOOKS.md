@@ -2,14 +2,16 @@
 
 ## 1. MCP Tools (`gravitybot_mcp`)
 
-All 28 tools are registered via `mcp_config.json` over JSON-RPC 2.0 stdio:
+All 30 tools are registered via `mcp_config.json` over JSON-RPC 2.0 stdio:
 
 | Tool | Purpose |
 | :--- | :--- |
-| `bot_roster_list` | Lists Bots, sections, groups, shared memory, custom rules, skills, routines, and pending approvals. |
+| `bot_roster_list` | Lists Bots, sections, groups, shared memory, custom rules, skills, routines, computer state, and pending approvals. |
 | `bot_profile_upsert` | Creates or updates a Bot (`name`, `label`, `instructions`, `mascot`, `color`, `sectionId`, `pinned`, `model`, `antiJobs`, `approvalBoundaries`, `notifications`, `skills`, `tools`). |
 | `bot_profile_clone` | Duplicates an existing Bot's persona and routines into a new Bot with a fresh chat and memory. |
-| `bot_delete` | Deletes a Bot and cleans up its routines, approvals, and bindings (gated by Auto-Review). |
+| `bot_delete` | Deletes a Bot and cleans up its routines, approvals, takeovers, and bindings (gated by Auto-Review). |
+| `bot_computer_configure` | Configures a Bot's `"Works on"` computer mode (`off`, `browser`, `workspace`, `host`, `container`), `allowedPaths`, or `containerTarget` with reversible Undo receipts (privilege escalations pause for Auto-Review). |
+| `bot_computer_files` | Lists, reads, writes, deletes, copies, or stages browser-upload files across a Bot's Private Drive (`scope: "bot"`) and the Shared Team Drive (`scope: "shared"`). |
 | `bot_section_upsert` / `bot_section_delete` | Creates, renames, sets shared instructions/lead Bot, collapses, or removes sidebar sections. |
 | `bot_memory_add` / `bot_memory_search` / `bot_memory_delete` | Manages per-Bot durable memories (`preference`, `rule`, `fact`, optional `topic` and `expiresAt`) and searches across all tiers using BM25 ranking. |
 | `section_memory_upsert` / `section_memory_delete` | Manages shared facts (`person`, `decision`, `convention`, `resource`, `term`) scoped to a sidebar Section. |
@@ -58,6 +60,7 @@ All Studio UI routes require `X-Sidecar-Token: <token>` (or `?token=<token>`):
 
 - **State & Sync:** `GET /api/version`, `GET /api/bootstrap`, `GET /api/events` (SSE)
 - **Chat, Sub-threads & Questions:** `POST /api/chat/send`, `POST /api/chat/stop`, `POST /api/messages/react`, `POST /api/messages/delete`, `POST /api/messages/clear`, `POST /api/threads/mark-read`, `POST /api/threads/mark-unread`, `POST /api/threads/reorder`, `POST /api/subthreads/create`, `POST /api/subthreads/rename`, `POST /api/subthreads/delete`, `POST /api/subthreads/delegate`, `POST /api/questions/ask`, `POST /api/questions/answer`
+- **Bot Computer, Drive & Takeovers:** `POST /api/computer/configure`, `POST /api/computer/thread-override`, `GET /api/computer/files`, `GET /api/computer/read`, `POST /api/computer/write`, `POST /api/computer/delete`, `POST /api/computer/copy`, `POST /api/computer/stage-browser`, `GET /api/computer/download`, `POST /api/computer/capture-screen`, `POST /api/takeovers/resolve`
 - **Roster, Templates, Playbooks & Revisions:** `GET /api/templates`, `GET /api/bots/prompt-preview`, `GET /api/bots/reset-preview`, `POST /api/bots/from-template`, `POST /api/bots/restore-revision`, `POST /api/bots/upsert`, `POST /api/bots/clone`, `POST /api/bots/delete`, `POST /api/bots/reset`, `POST /api/sections/upsert`, `POST /api/sections/delete`, `POST /api/sections/reorder`, `POST /api/groups/upsert`, `POST /api/groups/delete`, `POST /api/handoff`, `POST /api/packages/export`, `POST /api/packages/import`, `POST /api/receipts/undo`
 - **Memory, Library & Safety:** `GET /api/memories/search`, `POST /api/approvals/decide`, `POST /api/memories/upsert`, `POST /api/memories/confirm`, `POST /api/memories/revert`, `POST /api/memories/tidy`, `POST /api/bots/dream`, `POST /api/bots/dismiss-idea`, `POST /api/memories/delete`, `POST /api/section-memory/upsert`, `POST /api/section-memory/delete`, `POST /api/shared-memory/upsert`, `POST /api/shared-memory/delete`, `POST /api/library/pin`, `POST /api/settings/update`, `POST /api/rules/upsert`, `POST /api/rules/delete`
 - **Routines:** `GET /api/routines/timeline`, `POST /api/routines/upsert`, `POST /api/routines/toggle`, `POST /api/routines/test`, `POST /api/routines/rotate-key`, `POST /api/routines/delete`

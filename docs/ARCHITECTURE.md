@@ -4,8 +4,8 @@ GravityBot integrates across five native Antigravity surfaces while keeping zero
 
 ## 1. Storage & Persistence (`src/core/paths.mjs`, `src/store/persistence.mjs`)
 
-- **Data Root (`PLUGIN_DATA`):** Runtime state lives at `${PLUGIN_DATA}/gravitybot_state.json` and user-created skills at `${PLUGIN_DATA}/skills/<slug>/SKILL.md` (resolving automatically across `antigravity`, `antigravity-ide`, and `antigravity-cli`). Legacy state in `<pluginRoot>/data/gravitybot_state.json` migrates automatically on first read.
-- **Atomic Cross-Process Writes:** State mutations acquire a directory lock (`gravitybot_state.json.lock`), normalize against `SCHEMA_VERSION = 5`, increment `state.version`, and write via temporary file + atomic `renameSync`.
+- **Data Root (`PLUGIN_DATA`):** Runtime state lives at `${PLUGIN_DATA}/gravitybot_state.json`, user-created skills at `${PLUGIN_DATA}/skills/<slug>/SKILL.md`, private Bot drives at `${PLUGIN_DATA}/computer/bots/<bot-id>/`, and the cross-team shared drive at `${PLUGIN_DATA}/computer/shared/` (resolving automatically across `antigravity`, `antigravity-ide`, and `antigravity-cli`). Legacy state in `<pluginRoot>/data/gravitybot_state.json` migrates automatically on first read.
+- **Atomic Cross-Process Writes:** State mutations acquire a directory lock (`gravitybot_state.json.lock`), normalize against `SCHEMA_VERSION = 6`, increment `state.version`, and write via temporary file + atomic `renameSync`.
 - **Bounded Collections:** Messages (`250`/thread), sub-threads (`25`/Bot), memories (`200`/Bot), archived memories (`100`), memory journal (`50`), forgotten hashes (`300`), worklogs (`150`/Bot), library items (`300`/Bot), audit events (`200`), receipts (`100`), questions (`80`), bot revisions (`15`), conversation bindings (`150`), and turns per binding (`40`) are automatically bounded.
 
 ## 2. Prompt Compilation, Memory & Conversation Sync (`src/store/prompts.mjs`, `src/runtime/`)
@@ -15,7 +15,12 @@ GravityBot integrates across five native Antigravity surfaces while keeping zero
 - **Three-Tier Memory & Dream Consolidation:** Supports Private Bot memory (`preference`, `rule`, `fact`, optional `topic` and `expiresAt`), Section memory (`person`, `decision`, `convention`, `resource`, `term`), and Workspace Shared memory (`about-you`, `convention`, `architecture`, `preference`, `resource`). Secret redaction prevents credential persistence; BM25 scoring ranks relevant recall; Dream consolidation stages unreviewed candidates until confirmed by the user.
 - **Thread Reuse & Dynamic Persona Refresh:** Direct Bot chats reuse `bot.activeConversationId` (`send-message`) until reset. A SHA-1 `personaDigest` tracks changes to instructions, boundaries, skills, and memories; whenever edited, the next turn injects a `[GravityBot Context Refresh]` delta automatically.
 - **Group Chats (2–6 Bots):** Supports `smart` (Best match), `lead`, `mentions`, and `everyone` responder modes, per-member `pausedBotIds`, per-group conversations in `group.conversations[botId]`, `lastSeenAtByBot` deltas, and `@Bot` handoffs chained up to `MAX_GROUP_HOPS = 4`.
-- **Cached Transcript Hydration:** `parseTranscriptTurns` reads compact `transcript.jsonl` first, hydrates only truncated steps (`truncated_fields`) from `transcript_full.jsonl`, caches parsed output by `mtimeMs:size`, and captures surface-specific `transcriptPath` values directly from lifecycle hooks.
+- **Cached Transcript Hydration & Live Browser Telemetry:** `parseTranscriptTurns` reads compact `transcript.jsonl` first, hydrates only truncated steps (`truncated_fields`) from `transcript_full.jsonl`, extracts host-verified `[BROWSER_HOST_FACTS]` screenshots, visited tab origins, and blocked sign-in/payment origins into bounded 12-frame `computer.screenHistory`, and surfaces inline **Sign-in / Takeover** cards when human handoff is required.
+
+## 2.5 Bot Computers & Placement Boundaries (`src/store/computer.mjs`, `src/approvals/policy.mjs`)
+
+- **Placement Modes (`Works on`):** Every Bot defaults to `workspace` (**Bot Computer** — private Bot Drive, Shared Team Drive, Antigravity `browser` subagent, and sandboxed shell), with explicit modes for `off` (*Chat only*), `browser` (*Browser & Drive*), `host` (*This Mac* — gated by a one-time consent prompt and optional `allowedPaths`), and `container` (*Container / SSH* — `docker:`, `podman:`, or `ssh:` targets), plus per-chat overrides (`computerOverride`).
+- **Browser Sandbox Staging:** Files staged in Studio or via `bot_computer_files` (`action: "stage_browser"`) are synced into `<brainDir>/<conversationId>/browser_sandbox/{uploads,references}` so Antigravity's built-in `browser` subagent can upload or inspect them without exposing host paths.
 
 ## 3. Auto-Review Safety Policy (`src/approvals/`, `src/hooks/lifecycle.mjs`)
 

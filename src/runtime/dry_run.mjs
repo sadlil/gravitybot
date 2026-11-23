@@ -1,11 +1,16 @@
 // Isolated dry-run simulator used for automated tests and local Studio preview.
 
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   addBotMemory,
+  createTakeoverCard,
+  ensureBotComputerDirs,
   findBot,
   findThread,
   loadState,
   mutateState,
+  recordBotComputerTelemetry,
   recordConfigReceipt,
   shortId,
   STUDIO_PROJECT_NAME,
@@ -196,6 +201,40 @@ export function scheduleDryRunTurn({
           poll.unref?.();
           return;
         }
+      }
+
+      const signInDry = /\[DRY_SIGNIN_NEEDED:\s*([^\]]+)\]/i.exec(String(prompt || ''));
+      if (signInDry && freshBot.computer?.mode !== 'off') {
+        const targetOrigin = signInDry[1].trim();
+        const { botRoot } = ensureBotComputerDirs(freshBot.id);
+        const shotPath = join(botRoot, 'outputs', `signin-${Date.now()}.svg`);
+        writeFileSync(
+          shotPath,
+          `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="450"><rect width="800" height="450" fill="#0f172a"/><text x="400" y="225" text-anchor="middle" fill="#f8fafc" font-family="system-ui" font-size="18">Sign in required: ${targetOrigin.replace(/[<>&"]/g, '')}</text></svg>`,
+          'utf-8'
+        );
+        recordBotComputerTelemetry(freshBot.id, {
+          conversationId,
+          currentUrl: targetOrigin,
+          screenshotPath: shotPath,
+          visitedOrigins: [targetOrigin],
+          blockedOrigins: [targetOrigin]
+        });
+        onComplete({
+          conversationId,
+          turnId,
+          replyText: `I reached **${targetOrigin}**, which needs you to sign in directly in the browser tab. Click **Continue** once you're signed in.`
+        });
+        createTakeoverCard({
+          botId: freshBot.id,
+          threadId: group?.id || freshBot.id,
+          conversationId,
+          kind: 'signin',
+          origin: targetOrigin,
+          url: targetOrigin,
+          screenshotPath: shotPath
+        });
+        return;
       }
 
       const needsInputDry = /\[DRY_NEEDS_INPUT:\s*([^\]]+)\]/i.exec(String(prompt || ''));

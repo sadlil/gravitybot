@@ -16,9 +16,11 @@ import {
   cleanReplyText,
   computePromptDigests,
   createBotSubthread,
+  createTakeoverCard,
   findBot,
   findGroup,
   findThread,
+  flushStagedFilesToConversation,
   isDryRun,
   loadState,
   MAX_TURNS_PER_BINDING,
@@ -27,7 +29,9 @@ import {
   pushMessage,
   RE_ANCHOR_AFTER_TURNS,
   recallContextForTurn,
+  recordBotComputerTelemetry,
   recordHandoff,
+  resolveEffectiveComputerMode,
   resolveModel,
   resolveStudioProjectId,
   resolveTimezone,
@@ -228,6 +232,7 @@ export function composeFollowUpPrompt({
   skillSlug = null,
   recalledContext = '',
   targetThreadId = null,
+  computerModeOverride = null,
   timezone = 'UTC',
   now = new Date()
 }) {
@@ -257,6 +262,7 @@ export function composeFollowUpPrompt({
         routines: state.routines || [],
         groups: state.groups || [],
         currentThreadId: targetThreadId || (group ? group.id : bot?.id || null),
+        computerModeOverride,
         timezone,
         now,
         reAnchor: reAnchor && !stableChanged
@@ -272,6 +278,7 @@ export function composeFollowUpPrompt({
         routines: state.routines || [],
         groups: state.groups || [],
         currentThreadId: targetThreadId || (group ? group.id : bot?.id || null),
+        computerModeOverride,
         timezone,
         now
       })
@@ -307,6 +314,13 @@ export function composeFollowUpPrompt({
 function refreshBotStatus(state, botId) {
   const bot = findBot(state, botId);
   if (!bot) return;
+  const hasPendingTakeover = (state.takeovers || []).some((tk) => tk.botId === bot.id && tk.status === 'pending');
+  if (hasPendingTakeover) {
+    bot.status = 'waiting';
+    bot.statusText = 'Sign-in needed';
+    if (bot.computer) bot.computer.status = 'takeover_needed';
+    return;
+  }
   const hasPendingApproval = state.approvals.some((a) => a.botId === bot.id && a.status === 'pending');
   if (hasPendingApproval) {
     bot.status = 'waiting';
@@ -604,6 +618,26 @@ export function syncConversationTranscript(conversationId, { stopped = false, st
       });
     }
 
+    if (parsed.computerTelemetry) {
+      const ct = parsed.computerTelemetry;
+      const hasTelemetry =
+        ct.currentUrl ||
+        ct.screenshotPath ||
+        ct.visitedOrigins.length > 0 ||
+        ct.blockedOrigins.length > 0 ||
+        ct.commands.length > 0;
+      if (hasTelemetry) {
+        recordBotComputerTelemetry(turn.botId, {
+          conversationId,
+          currentUrl: ct.currentUrl || undefined,
+          screenshotPath: ct.screenshotPath,
+          visitedOrigins: ct.visitedOrigins,
+          blockedOrigins: ct.blockedOrigins,
+          commands: ct.commands
+        });
+      }
+    }
+
     if (parsed.finalReply || parsed.sawFinalStep) {
       if (parsed.finalStepIndex !== null) claimedFinalSteps.add(parsed.finalStepIndex);
       claimedUserSteps.add(parsed.userStepIndex);
@@ -617,6 +651,14 @@ export function syncConversationTranscript(conversationId, { stopped = false, st
         matchedUserStepIndex: parsed.userStepIndex,
         quietComplete: !parsed.finalReply
       });
+      if (parsed.computerTelemetry?.takeoverHint) {
+        createTakeoverCard({
+          botId: turn.botId,
+          threadId: turn.targetThreadId,
+          conversationId,
+          ...parsed.computerTelemetry.takeoverHint
+        });
+      }
       completed.push({ conversationId, turnId: turn.id, status: 'done' });
     } else if (stopped && (stopError || (parsed.lastError && !parsed.hadReplyAfterError))) {
       deliverCompletedTurn({
@@ -861,6 +903,9 @@ export async function launchBotTurn({
   const everyBotRules = state.settings?.everyBotRules || '';
   const recalledContext = !routineId ? recallContextForTurn({ state, bot, query: prompt }) : '';
   const turnNow = new Date();
+  const targetThreadObj = subthread || (!group && !routineId ? bot : null);
+  const computerModeOverride = targetThreadObj?.computerOverride || null;
+  const effectiveComputerMode = resolveEffectiveComputerMode(bot, targetThreadObj);
   const basePromptOptions = {
     routineName,
     routineAccess: routineId ? routineAccess : 'standard',
@@ -877,6 +922,7 @@ export async function launchBotTurn({
     group,
     quietWhenIdle,
     previousRunSummary,
+    computerModeOverride,
     mode: trigger === 'routine:webhook' || webhookPayload !== null ? 'webhook' : undefined,
     timezone: tz,
     now: turnNow
@@ -893,7 +939,9 @@ export async function launchBotTurn({
     const existingId =
       rawExistingId && state.conversationBindings?.[rawExistingId]?.model === model ? rawExistingId : null;
     const conversationId = existingId || `dry_${shortId('conv')}`;
-    const turnId = shortId('turn');
+    flushStagedFilesToConversation(bot.id, conversationId);
+
+  const turnId = shortId('turn');
     const { result: worklogEntry } = appendBotWorklog(bot.id, {
       type: routineId ? 'routine' : senderBot || originThreadId ? 'delegation' : 'task',
       title: convTitle,
@@ -921,6 +969,7 @@ export async function launchBotTurn({
         groupId: group?.id || null,
         subthreadId: subthread?.id || null,
         model,
+        computerMode: effectiveComputerMode,
         kind: routineId ? 'routine' : senderBot ? 'handoff' : group ? 'group' : subthread ? 'subthread' : 'direct',
         routineAccess: routineId ? routineAccess : 'standard',
         background: true,
@@ -957,6 +1006,7 @@ export async function launchBotTurn({
       if (m) m.conversationId = conversationId;
     });
 
+    flushStagedFilesToConversation(bot.id, conversationId);
     scheduleDryRunTurn({
       conversationId,
       turnId,
@@ -1010,6 +1060,7 @@ export async function launchBotTurn({
       skillSlug,
       recalledContext,
       targetThreadId,
+      computerModeOverride,
       timezone: tz,
       now: turnNow
     });
@@ -1070,6 +1121,8 @@ export async function launchBotTurn({
     return { ok: false, error: errMsg, botId: bot.id, model, apiResult: apiRes };
   }
 
+  flushStagedFilesToConversation(bot.id, conversationId);
+
   const turnId = shortId('turn');
   const { result: worklogEntry } = appendBotWorklog(bot.id, {
     type: routineId ? 'routine' : senderBot ? 'delegation' : 'task',
@@ -1098,6 +1151,7 @@ export async function launchBotTurn({
       groupId: group?.id || null,
       subthreadId: subthread?.id || null,
       model,
+      computerMode: effectiveComputerMode,
       kind: routineId ? 'routine' : senderBot ? 'handoff' : group ? 'group' : subthread ? 'subthread' : 'direct',
       routineAccess: routineId ? routineAccess : 'standard',
       background: true,

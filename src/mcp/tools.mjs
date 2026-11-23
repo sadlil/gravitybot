@@ -9,9 +9,14 @@ import {
   buildBotRunPrompt,
   clearThread,
   cloneBot,
+  COMPUTER_MODE_LABELS,
+  COMPUTER_MODES,
+  configureBotComputer,
+  copyComputerFile,
   createQuestionCard,
   deleteBot,
   deleteBotMemory,
+  deleteComputerFile,
   deleteCustomRule,
   deleteMessage,
   deleteSection,
@@ -19,21 +24,25 @@ import {
   deleteSharedMemory,
   findBot,
   findGroup,
+  listComputerFiles,
   listSkillsOnDisk,
   loadState,
+  readComputerFile,
   recordConfigReceipt,
   resolveModel,
   resolveStudioProjectId,
   resolveTimezone,
   saveSkillToDisk,
   searchMemoriesGlobal,
+  stageComputerFileForBrowser,
   STUDIO_PROJECT_NAME,
   UI_LINK,
   upsertBot,
   upsertCustomRule,
   upsertSection,
   upsertSectionMemory,
-  upsertSharedMemory
+  upsertSharedMemory,
+  writeComputerFile
 } from '../store/index.mjs';
 import { syncAllBotAgents } from '../runtime/agent_sync.mjs';
 import { decorateRoutine, deleteRoutine, setRoutineEnabled, upsertRoutine } from '../routines/service.mjs';
@@ -69,6 +78,11 @@ export function buildMcpTools() {
             instructions: b.instructions,
             model: resolveModel(b),
             status: b.status,
+            computer: {
+              mode: b.computer?.mode || 'workspace',
+              status: b.computer?.status || 'idle',
+              currentUrl: b.computer?.currentUrl || null
+            },
             antiJobs: b.antiJobs,
             approvalBoundaries: b.approvalBoundaries,
             skills: b.skills,
@@ -242,6 +256,115 @@ export function buildMcpTools() {
         const { state, result: removed } = deleteBot(args.botId);
         syncAllBotAgents(state);
         return { status: 'deleted', removed: { id: removed.id, name: removed.name }, uiLink: UI_LINK };
+      }
+    },
+    {
+      name: 'bot_computer_configure',
+      description:
+        'Configures where a Bot works ("off" = Chat only, "browser" = Browser & Drive, "workspace" = Bot Computer, "host" = This Mac, "container" = Docker/Podman/SSH), plus approved local folders or container target.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          botId: { type: 'string', description: 'Bot ID or name.' },
+          mode: {
+            type: 'string',
+            enum: COMPUTER_MODES,
+            description: 'Computer placement mode.'
+          },
+          allowedPaths: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Optional list of approved local directories when mode is "host".'
+          },
+          containerTarget: {
+            type: ['string', 'null'],
+            description: 'Optional container/SSH target (e.g. "docker:devbox", "podman:bot", "ssh:my-vps") when mode is "container".'
+          }
+        },
+        required: ['botId']
+      },
+      handler: async (args) => {
+        const { state, result } = configureBotComputer(args.botId, {
+          mode: args.mode,
+          allowedPaths: args.allowedPaths,
+          containerTarget: args.containerTarget
+        });
+        const label = COMPUTER_MODE_LABELS[result.computer.mode] || result.computer.mode;
+        recordConfigReceipt({
+          botId: result.bot.id,
+          kind: 'computer',
+          summary: `Set ${result.bot.name}'s computer to ${label}`,
+          detail: result.computer.containerTarget || '',
+          undoAction: { type: 'restore_computer', previous: result.previous }
+        });
+        syncAllBotAgents(state);
+        return { status: 'saved', botId: result.bot.id, computer: result.computer, uiLink: UI_LINK };
+      }
+    },
+    {
+      name: 'bot_computer_files',
+      description:
+        'Manages files inside a Bot\'s Private Drive (`scope: "bot"`), the Shared Team Drive (`scope: "shared"`), or stages files into Antigravity `browser_sandbox` (`action: "stage_browser"`).',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          botId: { type: 'string', description: 'Bot ID or name.' },
+          action: {
+            type: 'string',
+            enum: ['list', 'read', 'write', 'delete', 'copy', 'stage_browser'],
+            description: 'Drive operation to perform (default: "list").'
+          },
+          scope: {
+            type: 'string',
+            enum: ['bot', 'shared'],
+            description: 'Target drive ("bot" = private Bot Drive, "shared" = Shared Team Drive).'
+          },
+          path: { type: 'string', description: 'Relative path inside the selected drive.' },
+          content: { type: 'string', description: 'File content when action is "write".' },
+          toScope: { type: 'string', enum: ['bot', 'shared'], description: 'Destination drive when action is "copy".' },
+          toPath: { type: 'string', description: 'Optional destination relative path when action is "copy".' },
+          browserRole: {
+            type: 'string',
+            enum: ['uploads', 'references'],
+            description: 'Browser sandbox folder when action is "stage_browser" (default: "uploads").'
+          }
+        },
+        required: ['botId']
+      },
+      handler: async (args, meta) => {
+        const act = args.action || 'list';
+        const scope = args.scope === 'shared' ? 'shared' : 'bot';
+        if (act === 'list') {
+          return listComputerFiles({ botId: args.botId, scope, subpath: args.path || '' });
+        }
+        if (act === 'read') {
+          return readComputerFile({ botId: args.botId, scope, relPath: args.path });
+        }
+        if (act === 'write') {
+          return writeComputerFile({ botId: args.botId, scope, relPath: args.path, content: args.content ?? '' });
+        }
+        if (act === 'delete') {
+          return deleteComputerFile({ botId: args.botId, scope, relPath: args.path });
+        }
+        if (act === 'copy') {
+          return copyComputerFile({
+            botId: args.botId,
+            fromScope: scope,
+            fromPath: args.path,
+            toScope: args.toScope || (scope === 'bot' ? 'shared' : 'bot'),
+            toPath: args.toPath || ''
+          });
+        }
+        if (act === 'stage_browser') {
+          return stageComputerFileForBrowser({
+            botId: args.botId,
+            scope,
+            relPath: args.path,
+            conversationId: meta?.conversationId || null,
+            role: args.browserRole || 'uploads'
+          });
+        }
+        throw new Error(`Unsupported bot_computer_files action: ${act}`);
       }
     },
     {

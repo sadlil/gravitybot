@@ -8,14 +8,18 @@ import {
   BOT_COLORS,
   BOT_MASCOTS,
   BOT_TEMPLATES,
+  COMPUTER_MODE_DETAILS,
   getCandidateBrainDirs,
+  getComputerRootDir,
   getPluginRoot,
+  getSharedComputerDir,
   isDryRun,
   listSkillsOnDisk,
   loadState,
   onStateChange,
   pickNextBotIdentity,
   readStateVersion,
+  resolveSafeDrivePath,
   resolveStudioProjectId,
   resolveTimezone,
   STUDIO_PROJECT_NAME,
@@ -90,11 +94,14 @@ export function buildBootstrapSnapshot() {
     sharedMemory: state.sharedMemory || [],
     routines: (state.routines || []).map((r) => decorateRoutine(r, state.settings, state.bots)),
     approvals: state.approvals || [],
+    takeovers: (state.takeovers || []).slice(0, 60),
     questions: (state.questions || []).slice(0, 60),
     receipts: (state.receipts || []).slice(0, 60),
     auditLog: (state.auditLog || []).slice(0, 40),
     skills: listSkillsOnDisk(state),
     installedPlugins: listInstalledPlugins(),
+    computerModes: COMPUTER_MODE_DETAILS,
+    sharedComputerDir: getSharedComputerDir(),
     templates: BOT_TEMPLATES,
     nextIdentity: pickNextBotIdentity(state.bots),
     onboardingOptions: suggestOnboardingOptions(state),
@@ -335,12 +342,12 @@ export function createStudioServer({ port, token, host, allowedOrigins } = {}) {
         if (!existsSync(resolved)) return sendJson(res, 404, { error: 'Artifact not found' });
         let realTarget = resolved;
         try { realTarget = realpathSync(resolved); } catch { return sendJson(res, 404, { error: 'Artifact not found' }); }
-        const allowedRoots = getCandidateBrainDirs()
+        const allowedRoots = [...getCandidateBrainDirs(), getComputerRootDir()]
           .map((d) => {
             try { return existsSync(d) ? realpathSync(d) : resolve(d); } catch { return resolve(d); }
           });
-        const inBrain = allowedRoots.some((root) => realTarget === root || realTarget.startsWith(`${root}/`));
-        if (!inBrain) return sendJson(res, 403, { error: 'Artifact outside allowed brain directory' });
+        const inAllowed = allowedRoots.some((root) => realTarget === root || realTarget.startsWith(`${root}/`));
+        if (!inAllowed) return sendJson(res, 403, { error: 'Artifact outside allowed brain or computer directory' });
 
         const ext = extname(realTarget).toLowerCase();
         const IMAGE_MIMES = {
@@ -388,6 +395,24 @@ html,body{margin:0;padding:0;background:transparent;color:var(--foreground);font
           return;
         }
         return sendJson(res, 415, { error: 'Unsupported artifact type for inline embed' });
+      }
+
+      if (method === 'GET' && urlObj.pathname === '/api/computer/download') {
+        const botId = String(urlObj.searchParams.get('botId') || '').trim();
+        const scope = urlObj.searchParams.get('scope') === 'shared' ? 'shared' : 'bot';
+        const relPath = String(urlObj.searchParams.get('path') || '').trim();
+        if (!relPath) return sendJson(res, 400, { error: 'path is required' });
+        const safe = resolveSafeDrivePath({ botId, scope, relPath });
+        if (!existsSync(safe.targetPath)) return sendJson(res, 404, { error: 'File not found' });
+        const fileBuf = readFileSync(safe.targetPath);
+        const dlName = safe.relPath.split('/').pop()?.replace(/["\r\n]/g, '_') || 'download';
+        res.writeHead(200, {
+          'Content-Type': 'application/octet-stream',
+          'Content-Disposition': `attachment; filename="${dlName}"`,
+          'Cache-Control': 'no-store'
+        });
+        res.end(fileBuf);
+        return;
       }
 
       const handler = routes.get(`${method}:${urlObj.pathname}`);

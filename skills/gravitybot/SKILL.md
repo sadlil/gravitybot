@@ -42,3 +42,9 @@ Call `bot_roster_list` (`includeMemories: true`) first to see existing Bots, sec
 
 - **Direct Handoff & Task Sub-threads:** Call `bot_send_message` (`fromBotId`, `toBotId`, `message`, `expectReply: true`) for peer handoffs, or `bot_delegate_task` (`botId`, `title`, `prompt`, `originThreadId`) to run a focused task in a dedicated sub-thread and post a linked progress card back to the origin chat.
 - **Interactive Questions & Group Rooms:** Ask structured multiple-choice questions via `bot_ask_question` (`botId`, `question`, `options`). Post updates to group rooms via `group_post_message`, or dispatch background tasks via `bot_dispatch_task`.
+
+## 6. Bot Computers, Shared Team Drive & Browser Takeovers
+
+- **Computer Placement (`bot_computer_configure`):** Configure where each Bot works: `"off"` (*Chat only*), `"browser"` (*Browser & Drive*), `"workspace"` (*Bot Computer* — default), `"host"` (*This Mac* with explicit consent & optional `allowedPaths`), or `"container"` (*Container / SSH* with `containerTarget` such as `"docker:devbox"` or `"ssh:my-vps"`).
+- **Private Bot Drive & Shared Team Drive (`bot_computer_files`):** Manage files inside `${PLUGIN_DATA}/computer/bots/<botId>` (`scope: "bot"`) or `${PLUGIN_DATA}/computer/shared` (`scope: "shared"`), copy deliverables across scopes (`action: "copy"`), or stage files into Antigravity's `browser_sandbox` (`action: "stage_browser"`) before browser uploads.
+- **Live Screen & Sign-in Takeovers:** Studio's **Computer** tab renders live `BROWSER_HOST_FACTS` screenshots with a 12-frame scrubber, and surfaces inline **Sign-in / Takeover** cards when a page pauses on OAuth, MFA, CAPTCHA, or payment.

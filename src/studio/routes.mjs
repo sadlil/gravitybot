@@ -4,9 +4,12 @@ import {
   addBotMemory,
   answerQuestionCard,
   BOT_TEMPLATES,
+  captureHostScreenPreview,
   clearThread,
   cloneBot,
+  configureBotComputer,
   confirmBotMemory,
+  copyComputerFile,
   createBotFromTemplate,
   createBotSubthread,
   createQuestionCard,
@@ -14,6 +17,7 @@ import {
   deleteBot,
   deleteBotMemory,
   deleteBotSubthread,
+  deleteComputerFile,
   deleteCustomRule,
   deleteGroup,
   deleteMessage,
@@ -24,21 +28,26 @@ import {
   exportTeamPackage,
   findBot,
   importTeamPackage,
+  listComputerFiles,
   loadState,
   markThreadRead,
   pickNextBotIdentity,
   pinLibraryItem,
   previewBotPrompt,
   previewBotReset,
+  readComputerFile,
   readStateVersion,
   renameBotSubthread,
   reorderSections,
   reorderThreads,
   resetBotConversation,
+  resolveTakeoverCard,
   restoreBotRevision,
   revertBotMemoryJournal,
   runBotDreamConsolidation,
   searchMemoriesGlobal,
+  setThreadComputerOverride,
+  stageComputerFileForBrowser,
   suggestOnboardingOptions,
   tidyBotMemories,
   toggleReaction,
@@ -51,7 +60,8 @@ import {
   upsertSection,
   upsertSectionMemory,
   upsertSharedMemory,
-  VALID_MODEL_TIERS
+  VALID_MODEL_TIERS,
+  writeComputerFile
 } from '../store/index.mjs';
 import { syncAllBotAgents } from '../runtime/agent_sync.mjs';
 import { decideApproval, expireOpenApprovals } from '../approvals/index.mjs';
@@ -186,6 +196,122 @@ export function createStudioRoutes({ bootId, buildSnapshot }) {
             ? await sendChatMessage({ threadId: question.threadId, text: question.answer })
             : null;
         return { ok: true, question, chat: chatRes, snapshot: buildSnapshot() };
+      }
+    ],
+
+    // Bot Computer, Drive Files & Takeover Cards
+    [
+      'POST:/api/computer/configure',
+      async ({ body }) => {
+        const { state, result } = configureBotComputer(body.botId || body.id, body);
+        syncAllBotAgents(state);
+        return { ok: true, bot: result.bot, computer: result.computer, snapshot: buildSnapshot() };
+      }
+    ],
+    [
+      'POST:/api/computer/thread-override',
+      async ({ body }) => {
+        const { result } = setThreadComputerOverride(body.threadId, body.mode);
+        return { ok: true, ...result, snapshot: buildSnapshot() };
+      }
+    ],
+    [
+      'GET:/api/computer/files',
+      async ({ query }) => ({
+        ok: true,
+        ...listComputerFiles({
+          botId: query.botId || null,
+          scope: query.scope || 'bot',
+          subpath: query.subpath || query.path || ''
+        })
+      })
+    ],
+    [
+      'GET:/api/computer/read',
+      async ({ query }) => ({
+        ok: true,
+        file: readComputerFile({
+          botId: query.botId || null,
+          scope: query.scope || 'bot',
+          relPath: query.path || query.relPath
+        })
+      })
+    ],
+    [
+      'POST:/api/computer/write',
+      async ({ body }) => ({
+        ok: true,
+        entry: writeComputerFile({
+          botId: body.botId || null,
+          scope: body.scope || 'bot',
+          relPath: body.path || body.relPath,
+          content: body.content ?? '',
+          encoding: body.encoding || 'utf-8',
+          mkdir: Boolean(body.mkdir)
+        }),
+        snapshot: buildSnapshot()
+      })
+    ],
+    [
+      'POST:/api/computer/delete',
+      async ({ body }) => ({
+        ok: true,
+        ...deleteComputerFile({
+          botId: body.botId || null,
+          scope: body.scope || 'bot',
+          relPath: body.path || body.relPath
+        }),
+        snapshot: buildSnapshot()
+      })
+    ],
+    [
+      'POST:/api/computer/copy',
+      async ({ body }) => ({
+        ok: true,
+        ...copyComputerFile({
+          botId: body.botId || null,
+          fromScope: body.fromScope || 'bot',
+          fromPath: body.fromPath,
+          toScope: body.toScope || 'shared',
+          toPath: body.toPath || ''
+        }),
+        snapshot: buildSnapshot()
+      })
+    ],
+    [
+      'POST:/api/computer/stage-browser',
+      async ({ body }) => ({
+        ok: true,
+        ...stageComputerFileForBrowser({
+          botId: body.botId,
+          scope: body.scope || 'bot',
+          relPath: body.path || body.relPath,
+          conversationId: body.conversationId || null,
+          role: body.role || 'uploads'
+        }),
+        snapshot: buildSnapshot()
+      })
+    ],
+    [
+      'POST:/api/computer/capture-screen',
+      async ({ body }) => {
+        const res = await captureHostScreenPreview(body.botId);
+        return { ok: true, ...res, snapshot: buildSnapshot() };
+      }
+    ],
+    [
+      'POST:/api/takeovers/resolve',
+      async ({ body }) => {
+        const status = body.status === 'dismissed' ? 'dismissed' : 'completed';
+        const { result: takeover } = resolveTakeoverCard(body.takeoverId, { status });
+        const chatRes =
+          status === 'completed' && body.resume !== false && takeover.threadId
+            ? await sendChatMessage({
+                threadId: takeover.threadId,
+                text: String(body.resumeText || 'Signed in, continue.').trim()
+              })
+            : null;
+        return { ok: true, takeover, chat: chatRes, snapshot: buildSnapshot() };
       }
     ],
 

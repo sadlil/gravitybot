@@ -19,6 +19,13 @@ const ui = {
   promptPreview: null,
   promptPreviewKey: '',
   promptPreviewFetching: '',
+  compScope: 'bot',
+  compSubpath: '',
+  compFiles: null,
+  compFilesKey: '',
+  compFilesFetching: '',
+  compPreview: null,
+  compFrameIdx: null,
   chatQueue: {},
   threadModel: {},
   drafts: loadPref('drafts', {}),
@@ -224,6 +231,9 @@ function selectThread(id) {
   ui.showAllLib = false;
   ui.showAllMem = false;
   ui.avatarPickerOpen = false;
+  ui.compSubpath = '';
+  ui.compPreview = null;
+  ui.compFrameIdx = null;
   ui.mobileView = 'chat';
   savePref('selectedId', id);
   const cur = getSelected();
@@ -454,6 +464,10 @@ function bindEvents() {
       } else if (chatAct === 'toggle-pin') {
         const ep = cur.type === 'group' ? '/api/groups/upsert' : '/api/bots/upsert';
         api(ep, { id: cur.item.id, pinned: !cur.item.pinned }).then(() => showToast(cur.item.pinned ? 'Unpinned' : 'Pinned to top'));
+      } else if (chatAct === 'open-computer' && owner) {
+        ui.drawerOpen = true;
+        ui.drawerTab = 'computer';
+        renderAll();
       } else if (chatAct === 'new-topic' && owner) {
         openSubthreadDlg({ botId: owner.id });
       } else if (chatAct === 'schedule-bot' && owner) {
@@ -489,8 +503,32 @@ function bindEvents() {
       hidePopoverEl($('composerToolsMenu'));
       const cur = getSelected();
       const owner = cur?.bot || (cur?.type === 'bot' ? cur.item : null);
-      if (cTool === 'new-topic' && owner) openSubthreadDlg({ botId: owner.id });
+      if (cTool === 'open-computer' && owner) { ui.drawerOpen = true; ui.drawerTab = 'computer'; renderAll(); }
+      else if (cTool === 'new-topic' && owner) openSubthreadDlg({ botId: owner.id });
       else if (cTool === 'schedule' && owner) openRoutineEditorDlg({ botId: owner.id });
+      return;
+    }
+
+    const threadComp = t.closest('[data-thread-comp]')?.dataset.threadComp;
+    if (threadComp) {
+      hidePopoverEl($('composerToolsMenu'));
+      const cur = getSelected();
+      if (cur && cur.type !== 'group') {
+        const nextMode = threadComp === 'follow' ? null : threadComp;
+        api('/api/computer/thread-override', { threadId: cur.item.id, mode: nextMode })
+          .then((res) => showToast(res.computerOverride ? `This chat works on ${friendlyComputerMode(res.computerOverride)}` : 'Following Bot computer setting'))
+          .catch((err) => showToast(err.message));
+      }
+      return;
+    }
+
+    if (t.closest('[data-clear-comp-override]')) {
+      const cur = getSelected();
+      if (cur && cur.type !== 'group') {
+        api('/api/computer/thread-override', { threadId: cur.item.id, mode: null })
+          .then(() => showToast('Following Bot computer setting'))
+          .catch((err) => showToast(err.message));
+      }
       return;
     }
 
@@ -651,6 +689,25 @@ function bindEvents() {
       return;
     }
     if (t.closest('[data-edit-rules]')) { openSettingsDlg({ tab: 'safety' }); return; }
+    const openCompTab = t.closest('[data-open-comp-tab]');
+    if (openCompTab) {
+      if (openCompTab.dataset.openCompTab && ui.selectedId !== openCompTab.dataset.openCompTab) {
+        selectThread(openCompTab.dataset.openCompTab);
+      }
+      ui.drawerOpen = true;
+      ui.drawerTab = 'computer';
+      renderAll();
+      return;
+    }
+    const resolveTko = t.closest('[data-resolve-tko]');
+    if (resolveTko) {
+      resolveTko.disabled = true;
+      const tkoStatus = resolveTko.dataset.tkoStatus || 'completed';
+      api('/api/takeovers/resolve', { takeoverId: resolveTko.dataset.resolveTko, status: tkoStatus })
+        .then(() => showToast(tkoStatus === 'dismissed' ? 'Dismissed' : 'Resumed'))
+        .catch((err) => { resolveTko.disabled = false; showToast(err.message); });
+      return;
+    }
 
     // Transcript actions
     const jump = t.closest('[data-jump-thread]');
@@ -885,6 +942,123 @@ function bindEvents() {
     const sc = t.closest('[data-set-color]');
     if (sc) { const b = activeBot(); if (b) api('/api/bots/upsert', { id: b.id, color: sc.dataset.setColor }); return; }
     if (t.closest('#btnWatchConv')) { const c = $('btnWatchConv').dataset.conv; if (c) window.sidecar?.ui?.toggleConversation(c); return; }
+
+    // Computer Tab interactions (Scrubber, Consent, Drive Explorer, Upload Staging)
+    const fStep = t.closest('[data-frame-step]');
+    if (fStep) {
+      const b = activeBot();
+      const frames = b?.computer?.screenHistory || [];
+      if (frames.length > 1) {
+        const curIdx = typeof ui.compFrameIdx === 'number' ? ui.compFrameIdx : frames.length - 1;
+        ui.compFrameIdx = (curIdx + Number(fStep.dataset.frameStep) + frames.length) % frames.length;
+        renderDrawer(true);
+      }
+      return;
+    }
+    if (t.closest('#btnGrantHostConsent')) {
+      const b = activeBot();
+      if (b) api('/api/computer/configure', { botId: b.id, grantHostConsent: true }).then(() => showToast(`Allowed ${b.name} on This Mac`)).catch((err) => showToast(err.message));
+      return;
+    }
+    if (t.closest('#btnRevokeHostConsent')) {
+      const b = activeBot();
+      if (b) api('/api/computer/configure', { botId: b.id, grantHostConsent: false }).then(() => showToast('Revoked This Mac consent')).catch((err) => showToast(err.message));
+      return;
+    }
+    const rmHostPath = t.closest('[data-rm-host-path]');
+    if (rmHostPath) {
+      const b = activeBot();
+      if (b) {
+        const nextPaths = (b.computer?.allowedPaths || []).filter((p) => p !== rmHostPath.dataset.rmHostPath);
+        api('/api/computer/configure', { botId: b.id, allowedPaths: nextPaths }).then(() => showToast('Removed folder')).catch((err) => showToast(err.message));
+      }
+      return;
+    }
+    if (t.closest('#btnCaptureHostScreen')) {
+      const b = activeBot();
+      if (b) {
+        const btn = $('btnCaptureHostScreen');
+        if (btn) { btn.disabled = true; btn.textContent = 'Capturing…'; }
+        api('/api/computer/capture-screen', { botId: b.id })
+          .then(() => { ui.compFrameIdx = null; showToast('Captured preview'); })
+          .catch((err) => showToast(err.message))
+          .finally(() => { if (btn) { btn.disabled = false; btn.textContent = 'Capture'; } });
+      }
+      return;
+    }
+    const cScope = t.closest('[data-comp-scope]');
+    if (cScope) {
+      ui.compScope = cScope.dataset.compScope === 'shared' ? 'shared' : 'bot';
+      ui.compSubpath = '';
+      ui.compPreview = null;
+      ui.compFilesKey = '';
+      const b = activeBot();
+      if (b) ensureComputerFilesLoaded(b, true);
+      renderDrawer(true);
+      return;
+    }
+    const cDir = t.closest('[data-comp-dir]');
+    if (cDir) {
+      ui.compSubpath = cDir.dataset.compDir || '';
+      ui.compPreview = null;
+      ui.compFilesKey = '';
+      const b = activeBot();
+      if (b) ensureComputerFilesLoaded(b, true);
+      renderDrawer(true);
+      return;
+    }
+    const cPrev = t.closest('[data-comp-preview]');
+    if (cPrev) {
+      const b = activeBot();
+      const scope = ui.compScope === 'shared' ? 'shared' : 'bot';
+      if (b) {
+        api(`/api/computer/read?botId=${encodeURIComponent(b.id)}&scope=${encodeURIComponent(scope)}&path=${encodeURIComponent(cPrev.dataset.compPreview)}`)
+          .then((res) => { ui.compPreview = res.file; renderDrawer(true); })
+          .catch((err) => showToast(err.message));
+      }
+      return;
+    }
+    if (t.closest('#btnCloseCompPreview')) { ui.compPreview = null; renderDrawer(true); return; }
+    if (t.closest('#btnCompUpload')) { $('compFileInput')?.click(); return; }
+    const cStage = t.closest('[data-comp-stage]');
+    if (cStage) {
+      const b = activeBot();
+      const scope = ui.compScope === 'shared' ? 'shared' : 'bot';
+      if (b) {
+        api('/api/computer/stage-browser', { botId: b.id, scope, path: cStage.dataset.compStage })
+          .then((res) => { ensureComputerFilesLoaded(b, true); showToast(`Staged ${res.filename} for Browser upload`); })
+          .catch((err) => showToast(err.message));
+      }
+      return;
+    }
+    const cShare = t.closest('[data-comp-share]');
+    if (cShare) {
+      const b = activeBot();
+      const scope = ui.compScope === 'shared' ? 'shared' : 'bot';
+      const toScope = scope === 'bot' ? 'shared' : 'bot';
+      if (b) {
+        api('/api/computer/copy', { botId: b.id, fromScope: scope, fromPath: cShare.dataset.compShare, toScope })
+          .then(() => showToast(toScope === 'shared' ? 'Copied to Team Shared' : `Copied to ${b.name}'s files`))
+          .catch((err) => showToast(err.message));
+      }
+      return;
+    }
+    const cDel = t.closest('[data-comp-del]');
+    if (cDel) {
+      const b = activeBot();
+      const scope = ui.compScope === 'shared' ? 'shared' : 'bot';
+      const rel = cDel.dataset.compDel;
+      if (b && rel) {
+        confirmAction(`Delete "${rel.split('/').pop()}"?`, 'Removes this file from the drive.', () =>
+          api('/api/computer/delete', { botId: b.id, scope, path: rel }).then(() => {
+            if (ui.compPreview?.relPath === rel) ui.compPreview = null;
+            ensureComputerFilesLoaded(b, true);
+            showToast('File deleted');
+          })
+        );
+      }
+      return;
+    }
     if (t.closest('#btnResetBot')) {
       const b = activeBot();
       if (b) {
@@ -1368,6 +1542,27 @@ function bindEvents() {
       api('/api/rules/upsert', { description: desc, action: $('newRuleAction').value })
         .then(() => { $('newRuleDesc').value = ''; showToast('Safety rule saved'); })
         .catch((err) => showToast(err.message));
+    } else if (f.id === 'formCompHostPath') {
+      e.preventDefault();
+      const cur = getSelected();
+      const b = cur?.bot || (cur?.type === 'bot' ? cur.item : null);
+      const val = $('compHostPathInput')?.value.trim();
+      if (b && val) {
+        const nextPaths = Array.from(new Set([...(b.computer?.allowedPaths || []), val]));
+        api('/api/computer/configure', { botId: b.id, allowedPaths: nextPaths })
+          .then(() => { if ($('compHostPathInput')) $('compHostPathInput').value = ''; showToast('Approved folder added'); })
+          .catch((err) => showToast(err.message));
+      }
+    } else if (f.id === 'formCompContainer') {
+      e.preventDefault();
+      const cur = getSelected();
+      const b = cur?.bot || (cur?.type === 'bot' ? cur.item : null);
+      const target = $('compContainerInput')?.value.trim() ?? '';
+      if (b) {
+        api('/api/computer/configure', { botId: b.id, containerTarget: target || null })
+          .then(() => showToast(target ? `Saved container target "${target}"` : 'Cleared container target'))
+          .catch((err) => showToast(err.message));
+      }
     }
   });
 
@@ -1412,6 +1607,36 @@ function bindEvents() {
     } else if (t.id === 'drawerBotModel') {
       const b = activeBot();
       if (b) api('/api/bots/upsert', { id: b.id, model: t.value || 'auto' }).then(() => showToast('Response style updated'));
+    } else if (t.id === 'drawerCompMode') {
+      const b = activeBot();
+      if (b) {
+        api('/api/computer/configure', { botId: b.id, mode: t.value })
+          .then((res) => {
+            ensureComputerFilesLoaded(b, true);
+            showToast(`Works on: ${friendlyComputerMode(res.computer?.mode)}`);
+          })
+          .catch((err) => showToast(err.message));
+      }
+    } else if (t.id === 'compFileInput' && t.files?.[0]) {
+      const b = activeBot();
+      const file = t.files[0];
+      const scope = ui.compScope === 'shared' ? 'shared' : 'bot';
+      const rel = ui.compSubpath ? `${ui.compSubpath}/${file.name}` : file.name;
+      if (b) {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const dataUrl = String(reader.result || '');
+          const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : '';
+          api('/api/computer/write', { botId: b.id, scope, path: rel, content: base64, encoding: 'base64' })
+            .then(() => {
+              t.value = '';
+              ensureComputerFilesLoaded(b, true);
+              showToast(`Uploaded ${file.name}`);
+            })
+            .catch((err) => showToast(err.message));
+        };
+        reader.readAsDataURL(file);
+      }
     } else if (t.dataset?.toggleBotSkill) {
       const b = activeBot();
       if (b) {

@@ -1,0 +1,356 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { setupTestEnv, wait } from './helpers.mjs';
+
+const env = setupTestEnv('gb-computer-');
+test.after(() => env.cleanup());
+
+const {
+  compileBotPrompt,
+  configureBotComputer,
+  copyComputerFile,
+  createBotSubthread,
+  deleteComputerFile,
+  flushStagedFilesToConversation,
+  getBotComputerDir,
+  getConversationBrowserSandboxDirs,
+  listComputerFiles,
+  loadState,
+  readComputerFile,
+  resolveEffectiveComputerMode,
+  setThreadComputerOverride,
+  stageComputerFileForBrowser,
+  undoConfigReceipt,
+  upsertBot,
+  writeComputerFile
+} = await import('../src/store/index.mjs');
+const { createApprovalCard, decideApproval, evaluateToolCall } = await import('../src/approvals/index.mjs');
+const { parseBrowserHostFacts, parseTranscriptTurns } = await import('../src/runtime/transcript.mjs');
+const { syncConversationTranscript } = await import('../src/runtime/executor.mjs');
+const { bundleStudioJs } = await import('../src/studio/assets.mjs');
+const { createStudioServer } = await import('../src/studio/server.mjs');
+const { buildMcpTools } = await import('../src/mcp/tools.mjs');
+
+test('bundled Studio frontend JS compiles cleanly with Computer tab and Takeover UI', () => {
+  const bundled = bundleStudioJs();
+  assert.doesNotThrow(() => new Function(bundled));
+  assert.match(bundled, /ensureComputerFilesLoaded/);
+  assert.match(bundled, /renderTakeoverCard/);
+  assert.match(bundled, /drawerCompMode/);
+});
+
+test('Bot Drive & Shared Team Drive confine paths, copy across scopes, and stage browser uploads', () => {
+  const { result: atlas } = upsertBot({ name: 'Atlas' });
+  const { result: pulse } = upsertBot({ name: 'Pulse' });
+
+  // Path traversal attempts are strictly rejected
+  assert.throws(
+    () => writeComputerFile({ botId: atlas.id, scope: 'bot', relPath: '../../outside.txt', content: 'nope' }),
+    /inside the Bot Computer drive/
+  );
+
+  // Private Bot Drive write -> read -> copy to Shared Team Drive -> read from peer Bot
+  const written = writeComputerFile({
+    botId: atlas.id,
+    scope: 'bot',
+    relPath: 'outputs/q4-leads.csv',
+    content: 'company,arr\nAcme,120000\n'
+  });
+  assert.equal(written.name, 'q4-leads.csv');
+
+  const listing = listComputerFiles({ botId: atlas.id, scope: 'bot', subpath: 'outputs' });
+  assert.equal(listing.entries.length, 1);
+  assert.equal(listing.entries[0].relPath, 'outputs/q4-leads.csv');
+
+  const readBack = readComputerFile({ botId: atlas.id, scope: 'bot', relPath: 'outputs/q4-leads.csv' });
+  assert.match(readBack.content, /Acme,120000/);
+
+  copyComputerFile({
+    botId: atlas.id,
+    fromScope: 'bot',
+    fromPath: 'outputs/q4-leads.csv',
+    toScope: 'shared',
+    toPath: 'handoffs/q4-leads.csv'
+  });
+  const sharedRead = readComputerFile({ botId: pulse.id, scope: 'shared', relPath: 'handoffs/q4-leads.csv' });
+  assert.equal(sharedRead.content, 'company,arr\nAcme,120000\n');
+
+  // Stage file into Antigravity browser_sandbox/uploads and flush on new conversation
+  const staged = stageComputerFileForBrowser({
+    botId: atlas.id,
+    scope: 'bot',
+    relPath: 'outputs/q4-leads.csv',
+    role: 'uploads'
+  });
+  assert.equal(staged.filename, 'q4-leads.csv');
+
+  const convId = '11111111-2222-3333-4444-555555555555';
+  const flushed = flushStagedFilesToConversation(atlas.id, convId);
+  assert.deepEqual(flushed.uploads, ['q4-leads.csv']);
+  const sb = getConversationBrowserSandboxDirs(convId);
+  assert.ok(existsSync(join(sb.uploadsDir, 'q4-leads.csv')));
+
+  // Prompt includes <computer_environment> and staged upload filenames
+  const compiled = compileBotPrompt(loadState().bots.find((b) => b.id === atlas.id), 'Upload leads', { timezone: 'UTC' });
+  assert.match(compiled.volatile, /<computer_environment>[\s\S]*Bot Computer/);
+  assert.match(compiled.volatile, /q4-leads\.csv/);
+
+  deleteComputerFile({ botId: atlas.id, scope: 'bot', relPath: 'outputs/q4-leads.csv' });
+  assert.equal(listComputerFiles({ botId: atlas.id, scope: 'bot', subpath: 'outputs' }).entries.length, 0);
+});
+
+test('PreToolUse enforces off, browser, workspace, host consent, container targets, and anti-escalation', () => {
+  const { result: bot } = upsertBot({ name: 'Worker' });
+  const botDriveFile = join(getBotComputerDir(bot.id), 'outputs', 'report.md');
+
+  // 1. Self-escalation guard on bot_computer_configure
+  assert.equal(
+    evaluateToolCall({
+      state: loadState(),
+      bot: loadState().bots.find((b) => b.id === bot.id),
+      toolCall: { name: 'mcp_gb_bot_computer_configure', args: { botId: bot.id, mode: 'browser' } }
+    }).verdict,
+    'allow'
+  );
+  assert.equal(
+    evaluateToolCall({
+      state: loadState(),
+      bot: loadState().bots.find((b) => b.id === bot.id),
+      toolCall: { name: 'mcp_gb_bot_computer_configure', args: { botId: bot.id, mode: 'host' } }
+    }).verdict,
+    'ask'
+  );
+
+  // 2. Chat only ('off') blocks shell, file writes, and browser subagent, and locks per-chat overrides
+  configureBotComputer(bot.id, { mode: 'off' });
+  const offBot = loadState().bots.find((b) => b.id === bot.id);
+  assert.equal(evaluateToolCall({ state: loadState(), bot: offBot, toolCall: { name: 'run_command', args: { CommandLine: 'ls' } } }).verdict, 'deny');
+  assert.equal(evaluateToolCall({ state: loadState(), bot: offBot, toolCall: { name: 'write_file', args: { Path: botDriveFile } } }).verdict, 'deny');
+  assert.equal(
+    evaluateToolCall({ state: loadState(), bot: offBot, toolCall: { name: 'invoke_subagent', args: { TypeName: 'browser', Prompt: 'Open site' } } }).verdict,
+    'deny'
+  );
+  assert.throws(() => setThreadComputerOverride(bot.id, 'workspace'), /computer is turned off/);
+
+  // 3. Browser & Drive ('browser') allows browser + Bot Drive writes, blocks shell, asks outside Bot Drive
+  configureBotComputer(bot.id, { mode: 'browser' });
+  const brBot = loadState().bots.find((b) => b.id === bot.id);
+  assert.equal(
+    evaluateToolCall({ state: loadState(), bot: brBot, toolCall: { name: 'invoke_subagent', args: { TypeName: 'browser', Prompt: 'Check page' } } }).verdict,
+    'allow'
+  );
+  assert.equal(evaluateToolCall({ state: loadState(), bot: brBot, toolCall: { name: 'write_file', args: { Path: botDriveFile } } }).verdict, 'allow');
+  assert.equal(evaluateToolCall({ state: loadState(), bot: brBot, toolCall: { name: 'run_command', args: { CommandLine: 'ls' } } }).verdict, 'deny');
+  assert.equal(evaluateToolCall({ state: loadState(), bot: brBot, toolCall: { name: 'write_file', args: { Path: '/tmp/outside-browser.txt' } } }).verdict, 'ask');
+
+  // 4. Per-chat override on subthread without changing Bot default
+  configureBotComputer(bot.id, { mode: 'workspace' });
+  const { result: sub } = createBotSubthread({ botId: bot.id, title: 'Mac Task' });
+  setThreadComputerOverride(sub.id, 'host');
+  const wsBot = loadState().bots.find((b) => b.id === bot.id);
+  const updatedSub = wsBot.subthreads.find((s) => s.id === sub.id);
+  assert.equal(resolveEffectiveComputerMode(wsBot, wsBot), 'workspace');
+  assert.equal(resolveEffectiveComputerMode(wsBot, updatedSub), 'host');
+
+  // 5. This Mac ('host') asks once for consent, and approving stamps hostConsentGrantedAt
+  const hostConsentVerdict = evaluateToolCall({
+    state: loadState(),
+    bot: wsBot,
+    binding: { computerMode: 'host' },
+    toolCall: { name: 'run_command', args: { CommandLine: 'ls -la' } }
+  });
+  assert.equal(hostConsentVerdict.verdict, 'ask');
+  assert.equal(hostConsentVerdict.grantsHostConsent, true);
+
+  const { result: card } = createApprovalCard({
+    botId: bot.id,
+    threadId: sub.id,
+    toolName: hostConsentVerdict.toolName,
+    title: hostConsentVerdict.title,
+    target: hostConsentVerdict.target,
+    grantsHostConsent: true
+  });
+  decideApproval(card.id, 'once');
+  const consentedBot = loadState().bots.find((b) => b.id === bot.id);
+  assert.ok(consentedBot.computer.hostConsentGrantedAt);
+  assert.equal(
+    evaluateToolCall({
+      state: loadState(),
+      bot: consentedBot,
+      binding: { computerMode: 'host' },
+      toolCall: { name: 'run_command', args: { CommandLine: 'ls -la' } }
+    }).verdict,
+    'allow'
+  );
+
+  // 6. Container mode enforces configured docker/podman/ssh target
+  configureBotComputer(bot.id, { mode: 'container', containerTarget: 'docker:bot-box' });
+  const cBot = loadState().bots.find((b) => b.id === bot.id);
+  assert.equal(
+    evaluateToolCall({ state: loadState(), bot: cBot, toolCall: { name: 'run_command', args: { CommandLine: 'docker exec bot-box pytest' } } }).verdict,
+    'allow'
+  );
+  assert.equal(
+    evaluateToolCall({ state: loadState(), bot: cBot, toolCall: { name: 'run_command', args: { CommandLine: 'python3 host_script.py' } } }).verdict,
+    'ask'
+  );
+});
+
+test('BROWSER_HOST_FACTS parser and transcript sync capture live frames and post Takeover cards', () => {
+  const { result: bot } = upsertBot({ name: 'Scout', instructions: 'Check dashboards.' });
+  const convId = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+  const convLogsDir = join(env.brainDir, convId, '.system_generated', 'logs');
+  mkdirSync(convLogsDir, { recursive: true });
+  const shotPath = join(env.brainDir, convId, 'step-screen.png');
+  writeFileSync(shotPath, Buffer.from('89504e470d0a1a0a', 'hex'));
+
+  const factsText = [
+    '[BROWSER_HOST_FACTS]',
+    'step_end_origins: https://app.example.com/dashboard',
+    'blocked_origins: https://accounts.google.com/o/oauth2/auth',
+    `latest_screenshot: ${shotPath}`
+  ].join('\n');
+
+  const parsedFacts = parseBrowserHostFacts(factsText);
+  assert.deepEqual(parsedFacts.visitedOrigins, ['https://app.example.com/dashboard']);
+  assert.deepEqual(parsedFacts.blockedOrigins, ['https://accounts.google.com/o/oauth2/auth']);
+  assert.equal(parsedFacts.screenshotPath, shotPath);
+
+  const lines = [
+    JSON.stringify({ step_index: 0, type: 'USER_INPUT', content: 'Open dashboard' }),
+    JSON.stringify({
+      step_index: 1,
+      source: 'MODEL',
+      type: 'PLANNER_RESPONSE',
+      status: 'DONE',
+      tool_calls: [{ name: 'invoke_subagent', args: { TypeName: 'browser', Role: 'Dashboard Checker', Prompt: 'Open https://app.example.com/dashboard' } }]
+    }),
+    JSON.stringify({ step_index: 2, source: 'SYSTEM', type: 'SYSTEM_MESSAGE', content: factsText }),
+    JSON.stringify({
+      step_index: 3,
+      source: 'MODEL',
+      type: 'PLANNER_RESPONSE',
+      status: 'DONE',
+      content: 'Please sign in on Google in the browser tab and click Continue.'
+    })
+  ];
+  const transcriptPath = join(convLogsDir, 'transcript.jsonl');
+  writeFileSync(transcriptPath, `${lines.join('\n')}\n`, 'utf-8');
+
+  const turns = parseTranscriptTurns(convId, { transcriptPath, bypassCache: true });
+  assert.equal(turns.length, 1);
+  assert.equal(turns[0].steps[0].kind, 'browser');
+  assert.equal(turns[0].computerTelemetry.screenshotPath, shotPath);
+  assert.equal(turns[0].computerTelemetry.takeoverHint?.kind, 'signin');
+
+  // Bind a running turn and verify syncConversationTranscript updates computer frame history + creates Takeover card
+  const state = loadState();
+  state.conversationBindings[convId] = {
+    botId: bot.id,
+    transcriptPath,
+    turns: [
+      {
+        id: 'turn_1',
+        expectedTurnIndex: 0,
+        targetThreadId: bot.id,
+        targetType: 'bot',
+        botId: bot.id,
+        status: 'running',
+        syncedStepCount: 0
+      }
+    ]
+  };
+  writeFileSync(join(env.dataDir, 'gravitybot_state.json'), JSON.stringify(state, null, 2));
+
+  syncConversationTranscript(convId);
+  const after = loadState();
+  const updatedBot = after.bots.find((b) => b.id === bot.id);
+  assert.equal(updatedBot.computer.lastScreenPath, shotPath);
+  assert.equal(updatedBot.computer.screenHistory.length, 1);
+  assert.equal(updatedBot.computer.status, 'takeover_needed');
+  assert.equal(after.takeovers.length, 1);
+  assert.equal(after.takeovers[0].kind, 'signin');
+  assert.ok(updatedBot.messages.some((m) => m.role === 'takeover'));
+});
+
+test('Studio Computer HTTP routes, dry-run Sign-in Takeover flow, and MCP computer tools work end-to-end', async () => {
+  process.env.GRAVITYBOT_DRY_RUN_FAST = '1';
+  const tools = buildMcpTools();
+  const cfgTool = tools.find((t) => t.name === 'bot_computer_configure');
+  const filesTool = tools.find((t) => t.name === 'bot_computer_files');
+  assert.ok(cfgTool && filesTool);
+
+  const { result: bot } = upsertBot({ name: 'Pixel', instructions: 'Verify UI flows.' });
+
+  // Conversational MCP computer configuration creates an undoable receipt
+  const cfgRes = await cfgTool.handler({ botId: bot.id, mode: 'browser' });
+  assert.equal(cfgRes.computer.mode, 'browser');
+  const rcpt = loadState().receipts.find((r) => r.botId === bot.id && r.kind === 'computer');
+  assert.ok(rcpt);
+  undoConfigReceipt(rcpt.id);
+  assert.equal(loadState().bots.find((b) => b.id === bot.id).computer.mode, 'workspace');
+
+  // MCP drive write + list
+  await filesTool.handler({ botId: bot.id, action: 'write', scope: 'bot', path: 'scripts/check.py', content: 'print("ok")\n' });
+  const mcpList = await filesTool.handler({ botId: bot.id, action: 'list', scope: 'bot', path: 'scripts' });
+  assert.equal(mcpList.entries[0].name, 'check.py');
+
+  // Studio HTTP server E2E
+  const studio = createStudioServer({ port: 0, token: 'comp-token' });
+  const { port } = await studio.start(0, '127.0.0.1');
+  try {
+    const base = `http://127.0.0.1:${port}`;
+    const headers = { 'Content-Type': 'application/json', 'X-Sidecar-Token': 'comp-token' };
+
+    // Configure This Mac + consent + capture dry-run preview frame
+    const rCfg = await fetch(`${base}/api/computer/configure`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ botId: bot.id, mode: 'host', grantHostConsent: true })
+    }).then((r) => r.json());
+    assert.equal(rCfg.computer.mode, 'host');
+    assert.ok(rCfg.computer.hostConsentGrantedAt);
+
+    const rCap = await fetch(`${base}/api/computer/capture-screen`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ botId: bot.id })
+    }).then((r) => r.json());
+    assert.equal(rCap.ok, true);
+    assert.ok(existsSync(rCap.path));
+
+    // Download file via authenticated GET /api/computer/download
+    const dlRes = await fetch(
+      `${base}/api/computer/download?botId=${encodeURIComponent(bot.id)}&scope=bot&path=${encodeURIComponent('scripts/check.py')}&token=comp-token`
+    );
+    assert.equal(dlRes.status, 200);
+    assert.equal(await dlRes.text(), 'print("ok")\n');
+
+    // Trigger dry-run Sign-in Takeover card & resolve it with auto-resume
+    await fetch(`${base}/api/chat/send`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ threadId: bot.id, text: '[DRY_SIGNIN_NEEDED: https://accounts.google.com]' })
+    });
+
+    let openTko = null;
+    for (let i = 0; i < 20; i++) {
+      await wait(40);
+      openTko = loadState().takeovers.find((tk) => tk.botId === bot.id && tk.status === 'pending');
+      if (openTko) break;
+    }
+    assert.ok(openTko, 'Dry-run created a pending Sign-in Takeover card');
+
+    const resolvedRes = await fetch(`${base}/api/takeovers/resolve`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ takeoverId: openTko.id, status: 'completed' })
+    }).then((r) => r.json());
+    assert.equal(resolvedRes.takeover.status, 'completed');
+    assert.equal(resolvedRes.chat.ok, true);
+  } finally {
+    await studio.stop();
+  }
+});

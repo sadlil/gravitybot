@@ -595,6 +595,10 @@ function bindEvents() {
       openCreateBotDlg({ sectionId: sid });
       return;
     }
+    if (t.closest('[data-new-group]')) {
+      openNewGroupDlg();
+      return;
+    }
     const secMenu = t.closest('[data-sec-menu]');
     if (secMenu) {
       const r = secMenu.getBoundingClientRect();

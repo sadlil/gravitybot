@@ -9,6 +9,7 @@ import {
   buildVolatileUpdatePrompt,
   computePromptDigests,
   findBot,
+  findGroup,
   getCandidateBrainDirs,
   loadState,
   mutateState,
@@ -93,12 +94,17 @@ function handleSessionStartOrPreInvocation(eventType, payload) {
     return {};
   }
 
-  let bot = detectMentionedBot(state, lastInput, { allowAtMention: true });
+  const existingBinding = isExistingBinding ? state.conversationBindings[convId] : null;
+  let bot = null;
   let newlyBound = false;
 
-  if (bot && convId) {
-    const existing = state.conversationBindings?.[convId];
-    if (!existing || existing.botId !== bot.id) {
+  if (existingBinding) {
+    // Never hijack or rebind an existing Studio/bound conversation just because a user or
+    // teammate mentioned another @Bot in a group chat or handoff message.
+    bot = findBot(state, existingBinding.botId);
+  } else {
+    bot = detectMentionedBot(state, lastInput, { allowAtMention: true });
+    if (bot && convId) {
       bindConversationToBot(convId, bot.id, {
         title: lastInput.slice(0, 64) || `${bot.name} chat`,
         trigger: 'mention',
@@ -107,15 +113,37 @@ function handleSessionStartOrPreInvocation(eventType, payload) {
       });
       newlyBound = true;
     }
-  } else if (isExistingBinding) {
-    bot = findBot(state, state.conversationBindings[convId].botId);
   }
 
   if (!bot) return {};
 
+  // Studio-managed background conversations (direct, group, subthread, routine, handoff)
+  // already receive compiled prompts and follow-up deltas from launchBotTurn / composeFollowUpPrompt.
+  // Only keep transcriptPath/status fresh and sync transcript without corrupting digests or injecting duplicate foreground prompts.
+  if (existingBinding?.background) {
+    mutateState((s) => {
+      const b = findBot(s, bot.id);
+      if (b && b.status !== 'waiting') b.status = 'working';
+      const binding = convId ? s.conversationBindings?.[convId] : null;
+      if (binding) {
+        if (transcriptPath) binding.transcriptPath = transcriptPath;
+        binding.contextInjectedAt = nowIso();
+      }
+    });
+    if (eventType === 'PreInvocation' && convId) {
+      try {
+        syncConversationTranscript(convId);
+      } catch {
+        // ignore non-critical mid-turn sync errors
+      }
+    }
+    return {};
+  }
+
   const section = bot.sectionId ? (state.sections || []).find((s) => s.id === bot.sectionId) || null : null;
   const everyBotRules = state.settings?.everyBotRules || '';
   const tz = resolveTimezone(state.settings);
+  const boundGroup = existingBinding?.groupId ? findGroup(state, existingBinding.groupId) : null;
   const promptOpts = {
     sharedMemory: state.sharedMemory,
     allBots: state.bots,
@@ -123,9 +151,10 @@ function handleSessionStartOrPreInvocation(eventType, payload) {
     everyBotRules,
     routines: state.routines || [],
     groups: state.groups || [],
-    currentThreadId: bot.id,
+    group: boundGroup,
+    currentThreadId: boundGroup ? boundGroup.id : existingBinding?.subthreadId || bot.id,
     timezone: tz,
-    mode: 'foreground'
+    mode: boundGroup ? 'group' : 'foreground'
   };
   const currentDigests = computePromptDigests(bot, promptOpts);
   let shouldInject = newlyBound || eventType === 'SessionStart';

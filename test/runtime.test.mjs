@@ -1308,3 +1308,100 @@ test('bot-to-bot handoffs and delegated tasks propagate replies back to the call
   assert.match(groupedHtml, /Message received from/);
   assert.equal((groupedHtml.match(/gb-handoff-row/g) || []).length, 2);
 });
+
+test('group chat hooks never hijack bound conversations on @mentions, parallel @everyone launches cleanly, cancelThreadTurns scopes to group, and group_post_message wakes mentioned bots', async () => {
+  process.env.GRAVITYBOT_DRY_RUN = '1';
+  process.env.GRAVITYBOT_DRY_RUN_FAST = '1';
+
+  const { runHook } = await import('../src/hooks/lifecycle.mjs');
+  const { buildMcpTools } = await import('../src/mcp/tools.mjs');
+  const { flushPendingTurnLaunches } = await import('../src/runtime/executor.mjs');
+
+  const { result: drBot } = upsertBot({ name: 'Dr Eggbot', instructions: 'Build and audit bots.' });
+  const { result: atlasBot } = upsertBot({ name: 'AtlasLead', instructions: 'Coordinate team.' });
+  const { result: grp } = upsertGroup({
+    name: 'Core Crew',
+    memberIds: [drBot.id, atlasBot.id],
+    responderMode: 'smart',
+    leadBotId: atlasBot.id
+  });
+
+  // 1. Short slug mention (@dr-eggbot) resolves to bot-dr-eggbot
+  const shortSlugMatches = findMentionedBots([drBot, atlasBot], 'Hey @dr-eggbot please audit this');
+  assert.deepEqual(shortSlugMatches.map((b) => b.id), [drBot.id]);
+
+  // 2. PreInvocation on an existing bound group conversation mentioning another @Bot must NOT hijack botId or background flag
+  const groupConvId = 'aaaa1111-bbbb-2222-cccc-3333dddd4444';
+  mutateState((s) => {
+    const g = findGroup(s, grp.id);
+    g.conversations[atlasBot.id] = groupConvId;
+    bindConversation(groupConvId, {
+      botId: atlasBot.id,
+      groupId: grp.id,
+      kind: 'group',
+      background: true,
+      trigger: 'group_chat',
+      stableDigest: 'keep-me-stable',
+      volatileDigest: 'keep-me-volatile'
+    });
+  });
+
+  const hookRes = runHook('PreInvocation', {
+    conversationId: groupConvId,
+    lastUserInput: `@${drBot.name} and @${atlasBot.name} please review the plan`
+  });
+  assert.deepEqual(hookRes, {}, 'Background group binding should not receive duplicate foreground prompt injection');
+
+  const bindingAfterHook = loadState().conversationBindings[groupConvId];
+  assert.equal(bindingAfterHook.botId, atlasBot.id, 'Group conversation botId must not be hijacked by @mention');
+  assert.equal(bindingAfterHook.background, true, 'Group conversation background flag must stay true for Studio approvals');
+  assert.equal(bindingAfterHook.groupId, grp.id);
+  assert.equal(bindingAfterHook.stableDigest, 'keep-me-stable', 'Group conversation digests must not be clobbered');
+
+  // 3. @everyone launches all active group members in parallel
+  const allRes = await sendChatMessage({ threadId: grp.id, text: '@everyone quick status check' });
+  assert.equal(allRes.mode, 'group');
+  assert.deepEqual(allRes.responders.sort(), [drBot.id, atlasBot.id].sort());
+  assert.equal(allRes.launches.length, 2);
+  await wait(160);
+
+  const grpAfterEveryone = findGroup(loadState(), grp.id);
+  assert.ok(grpAfterEveryone.messages.some((m) => m.role === 'bot' && m.fromBotId === drBot.id));
+  assert.ok(grpAfterEveryone.messages.some((m) => m.role === 'bot' && m.fromBotId === atlasBot.id));
+
+  // 4. cancelThreadTurns on a group only cancels turns targeting that group, leaving member 1:1 chats intact
+  const directConvId = 'bbbb2222-cccc-3333-dddd-4444eeee5555';
+  const groupTurnConvId = 'cccc3333-dddd-4444-eeee-5555ffff6666';
+  mutateState((s) => {
+    const db = bindConversation(directConvId, { botId: atlasBot.id, kind: 'direct', background: true }).result;
+    db.turns = [{ id: 'turn_direct', targetThreadId: atlasBot.id, targetType: 'bot', botId: atlasBot.id, status: 'running' }];
+    const gb = bindConversation(groupTurnConvId, { botId: atlasBot.id, groupId: grp.id, kind: 'group', background: true }).result;
+    gb.turns = [{ id: 'turn_group', targetThreadId: grp.id, targetType: 'group', botId: atlasBot.id, status: 'running' }];
+    findBot(s, atlasBot.id).status = 'working';
+  });
+
+  const cancelRes = cancelThreadTurns(grp.id);
+  assert.equal(cancelRes.stoppedCount, 1);
+  const afterCancel = loadState();
+  assert.equal(afterCancel.conversationBindings[groupTurnConvId].turns[0].status, 'failed');
+  assert.equal(afterCancel.conversationBindings[directConvId].turns[0].status, 'running', 'Unrelated 1:1 turn stays running');
+  assert.equal(findBot(afterCancel, atlasBot.id).status, 'working', 'Bot stays working for its unrelated 1:1 turn');
+
+  // Clean up the synthetic 1:1 turn
+  cancelThreadTurns(atlasBot.id);
+
+  // 5. group_post_message MCP tool updates lastSeenAtByBot and wakes @mentioned teammates
+  const postTool = buildMcpTools().find((t) => t.name === 'group_post_message');
+  const postRes = await postTool.handler({
+    groupId: grp.id,
+    fromBotId: atlasBot.id,
+    text: `Hey @${drBot.name}, can you double-check the audit?`
+  });
+  assert.equal(postRes.status, 'posted');
+  assert.deepEqual(postRes.wokenBots, [drBot.id]);
+  assert.equal(postRes.launches.length, 1);
+  await flushPendingTurnLaunches(1000);
+  await wait(160);
+  const grpAfterPost = findGroup(loadState(), grp.id);
+  assert.ok(grpAfterPost.lastSeenAtByBot?.[atlasBot.id]);
+});

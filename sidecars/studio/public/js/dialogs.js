@@ -1178,7 +1178,7 @@ function openCtxMenu(x, y, id, type) {
     if (!g) return;
     const sections = getSections();
     items.push({ label: g.pinned ? 'Unpin' : 'Pin to top', icon: g.pinned ? 'pinFilled' : 'pin', fn: () => api('/api/groups/upsert', { id: g.id, pinned: !g.pinned }) });
-    items.push({ label: 'Rename', icon: 'edit', fn: () => { ui.renamingId = g.id; renderSidebar(); } });
+    items.push({ label: 'Rename', icon: 'edit', fn: () => { ui.renamingId = g.id; renderSidebar(true); } });
     if (sections.length) {
       items.push({ sep: true });
       items.push({ heading: 'Move to section' });

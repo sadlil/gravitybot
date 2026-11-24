@@ -28,8 +28,11 @@ try {
     }
   }
   if (eventType === 'Stop') {
-    const { flushPendingBrowserCleanups } = await import('../src/computer/browser_engine.mjs');
-    await flushPendingBrowserCleanups(1500);
+    const [{ flushPendingBrowserCleanups }, { flushPendingTurnLaunches }] = await Promise.all([
+      import('../src/computer/browser_engine.mjs'),
+      import('../src/runtime/executor.mjs')
+    ]);
+    await Promise.all([flushPendingBrowserCleanups(1500), flushPendingTurnLaunches(6000)]);
   }
 } catch {
   output = fallback;

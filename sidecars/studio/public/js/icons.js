@@ -340,8 +340,12 @@ function mascotSvg(shape = 'gemini', color = '#3B82F6', size = 34) {
 
 function renderAvatar(item, type = 'bot', size = 34) {
   if (type === 'group') {
+    const s = Number(size) || 34;
+    const miniSize = Math.max(9, Math.floor((s - 10) / 2));
+    const pad = s <= 28 ? 2 : 4;
+    const radius = Math.max(7, Math.round(s * 0.3));
     const members = (item.memberIds || []).slice(0, 4).map((id) => getBot(id)).filter(Boolean);
-    return `<span class="gb-group-av">${members.map((m) => mascotSvg(m.mascot, m.color, 13)).join('')}</span>`;
+    return `<span class="gb-group-av" style="width:${s}px;height:${s}px;padding:${pad}px;border-radius:${radius}px">${members.map((m) => mascotSvg(m.mascot, m.color, miniSize)).join('')}</span>`;
   }
   const working = item?.status === 'working' ? 'working' : '';
   const attn = pendingApprovalsForBot(item?.id).length > 0 ? '<span class="gb-attn-dot"></span>' : '';

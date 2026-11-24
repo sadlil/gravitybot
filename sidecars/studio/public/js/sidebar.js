@@ -29,6 +29,17 @@ function previewText(type, item) {
     }
     if (item.status === 'working') return { text: item.statusText || 'Working…', cls: 'working' };
   }
+  if (type === 'group') {
+    if ((snapshot?.approvals || []).some((a) => a.threadId === item.id && a.status === 'pending')) {
+      return { text: 'Needs your OK', cls: 'attention' };
+    }
+    if ((snapshot?.questions || []).some((q) => q.threadId === item.id && q.status === 'pending')) {
+      return { text: 'Asked a question', cls: 'attention' };
+    }
+    if (hasWorkingActivity(item)) {
+      return { text: 'Working…', cls: 'working' };
+    }
+  }
   if (draftText && ui.selectedId !== item.id) {
     return { text: `Draft: ${draftText}`, cls: 'draft' };
   }
@@ -46,7 +57,13 @@ function previewText(type, item) {
     if (m.role === 'task_link') {
       return { text: m.subthreadTitle || m.text || 'Task update', cls: '' };
     }
-    if (m.text) return { text: stripMd(m.text), cls: '' };
+    if (m.text) {
+      if (type === 'group' && m.role === 'bot' && m.fromBotId) {
+        const sender = getBot(m.fromBotId);
+        if (sender) return { text: `${sender.name}: ${stripMd(m.text)}`, cls: '' };
+      }
+      return { text: stripMd(m.text), cls: '' };
+    }
   }
   return { text: item.label || 'Say hi to get started', cls: '' };
 }
@@ -268,6 +285,13 @@ function renderSidebar(force = false) {
             </span>
             <span class="gb-sec-count">${looseGroups.length}</span>
           </button>
+          ${
+            getBots().length >= 2
+              ? `<div class="gb-sec-actions">
+                  <button type="button" class="gb-mini-btn" data-new-group="1" title="New group chat (⇧⌘N)" aria-label="New group chat">${iconSvg('plus', 13)}</button>
+                </div>`
+              : ''
+          }
         </div>
         ${collapsed ? '' : `<div>${looseGroups.map((item) => renderRosterRow({ type: 'group', item }, '__groups__')).join('')}</div>`}
       </div>

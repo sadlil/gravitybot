@@ -20,12 +20,17 @@ import {
 import { createApprovalCard, evaluateToolCall } from '../approvals/index.mjs';
 import { upsertRoutine } from '../routines/service.mjs';
 
-function inferSimulatedToolCall(prompt) {
+function inferSimulatedToolCall(prompt, bot = null) {
   const p = String(prompt || '');
-  if (/\bgit\s+push\s+--force\b/i.test(p)) return { name: 'run_command', args: { CommandLine: 'git push --force origin main' } };
-  if (/\bgit\s+push\b/i.test(p)) return { name: 'run_command', args: { CommandLine: 'git push origin main' } };
-  if (/\brm\s+-rf\b/i.test(p)) return { name: 'run_command', args: { CommandLine: 'rm -rf ./dist' } };
-  if (/\b(deploy|publish)\b/i.test(p)) return { name: 'run_command', args: { CommandLine: 'npm run deploy -- --env=production' } };
+  const useSandboxShell = (bot?.computer?.mode || 'workspace') === 'workspace';
+  const makeShellCall = (cmd) =>
+    useSandboxShell
+      ? { name: 'bot_computer_exec', args: { botId: bot?.id || '', command: cmd } }
+      : { name: 'run_command', args: { CommandLine: cmd } };
+  if (/\bgit\s+push\s+--force\b/i.test(p)) return makeShellCall('git push --force origin main');
+  if (/\bgit\s+push\b/i.test(p)) return makeShellCall('git push origin main');
+  if (/\brm\s+-rf\b/i.test(p)) return makeShellCall('rm -rf ./dist');
+  if (/\b(deploy|publish)\b/i.test(p)) return makeShellCall('npm run deploy -- --env=production');
   if (/\b(send\s+an?\s+email|email\s+\w+)\b/i.test(p)) {
     return { name: 'send_email', args: { to: 'team@example.com', subject: 'Update' } };
   }
@@ -149,10 +154,10 @@ export function scheduleDryRunTurn({
     pushStep({ id: shortId('st'), kind: 'search', label: 'Checked workspace & memory', detail: STUDIO_PROJECT_NAME });
 
     setTimeout(() => {
-      const riskyTool = inferSimulatedToolCall(prompt);
+      const freshState = loadState();
+      const curBot = findBot(freshState, bot.id) || bot;
+      const riskyTool = inferSimulatedToolCall(prompt, curBot);
       if (riskyTool) {
-        const freshState = loadState();
-        const curBot = findBot(freshState, bot.id) || bot;
         const curBinding = freshState.conversationBindings?.[conversationId] || null;
         const verdict = evaluateToolCall({ state: freshState, bot: curBot, toolCall: riskyTool, binding: curBinding });
 

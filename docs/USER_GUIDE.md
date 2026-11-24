@@ -136,7 +136,17 @@ curl -X POST "http://127.0.0.1:<studio-port>/api/webhook/<routineId>" \
 
 ---
 
-## 7. Sharing & Backing Up Teams
+## 7. Bot Computers, Live Browser & Sandboxed Shell
+
+Open the **Computer** tab in any Bot's Details drawer (`⌘⇧I`) to manage where it works and inspect its files:
+
+- **Off vs. Bot Computer:** Choose **Off** for chat-and-memory-only teammates, or **Bot Computer** (default) for a dedicated headless Chrome CDP browser, OS-sandboxed workspace shell (`macOS sandbox-exec`, `Linux bwrap`, or `Windows restricted shell`), Private Bot Drive, and Shared Team Drive. You can also override Computer mode for a single thread from the composer **+** menu.
+- **Interactive Computer Window (`Browser` & `Shell`):** Click **Open** in the Computer tab—or **Watch** in the chat header / live mini viewport while a task runs—to watch or interact with the Bot's live browser (URL bar, tabs, click/scroll/type, masked Sign-in Takeover input) or inspect live **Shell** terminal output (`~ $ command`, stdout/stderr, exit status).
+- **Private & Shared Drive:** Switch between the Bot's private drive and **Shared** to upload inputs (**+ Add**), preview text/images inline, share deliverables across teammates (**Share**), or download outputs.
+
+---
+
+## 8. Sharing & Backing Up Teams
 
 - **Export a Team Playbook (`.md`):** Open **Settings → Advanced → Share or import team (.md)** (or click **Share** in a Bot's Details drawer) to export a single Bot, a Section, or your entire roster as a readable Markdown file with an embedded `gravitybot-package` manifest. Conversations, private memories, and webhook keys are never included.
 - **Import a Playbook:** Paste or upload a `.md` playbook in the same dialog to preview the Bots, groups, skills, and paused starter routines before importing.

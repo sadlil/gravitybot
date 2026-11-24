@@ -1534,6 +1534,19 @@ function bindEvents() {
 
   mediaDark?.addEventListener?.('change', applyTheme);
   window.addEventListener('resize', syncShell);
+
+  // Keep mobile viewport height synced with the visual viewport (URL bar + virtual keyboard)
+  if (window.visualViewport) {
+    const root = document.documentElement;
+    const syncVisualViewport = () => {
+      const h = Math.round(window.visualViewport.height);
+      if (h > 0) root.style.setProperty('--gb-vvh', `${h}px`);
+      if (window.scrollY !== 0 || window.scrollX !== 0) window.scrollTo(0, 0);
+    };
+    syncVisualViewport();
+    window.visualViewport.addEventListener('resize', syncVisualViewport);
+    window.visualViewport.addEventListener('scroll', syncVisualViewport);
+  }
 }
 
 // ---------------------------------------------------------------------------

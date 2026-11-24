@@ -112,7 +112,7 @@ Open **Settings → Safety** (`⌘,`) to configure how GravityBot guards tool ex
 
 ## 6. Schedules, Read-Only Watchdogs & Webhooks
 
-Press `⌘R` to open the **Schedules Hub** and switch between **All** and the 7-day **Upcoming** timeline.
+Press `⌘R` to open the **Schedules Hub** and switch between **All** and the **Next 7 days** schedule timeline.
 
 ### Safe Unattended Check-Ins
 

@@ -207,7 +207,7 @@ function renderChatHead() {
       statusEl.hidden = false;
       if (headWatchBtn && compMode !== 'off') {
         headWatchBtn.dataset.watchComp = ownerBot.id;
-        headWatchBtn.innerHTML = `${iconSvg('globe', 12)}<span>Sign in</span>`;
+        headWatchBtn.innerHTML = `<span class="gb-comp-attn-dot"></span><span>Sign in</span>${iconSvg('expand', 10)}`;
         headWatchBtn.hidden = false;
       }
     } else if (pending) {
@@ -220,7 +220,7 @@ function renderChatHead() {
       statusEl.hidden = false;
       if (headWatchBtn && compMode !== 'off') {
         headWatchBtn.dataset.watchComp = ownerBot.id;
-        headWatchBtn.innerHTML = `${iconSvg('monitor', 12)}<span>Watch</span>`;
+        headWatchBtn.innerHTML = `<span class="gb-comp-live-dot"></span><span>Computer</span>${iconSvg('expand', 10)}`;
         headWatchBtn.hidden = false;
       }
     }
@@ -249,6 +249,80 @@ function renderChatHead() {
   syncComposerModelSelect();
 }
 
+function resolveComputerFrameUrl(bot) {
+  if (!bot) return '';
+  if (ui.miniCompFrames?.[bot.id]) return ui.miniCompFrames[bot.id];
+  const pendingTko = (snapshot?.takeovers || []).find((tk) => tk.botId === bot.id && tk.status === 'pending' && tk.screenshotPath);
+  if (pendingTko?.screenshotPath) {
+    return withTokenUrl(`/api/artifact-embed?path=${encodeURIComponent(pendingTko.screenshotPath)}`);
+  }
+  const frames = Array.isArray(bot.computer?.screenHistory) ? bot.computer.screenHistory : [];
+  const lastPath = frames.at(-1)?.path || bot.computer?.lastScreenPath || '';
+  return lastPath ? withTokenUrl(`/api/artifact-embed?path=${encodeURIComponent(lastPath)}`) : '';
+}
+
+function renderComputerRunChip(bot, { activity = null, overrideMode = null, compact = false } = {}) {
+  if (!bot) return '';
+  const comp = bot.computer || { mode: 'workspace', status: 'idle' };
+  const effectiveMode = overrideMode || comp.mode || 'workspace';
+  if (effectiveMode === 'off') return '';
+  const pendingTko = (snapshot?.takeovers || []).find((tk) => tk.botId === bot.id && tk.status === 'pending');
+  const steps = activity?.steps || [];
+  const latestStep = steps.length ? steps[steps.length - 1] : null;
+  const lastCmd = (comp.recentCommands || []).at(-1)?.command || '';
+  const rawUrl = pendingTko?.origin || comp.currentUrl || '';
+  let cleanHost = '';
+  if (rawUrl) {
+    try {
+      const u = new URL(rawUrl.startsWith('http') ? rawUrl : `https://${rawUrl}`);
+      cleanHost = `${u.hostname.replace(/^www\./, '')}${u.pathname && u.pathname !== '/' ? u.pathname : ''}`;
+    } catch {
+      cleanHost = rawUrl;
+    }
+  }
+  const subLine = pendingTko
+    ? cleanHost || pendingTko.title || 'Action needed in browser'
+    : cleanHost || latestStep?.label || bot.statusText || (lastCmd ? `$ ${lastCmd}` : 'Running task…');
+  const frameSrc = resolveComputerFrameUrl(bot);
+  const isTerminal = !rawUrl && (latestStep?.kind === 'command' || (!frameSrc && Boolean(lastCmd)));
+  const modeLabel = friendlyComputerMode(effectiveMode);
+  const ctaLabel = pendingTko ? 'Sign in' : 'Expand';
+
+  return `
+    <button
+      type="button"
+      class="gb-comp-chip ${compact ? 'is-compact' : ''} ${pendingTko ? 'is-attention' : ''}"
+      data-watch-comp="${esc(bot.id)}"
+      aria-label="Expand ${esc(bot.name)}'s Computer (${esc(modeLabel)})"
+    >
+      <span class="gb-comp-chip-vp" aria-hidden="true">
+        <span class="gb-comp-mini-fallback ${frameSrc ? 'has-frame' : ''}">
+          <span class="gb-comp-mini-bar"><i></i><i></i><i></i></span>
+          <span class="gb-comp-mini-glyph">${iconSvg(isTerminal ? 'terminal' : 'globe', 11)}</span>
+        </span>
+        <img
+          class="gb-comp-mini-img"
+          data-comp-bot="${esc(bot.id)}"
+          src="${esc(frameSrc)}"
+          alt=""
+          ${frameSrc ? '' : 'hidden'}
+        />
+        <span class="gb-comp-chip-zoom">${iconSvg('expand', 9)}</span>
+      </span>
+      <span class="gb-comp-chip-body">
+        <span class="gb-comp-chip-top">
+          <span class="gb-comp-chip-title">
+            <span class="${pendingTko ? 'gb-comp-attn-dot' : 'gb-comp-live-dot'}"></span>
+            <span>${esc(modeLabel)}</span>
+          </span>
+          <span class="gb-comp-chip-cta"><span>${esc(ctaLabel)}</span>${iconSvg('expand', 10)}</span>
+        </span>
+        <span class="gb-comp-chip-sub gb-mono">${esc(subLine)}</span>
+      </span>
+    </button>
+  `;
+}
+
 function renderActivityRow(m) {
   const act = m.activity || {};
   const working = act.state === 'working';
@@ -261,30 +335,21 @@ function renderActivityRow(m) {
       ? 'Stopped'
       : `Done in ${durationText(act.startedAt || m.timestamp, act.finishedAt)}`;
   const latest = steps.length ? steps[steps.length - 1].label : '';
-  const actBot = m.fromBotId ? getBot(m.fromBotId) : null;
-  const showWatchOnAct = Boolean(
-    working &&
-      actBot &&
-      actBot.computer?.mode !== 'off' &&
-      (steps.some((s) => s.kind === 'browser') || actBot.computer?.currentUrl || actBot.computer?.lastScreenPath)
-  );
+  const cur = getSelected();
+  const threadOverride = cur && cur.type !== 'group' ? cur.item.computerOverride : null;
+  const actBot = m.fromBotId ? getBot(m.fromBotId) : (cur?.bot || (cur?.type === 'bot' ? cur.item : null));
+  const effMode = threadOverride || actBot?.computer?.mode || 'workspace';
+  const showCompViewport = Boolean(working && actBot && effMode !== 'off');
   return `
-    <div class="gb-activity-card">
-      <div class="gb-act-top-row">
-        <button type="button" class="gb-act-head" data-toggle-act="${esc(m.id)}" aria-expanded="${open}">
-          <span class="gb-act-left">
-            ${working ? '<span class="gb-spinner"></span>' : iconSvg(failed ? 'alert' : 'check', 13)}
-            <span class="gb-act-summary">${esc(label)}</span>
-            ${latest ? `<span class="gb-act-latest">${esc(latest)}</span>` : ''}
-          </span>
-          <span>${iconSvg(open ? 'chevronDown' : 'chevronRight', 13)}</span>
-        </button>
-        ${
-          showWatchOnAct
-            ? `<button type="button" class="gb-btn gb-btn-ghost gb-btn-sm gb-act-watch-btn" data-watch-comp="${esc(actBot.id)}">${iconSvg('monitor', 12)}<span>Watch</span></button>`
-            : ''
-        }
-      </div>
+    <div class="gb-activity-card ${working ? 'is-working' : ''}">
+      <button type="button" class="gb-act-head" data-toggle-act="${esc(m.id)}" aria-expanded="${open}">
+        <span class="gb-act-left">
+          ${working ? '<span class="gb-spinner"></span>' : iconSvg(failed ? 'alert' : 'check', 12)}
+          <span class="gb-act-summary">${esc(label)}</span>
+          ${latest ? `<span class="gb-act-latest">${esc(latest)}</span>` : ''}
+        </span>
+        <span class="gb-act-chevron">${iconSvg(open ? 'chevronDown' : 'chevronRight', 12)}</span>
+      </button>
       ${
         open
           ? `<div class="gb-act-steps">${
@@ -297,6 +362,11 @@ function renderActivityRow(m) {
                     .join('')
                 : `<div class="gb-act-step"><span>${working ? 'Getting started…' : 'No steps recorded.'}</span></div>`
             }</div>`
+          : ''
+      }
+      ${
+        showCompViewport
+          ? `<div class="gb-act-comp-slot">${renderComputerRunChip(actBot, { activity: act, overrideMode: threadOverride, compact: true })}</div>`
           : ''
       }
     </div>
@@ -587,6 +657,7 @@ function renderTranscript(forceScroll = false) {
   const qSnap = (snapshot?.questions || []).filter((q) => q.threadId === item.id || q.botId === ownerBot?.id);
   const rcptSnap = (snapshot?.receipts || []).filter((r) => r.botId === ownerBot?.id || r.threadId === item.id);
   const anchor = ui.unreadAnchor?.threadId === item.id ? ui.unreadAnchor : null;
+  const relBots = (type === 'group' ? (item.memberIds || []).map(getBot) : [ownerBot]).filter(Boolean);
   const sig = JSON.stringify([
     item.id,
     msgs,
@@ -594,6 +665,8 @@ function renderTranscript(forceScroll = false) {
     tkoSnap.map((t) => [t.id, t.status, t.screenshotPath]),
     qSnap.map((q) => [q.id, q.status, q.answer]),
     rcptSnap.map((r) => [r.id, r.undone]),
+    relBots.map((b) => [b.id, b.status, b.statusText, b.computer?.mode, b.computer?.currentUrl, b.computer?.lastScreenPath]),
+    item.computerOverride || '',
     [...ui.expandedAct],
     anchor,
     ui.findQuery || '',
@@ -696,6 +769,14 @@ function renderTranscript(forceScroll = false) {
     `;
   }
 
+  if (ownerBot && type !== 'group' && !hasWorkingActivity(item)) {
+    const effMode = item.computerOverride || ownerBot.computer?.mode || 'workspace';
+    const hasPendingTko = tkoSnap.some((t) => t.status === 'pending');
+    if (effMode !== 'off' && (isThreadWorkingNow(cur) || hasPendingTko)) {
+      html += renderComputerRunChip(ownerBot, { overrideMode: item.computerOverride, compact: true });
+    }
+  }
+
   if (type === 'bot' && !item.onboardingDismissed && !item.instructions && !msgs.some((m) => m.role === 'user')) {
     html += renderStarterChips();
   }
@@ -711,17 +792,31 @@ function renderComposerChips() {
   const cur = getSelected();
   const chips = [];
   if (cur && cur.type !== 'group' && cur.item.computerOverride) {
-    chips.push(
-      `<span class="gb-chip">${iconSvg('monitor', 12)} <span>This chat: <strong>${esc(friendlyComputerMode(cur.item.computerOverride))}</strong></span> <button type="button" data-clear-comp-override="1" aria-label="Follow Bot computer setting">${iconSvg('close', 12)}</button></span>`
-    );
+    const owner = cur.bot || cur.item;
+    const modeName = friendlyComputerMode(cur.item.computerOverride);
+    if (cur.item.computerOverride === 'off') {
+      chips.push(
+        `<span class="gb-chip">${iconSvg('monitor', 11)}<span class="gb-chip-text">Computer: Off</span><button type="button" class="gb-chip-rm" data-clear-comp-override="1" aria-label="Follow Bot computer setting">${iconSvg('close', 10)}</button></span>`
+      );
+    } else {
+      chips.push(
+        `<span class="gb-chip gb-chip-split"><button type="button" class="gb-chip-main" data-watch-comp="${esc(owner.id)}" title="Open ${esc(owner.name)}'s Computer">${iconSvg('monitor', 11)}<span class="gb-chip-text">${esc(modeName)}</span></button><button type="button" class="gb-chip-rm" data-clear-comp-override="1" aria-label="Follow Bot computer setting">${iconSvg('close', 10)}</button></span>`
+      );
+    }
   }
   if (ui.skillSlug) {
     const sk = (snapshot?.skills || []).find((s) => s.slug === ui.skillSlug);
-    chips.push(`<span class="gb-chip">Using skill: <strong>${esc(sk?.title || ui.skillSlug)}</strong> <button type="button" data-clear-skill="1" aria-label="Remove skill">${iconSvg('close', 12)}</button></span>`);
+    chips.push(
+      `<span class="gb-chip">${iconSvg('sparkles', 11)}<span class="gb-chip-text">${esc(sk?.title || ui.skillSlug)}</span><button type="button" class="gb-chip-rm" data-clear-skill="1" aria-label="Remove skill">${iconSvg('close', 10)}</button></span>`
+    );
   }
   if (ui.replyToId && cur) {
     const q = (cur.item.messages || []).find((m) => m.id === ui.replyToId);
-    if (q) chips.push(`<span class="gb-chip">Replying: ${esc(stripMd(q.text).slice(0, 40))} <button type="button" data-clear-reply="1" aria-label="Clear reply">${iconSvg('close', 12)}</button></span>`);
+    if (q) {
+      chips.push(
+        `<span class="gb-chip">${iconSvg('reply', 11)}<span class="gb-chip-text">${esc(stripMd(q.text).slice(0, 36))}</span><button type="button" class="gb-chip-rm" data-clear-reply="1" aria-label="Clear reply">${iconSvg('close', 10)}</button></span>`
+      );
+    }
   }
   const el = $('composerChips');
   el.innerHTML = chips.join('');

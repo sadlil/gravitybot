@@ -21,7 +21,7 @@ Call `bot_roster_list` (`includeMemories: true`) first to see existing Bots, sec
 
 1. **Sections:** Group related Bots and Group Rooms with `bot_section_upsert` (`name`, `instructions`, `leadBotId`). Deleting a section via `bot_section_delete` keeps its Bots and Groups and moves them to unsectioned.
 2. **Profiles:** Create or update Bots via `bot_profile_upsert`:
-   - `mascot`: `"gemini"` | `"twin"` | `"nova"` | `"bloom"` | `"hex"` | `"orb"` | `"shield"` | `"spark"` | `"prism"` | `"crown"`
+   - `mascot`: `"gemini"` | `"twin"` | `"nova"` | `"bloom"` | `"hex"` | `"orb"` | `"shield"` | `"spark"` | `"prism"` | `"crown"` | `"egg"`
    - `model`: `"default"` (resolves to fast `"gemini-4-hydrogen-medium"`), `"gemini-4-hydrogen-medium"`, `"gemini-4-hydrogen-high"`, `"gemini-4-hydrogen-low"`, `"flash_lite"`, `"flash"`, or `"pro"`
    - `pinned`: `true` highlights the Bot at the top of the Studio sidebar
    - `antiJobs`: hard `"Never do"` blocks enforced by Auto-Review
@@ -47,5 +47,6 @@ Call `bot_roster_list` (`includeMemories: true`) first to see existing Bots, sec
 
 - **Computer Placement (`bot_computer_configure`):** Configure where each Bot works: `"off"` (*Chat only*), `"browser"` (*Browser & Drive*), `"workspace"` (*Bot Computer* — default), `"host"` (*This Mac* with explicit consent & optional `allowedPaths`), or `"container"` (*Container / SSH* with `containerTarget` such as `"docker:devbox"` or `"ssh:my-vps"`).
 - **Deterministic Bot Computer Browser (`bot_browser`) & Auto-Cleanup:** Inside GravityBot Studio chats and routines, Bots always drive their dedicated Chrome CDP browser via `bot_browser` (`open`, `snapshot`, `click`, `type`, `press`, `scroll`, `tabs`, `close`), enforced deterministically in `PreToolUse` so Studio sessions never hit Antigravity Hub window rejections (while conversations opened directly inside Antigravity Hub continue using Hub's built-in `browser` subagent). Live browser sessions and Studio's Computer Window clean up automatically as soon as the task completes.
+- **OS-Sandboxed Shell (`bot_computer_exec`):** In Bot Computer (`workspace`) mode, run shell commands via `bot_computer_exec` (confined via macOS Seatbelt, Linux `bwrap`, or Windows restricted shell to Bot Drive + Shared Team Drive); `PreToolUse` automatically redirects raw `run_command` calls in `workspace` mode to `bot_computer_exec`.
 - **Private Bot Drive & Shared Team Drive (`bot_computer_files`):** Manage files inside `${PLUGIN_DATA}/computer/bots/<botId>` (`scope: "bot"`) or `${PLUGIN_DATA}/computer/shared` (`scope: "shared"`), and copy deliverables across scopes (`action: "copy"`).
 - **Interactive Computer Window & Sign-in Takeovers:** Clicking **Watch** or **Watch & control** in Studio opens the **Bot Computer Window** (and optional `/computer?botId=...` pop-out window) with live viewport streaming, direct mouse/keyboard takeover for OAuth, 2FA, CAPTCHA, or payment, and one-click **Done — Let Bot continue** resume.

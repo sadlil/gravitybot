@@ -422,7 +422,7 @@ function deliverCompletedTurn({
 
     const target = findThread(state, turn.targetThreadId);
     if (target && turn.activityMsgId) {
-      if (isQuietNothingNew) {
+      if (isQuietNothingNew || (!error && (turn.trigger === 'handoff_reply' || turn.trigger === 'handoff'))) {
         const idx = target.thread.messages.findIndex((m) => m.id === turn.activityMsgId);
         if (idx !== -1) target.thread.messages.splice(idx, 1);
       } else {
@@ -839,6 +839,7 @@ export function syncConversationTranscript(conversationId, { stopped = false, st
           routineId: null,
           runId: null,
           hopCount: continuationSource?.prevTurn?.hopCount || 0,
+          trigger: binding.trigger || 'chat',
           startedAt: followStartedAt,
           status: 'running',
           syncedStepCount: 0
@@ -1258,7 +1259,7 @@ export async function launchBotTurn({
     role: 'activity',
     fromBotId: bot.id,
     text: '',
-    activity: { state: 'working', startedAt, finishedAt: null, steps: [] }
+    activity: { state: 'working', startedAt, finishedAt: null, steps: [], trigger }
   }).result;
 
   mutateState((s) => {
@@ -1422,6 +1423,7 @@ export async function launchBotTurn({
         routineId,
         runId,
         hopCount,
+        trigger,
         startedAt,
         status: 'running',
         syncedStepCount: 0
@@ -1672,6 +1674,7 @@ export async function launchBotTurn({
       routineId,
       runId,
       hopCount,
+      trigger,
       startedAt,
       status: 'running',
       syncedStepCount: 0

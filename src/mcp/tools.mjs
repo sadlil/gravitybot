@@ -46,6 +46,7 @@ import {
 } from '../store/index.mjs';
 import { syncAllBotAgents } from '../runtime/agent_sync.mjs';
 import { executeBotBrowserViaStudioOrLocal } from '../computer/browser_engine.mjs';
+import { runSandboxedBotCommand } from '../computer/shell_sandbox.mjs';
 import { decorateRoutine, deleteRoutine, setRoutineEnabled, upsertRoutine } from '../routines/service.mjs';
 import { delegateTaskToSubthread, handoffBetweenBots, launchBotTurn, runRoutineNow } from '../runtime/executor.mjs';
 
@@ -366,6 +367,49 @@ export function buildMcpTools() {
           });
         }
         throw new Error(`Unsupported bot_computer_files action: ${act}`);
+      }
+    },
+    {
+      name: 'bot_computer_exec',
+      description:
+        'Runs a shell command inside a Bot\'s OS-sandboxed Bot Computer (macOS sandbox-exec Seatbelt, Linux bubblewrap, or restricted Windows runner), confined to the Bot\'s Private Drive and Shared Team Drive with sanitized environment variables.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          botId: { type: 'string', description: 'Bot ID or name owning this Bot Computer.' },
+          command: { type: 'string', description: 'Shell command to run inside the Bot Computer sandbox.' },
+          cwd: { type: 'string', description: 'Optional relative subfolder inside the selected drive (default: drive root).' },
+          scope: {
+            type: 'string',
+            enum: ['bot', 'shared'],
+            description: 'Drive to use as working directory ("bot" = Private Bot Drive, "shared" = Shared Team Drive).'
+          },
+          timeoutMs: {
+            type: 'number',
+            description: 'Command timeout in milliseconds (1000–120000, default: 30000).'
+          },
+          allowNetwork: {
+            type: 'boolean',
+            description: 'Allow outbound network access inside the sandbox (default: false).'
+          }
+        },
+        required: ['botId', 'command']
+      },
+      handler: async (args, meta) => {
+        const state = loadState();
+        const bot = findBot(state, args.botId);
+        if (bot?.computer?.mode === 'off') {
+          throw new Error(`${bot.name}'s computer is turned off (Chat only).`);
+        }
+        return runSandboxedBotCommand({
+          botId: args.botId,
+          command: args.command,
+          cwd: args.cwd || '',
+          scope: args.scope === 'shared' ? 'shared' : 'bot',
+          timeoutMs: args.timeoutMs,
+          allowNetwork: Boolean(args.allowNetwork),
+          conversationId: meta?.conversationId || null
+        });
       }
     },
     {

@@ -8,7 +8,8 @@ import { setupTestEnv } from './helpers.mjs';
 const env = setupTestEnv('gb-shell-sandbox-');
 test.after(() => env.cleanup());
 
-const { upsertBot, getBotComputerDir, getSharedComputerDir, loadState } = await import('../src/store/index.mjs');
+const { upsertBot, getBotComputerDir, getSharedComputerDir, loadState, configureBotComputer } = await import('../src/store/index.mjs');
+const { buildMcpTools } = await import('../src/mcp/tools.mjs');
 const {
   buildLinuxBwrapArgs,
   buildMacosSeatbeltProfile,
@@ -176,3 +177,18 @@ test(
     assert.equal(hostHomeRead.ok, false);
   }
 );
+
+test('bot_computer_exec MCP tool executes in dry-run and blocks when computer mode is off', async () => {
+  const tools = buildMcpTools();
+  const execTool = tools.find((t) => t.name === 'bot_computer_exec');
+  assert.ok(execTool, 'bot_computer_exec MCP tool is registered');
+
+  const { result: bot } = upsertBot({ name: 'ExecBot' });
+  const dryRes = await execTool.handler({ botId: bot.id, command: 'echo hi' });
+  assert.equal(dryRes.ok, true);
+  assert.match(dryRes.stdout, /echo hi/);
+
+  configureBotComputer(bot.id, { mode: 'off' });
+  await assert.rejects(() => execTool.handler({ botId: bot.id, command: 'echo nope' }), /turned off/);
+});
+

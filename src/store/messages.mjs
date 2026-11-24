@@ -65,6 +65,7 @@ export function clearThread(threadId) {
         })
       ];
       thread.activeConversationId = null;
+      thread.handoffConversationId = null;
     } else if (type === 'subthread') {
       thread.messages = [
         makeMessage({
@@ -75,6 +76,7 @@ export function clearThread(threadId) {
         })
       ];
       thread.activeConversationId = null;
+      thread.handoffConversationId = null;
     } else {
       thread.messages = [makeMessage({ role: 'event', kind: 'system', text: 'Chat cleared.', timestamp: ts })];
       thread.conversations = {};

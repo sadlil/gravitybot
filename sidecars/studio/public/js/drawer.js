@@ -336,7 +336,7 @@ function renderDrawer(force = false) {
     const scope = ui.compScope === 'shared' ? 'shared' : 'bot';
     const subpath = ui.compSubpath || '';
     const fileList = ui.compFiles && ui.compFiles.scope === scope ? ui.compFiles : null;
-    const entries = fileList?.entries || [];
+    const entries = (fileList?.entries || []).filter((ent) => ent && ent.name !== 'browser-profile' && !String(ent.name || '').startsWith('.'));
     const recentCmds = (comp.recentCommands || []).slice(-5).reverse();
     const visitedUrls = (comp.visitedOrigins || []).slice(-5).reverse();
 

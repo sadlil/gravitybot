@@ -175,6 +175,18 @@ test('Bot Drive & Shared Team Drive confine paths, copy across scopes, and stage
 
   deleteComputerFile({ botId: atlas.id, scope: 'bot', relPath: 'outputs/q4-leads.csv' });
   assert.equal(listComputerFiles({ botId: atlas.id, scope: 'bot', subpath: 'outputs' }).entries.length, 0);
+
+  // Internal browser-profile directory is hidden from Bot Computer file listings, drive summary, and direct reads
+  const profileDir = join(getBotComputerDir(atlas.id), 'browser-profile', 'Default');
+  mkdirSync(profileDir, { recursive: true });
+  writeFileSync(join(profileDir, 'Cookies'), 'internal-session-cookie-db');
+  const rootListing = listComputerFiles({ botId: atlas.id, scope: 'bot' });
+  assert.ok(!rootListing.entries.some((e) => e.name === 'browser-profile'));
+  assert.equal(rootListing.summary.fileCount, 0);
+  assert.throws(
+    () => readComputerFile({ botId: atlas.id, scope: 'bot', relPath: 'browser-profile/Default/Cookies' }),
+    /Browser profile directory is managed internally/
+  );
 });
 
 test('PreToolUse enforces off, browser, workspace, host consent, container targets, and anti-escalation', () => {

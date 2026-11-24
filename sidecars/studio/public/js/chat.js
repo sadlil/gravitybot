@@ -554,6 +554,32 @@ function renderErrorEventCard(m) {
   `;
 }
 
+function renderHandoffCard(m) {
+  const from = getBot(m.fromBotId);
+  const to = getBot(m.toBotId);
+  const outgoing = m.direction === 'outgoing';
+  const peer = outgoing ? to : from;
+  const peerName = peer?.name || (outgoing ? m.toBotId : m.fromBotId) || 'Teammate';
+  const actionLabel = outgoing ? (m.isReply ? 'Replied to' : 'Sent to') : m.isReply ? 'Reply from' : 'From';
+  return `
+    <div class="gb-handoff-card ${outgoing ? 'is-outgoing' : 'is-incoming'}" data-msg-id="${esc(m.id)}">
+      <div class="gb-handoff-head">
+        <span class="gb-handoff-meta">
+          ${peer ? mascotSvg(peer.mascot, peer.color, 15) : ''}
+          <span class="gb-handoff-verb">${esc(actionLabel)}</span>
+          <strong>${esc(peerName)}</strong>
+        </span>
+        ${
+          peer
+            ? `<button type="button" class="gb-handoff-pill" data-jump-thread="${esc(peer.id)}"><span>Open chat →</span></button>`
+            : ''
+        }
+      </div>
+      ${m.text ? `<div class="gb-handoff-body gb-md" dir="auto">${renderMd(m.text)}</div>` : ''}
+    </div>
+  `;
+}
+
 function renderTaskLinkCard(m) {
   const status = m.taskStatus || 'running';
   const pillCls = status === 'completed' ? 'succeeded' : status === 'failed' ? 'failed' : 'running';
@@ -619,7 +645,11 @@ function runFindInChat(step = 0) {
     return;
   }
   const matches = (cur.item.messages || [])
-    .filter((m) => (m.role === 'user' || m.role === 'bot' || m.role === 'assistant') && String(m.text || '').toLowerCase().includes(q))
+    .filter(
+      (m) =>
+        (m.role === 'user' || m.role === 'bot' || m.role === 'assistant' || m.role === 'handoff') &&
+        String(m.text || '').toLowerCase().includes(q)
+    )
     .map((m) => m.id);
   ui.findMatches = matches;
   if (!matches.length) {
@@ -711,18 +741,7 @@ function renderTranscript(forceScroll = false) {
     if (m.role === 'question') { html += renderQuestionCard(m); continue; }
     if (m.role === 'task_link') { html += renderTaskLinkCard(m); continue; }
     if (m.role === 'receipt') { html += renderReceiptCard(m); continue; }
-    if (m.role === 'handoff') {
-      const from = getBot(m.fromBotId);
-      const to = getBot(m.toBotId);
-      const peer = m.direction === 'outgoing' ? to : from;
-      html += `
-        <button type="button" class="gb-handoff-pill" data-jump-thread="${esc(peer?.id || '')}">
-          <span>Message with</span>
-          ${peer ? mascotSvg(peer.mascot, peer.color, 16) : ''}
-          <span>${esc(peer?.name || 'Bot')}${peer?.label ? ` · ${esc(peer.label)}` : ''}</span>
-        </button>`;
-      continue;
-    }
+    if (m.role === 'handoff') { html += renderHandoffCard(m); continue; }
     if (m.role === 'event') {
       if (m.kind === 'error') {
         html += renderErrorEventCard(m);
@@ -1037,15 +1056,17 @@ async function sendText(rawText, { forceNow = false } = {}) {
 async function sendQueuedNow(idx) {
   const cur = getSelected();
   if (!cur) return;
-  const list = ui.chatQueue?.[cur.item.id] || [];
+  const threadId = cur.item.id;
+  const list = ui.chatQueue?.[threadId] || [];
   const picked = list[idx];
   if (!picked) return;
   list.splice(idx, 1);
   renderComposerQueue();
+  ui.sending = true;
   try {
-    if (isThreadBusy(cur)) await api('/api/chat/stop', { threadId: cur.item.id });
+    if (isThreadBusy(cur)) await api('/api/chat/stop', { threadId });
     await api('/api/chat/send', {
-      threadId: cur.item.id,
+      threadId,
       text: picked.text,
       replyToId: picked.replyToId || null,
       skillSlug: picked.skillSlug || null,
@@ -1054,7 +1075,13 @@ async function sendQueuedNow(idx) {
     });
     renderTranscript(true);
   } catch (err) {
+    ui.chatQueue[threadId] = ui.chatQueue[threadId] || [];
+    ui.chatQueue[threadId].unshift(picked);
+    renderComposerQueue();
     showToast(err.message);
+  } finally {
+    ui.sending = false;
+    drainChatQueues().catch(() => {});
   }
 }
 
@@ -1078,10 +1105,20 @@ async function drainChatQueues() {
         modelOverride: first.modelOverride || null,
         hubConversationId: window.sidecar?.conversationId || null
       });
+      if (getSelected()?.item?.id === threadId) renderTranscript(true);
     } catch (err) {
+      ui.chatQueue[threadId] = ui.chatQueue[threadId] || [];
+      ui.chatQueue[threadId].unshift(...batch);
+      renderComposerQueue();
       showToast(err.message);
     } finally {
       ui.sending = false;
+      const hasMoreReady = Object.entries(ui.chatQueue || {}).some(([tid, q]) => {
+        if (!Array.isArray(q) || !q.length) return false;
+        const ref = resolveThreadById(tid);
+        return Boolean(ref && !isThreadBusy(ref));
+      });
+      if (hasMoreReady) queueMicrotask(() => drainChatQueues().catch(() => {}));
     }
     break;
   }

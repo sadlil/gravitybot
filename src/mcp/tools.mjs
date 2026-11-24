@@ -441,12 +441,13 @@ export function buildMcpTools() {
         },
         required: ['fromBotId', 'toBotId', 'message']
       },
-      handler: async (args) => {
+      handler: async (args, meta) => {
         const res = await handoffBetweenBots({
           fromBotId: args.fromBotId,
           toBotId: args.toBotId,
           message: args.message,
-          expectReply: args.expectReply !== false
+          expectReply: args.expectReply !== false,
+          callerConversationId: meta?.conversationId || null
         });
         return {
           status: 'sent',
@@ -811,8 +812,11 @@ export function buildMcpTools() {
         },
         required: ['botId', 'prompt']
       },
-      handler: async (args) => {
-        const res = await delegateTaskToSubthread(args);
+      handler: async (args, meta) => {
+        const res = await delegateTaskToSubthread({
+          ...args,
+          callerConversationId: meta?.conversationId || null
+        });
         return {
           status: 'delegated',
           subthreadId: res.subthread.id,

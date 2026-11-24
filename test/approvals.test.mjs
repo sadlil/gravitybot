@@ -7,21 +7,31 @@ import { setupTestEnv, wait } from './helpers.mjs';
 const env = setupTestEnv('gb-approvals-');
 test.after(() => env.cleanup());
 
-const { bindConversationToBot, findBot, loadState, upsertBot, upsertCustomRule } = await import('../src/store/index.mjs');
+const { bindConversationToBot, configureBotComputer, findBot, loadState, upsertBot, upsertCustomRule } = await import('../src/store/index.mjs');
 const { createApprovalCard, decideApproval, evaluateToolCall, expireOpenApprovals } = await import('../src/approvals/index.mjs');
 
 test('Auto-Review policy evaluates safe tools, anti-jobs, custom rules, and approval card decisions', () => {
-  const { result: bot } = upsertBot({
+  const { result: createdBot } = upsertBot({
     name: 'Guard',
     antiJobs: ['Never touch production billing (billing-prod)'],
     approvalBoundaries: ['push changes']
   });
+  configureBotComputer(createdBot.id, { mode: 'host', grantHostConsent: true });
+  const bot = findBot(loadState(), createdBot.id);
 
   const s = loadState();
   assert.equal(evaluateToolCall({ state: s, bot, toolCall: { name: 'read_file', args: { Path: 'README.md' } } }).verdict, 'allow');
   assert.equal(evaluateToolCall({ state: s, bot, toolCall: { name: 'run_command', args: { CommandLine: 'ls deploy/' } } }).verdict, 'allow');
   assert.equal(evaluateToolCall({ state: s, bot, toolCall: { name: 'run_command', args: { CommandLine: 'curl billing-prod' } } }).verdict, 'deny');
   assert.equal(evaluateToolCall({ state: s, bot, toolCall: { name: 'run_command', args: { CommandLine: 'git push origin +main' } } }).verdict, 'ask');
+  assert.equal(
+    evaluateToolCall({
+      state: s,
+      bot,
+      toolCall: { name: 'mcp_gb_bot_computer_exec', args: { botId: bot.id, command: 'git push origin +main' } }
+    }).verdict,
+    'ask'
+  );
 
   // Guard privilege-sensitive MCP self-configuration calls against prompt-injection escalation
   assert.equal(evaluateToolCall({ state: s, bot, toolCall: { name: 'mcp_gb_bot_rule_upsert', args: { description: 'email', action: 'ask' } } }).verdict, 'allow');
@@ -83,6 +93,7 @@ test('fail-safe hook runner allows unbound conversations and pauses bound backgr
   assert.equal(JSON.parse(unboundOut.trim()).decision, 'allow');
 
   const { result: bot } = upsertBot({ name: 'HookBot' });
+  configureBotComputer(bot.id, { mode: 'host', grantHostConsent: true });
   bindConversationToBot('conv-bg-hook', bot.id, { title: '[Bot] HookBot', trigger: 'chat', background: true });
 
   const child = spawn(process.execPath, [hookRunner, 'PreToolUse'], {

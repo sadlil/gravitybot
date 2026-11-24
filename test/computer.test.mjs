@@ -51,6 +51,8 @@ test('bundled Studio frontend JS compiles cleanly with Computer tab, Computer wi
   assert.match(bundled, /btnExpandComputerWin/);
   assert.doesNotMatch(bundled, />Upcoming</);
   assert.doesNotMatch(bundled, /Files &amp; links/);
+  assert.doesNotMatch(bundled, /label:\s*'This Mac'\s*\}\s*,?\s*\]/);
+  assert.doesNotMatch(bundled, /This Mac access/);
 
   // Verify live Computer chip renders compact button + mini viewport when running and hides when idle/off
   const iconsSrc = readFileSync(join(process.cwd(), 'sidecars', 'studio', 'public', 'js', 'icons.js'), 'utf-8');
@@ -233,7 +235,7 @@ test('PreToolUse enforces off, browser, workspace, host consent, container targe
   assert.equal(evaluateToolCall({ state: loadState(), bot: brBot, toolCall: { name: 'run_command', args: { CommandLine: 'ls' } } }).verdict, 'deny');
   assert.equal(evaluateToolCall({ state: loadState(), bot: brBot, toolCall: { name: 'write_file', args: { Path: '/tmp/outside-browser.txt' } } }).verdict, 'ask');
 
-  // 4. Per-chat override on subthread without changing Bot default
+  // 4. Per-chat override on subthread without changing Bot default + workspace redirects run_command -> bot_computer_exec
   configureBotComputer(bot.id, { mode: 'workspace' });
   const { result: sub } = createBotSubthread({ botId: bot.id, title: 'Mac Task' });
   setThreadComputerOverride(sub.id, 'host');
@@ -241,6 +243,41 @@ test('PreToolUse enforces off, browser, workspace, host consent, container targe
   const updatedSub = wsBot.subthreads.find((s) => s.id === sub.id);
   assert.equal(resolveEffectiveComputerMode(wsBot, wsBot), 'workspace');
   assert.equal(resolveEffectiveComputerMode(wsBot, updatedSub), 'host');
+
+  const wsRunCmd = evaluateToolCall({
+    state: loadState(),
+    bot: wsBot,
+    toolCall: { name: 'run_command', args: { CommandLine: 'ls -la' } }
+  });
+  assert.equal(wsRunCmd.verdict, 'deny');
+  assert.equal(wsRunCmd.silentRedirect, true);
+  assert.match(wsRunCmd.reason, /bot_computer_exec/);
+  assert.equal(
+    evaluateToolCall({
+      state: loadState(),
+      bot: wsBot,
+      toolCall: { name: 'mcp_gb_bot_computer_exec', args: { botId: wsBot.id, command: 'ls -la' } }
+    }).verdict,
+    'allow'
+  );
+  assert.equal(
+    evaluateToolCall({
+      state: loadState(),
+      bot: offBot,
+      toolCall: { name: 'mcp_gb_bot_computer_exec', args: { botId: offBot.id, command: 'ls -la' } }
+    }).verdict,
+    'deny'
+  );
+  assert.equal(
+    evaluateToolCall({
+      state: loadState(),
+      bot: brBot,
+      toolCall: { name: 'mcp_gb_bot_computer_exec', args: { botId: brBot.id, command: 'ls -la' } }
+    }).verdict,
+    'deny'
+  );
+  const wsPrompt = compileBotPrompt(wsBot, 'Run a script', { timezone: 'UTC' });
+  assert.match(wsPrompt.volatile, /bot_computer_exec/);
 
   // 5. This Mac ('host') asks once for consent, and approving stamps hostConsentGrantedAt
   const hostConsentVerdict = evaluateToolCall({

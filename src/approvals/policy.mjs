@@ -76,12 +76,13 @@ function matchesContainerTargetCommand(commandLine, containerTarget) {
 }
 
 const READ_ONLY_SHELL_RE = /^\s*(ls|cat|head|tail|wc|pwd|which|echo|grep|rg|git\s+(status|log|diff|show|branch))\b/i;
+const isShellTool = (tool) => tool === 'run_command' || tool === 'bot_computer_exec';
 
 const BUILTIN_RISKY_CHECKS = [
   {
     id: 'builtin-rm-rf',
     test: (tool, target) =>
-      tool === 'run_command' &&
+      isShellTool(tool) &&
       (/\brm\s+-[a-zA-Z]*[rf][a-zA-Z]*\b|\brmdir\b|\bfind\b[^\n]*\s-delete\b|\bshutil\.rmtree\b|\brmSync\s*\(/i.test(target)),
     title: 'Delete files permanently',
     warnings: ["This can't be undone"],
@@ -91,7 +92,7 @@ const BUILTIN_RISKY_CHECKS = [
   {
     id: 'builtin-git-force-push',
     test: (tool, target) =>
-      tool === 'run_command' &&
+      isShellTool(tool) &&
       /\bgit\s+push\b.*(--force(?:-with-lease)?|-f\b|\s\+[a-zA-Z0-9_./-]+)/i.test(target),
     title: 'Force-push git history',
     warnings: ["This can't be undone", 'This shares your data outside this chat'],
@@ -100,14 +101,14 @@ const BUILTIN_RISKY_CHECKS = [
   },
   {
     id: 'builtin-git-push',
-    test: (tool, target) => tool === 'run_command' && /\bgit\s+push\b/i.test(target),
+    test: (tool, target) => isShellTool(tool) && /\bgit\s+push\b/i.test(target),
     title: 'Push commits to remote repository',
     warnings: ['This shares your data outside this chat'],
     suggestedPattern: 'git push'
   },
   {
     id: 'builtin-git-reset',
-    test: (tool, target) => tool === 'run_command' && /\bgit\s+(reset\s+--hard|clean\s+-[a-zA-Z]*f)/i.test(target),
+    test: (tool, target) => isShellTool(tool) && /\bgit\s+(reset\s+--hard|clean\s+-[a-zA-Z]*f)/i.test(target),
     title: 'Discard uncommitted changes',
     warnings: ["This can't be undone"],
     suggestedPattern: 'git reset --hard'
@@ -123,7 +124,7 @@ const BUILTIN_RISKY_CHECKS = [
   {
     id: 'builtin-publish-deploy',
     test: (tool, target) =>
-      tool === 'run_command' &&
+      isShellTool(tool) &&
       !READ_ONLY_SHELL_RE.test(target) &&
       /\b(npm\s+publish|pnpm\s+publish|yarn\s+publish|docker\s+push|terraform\s+apply|kubectl\s+(apply|delete)|helm\s+(install|upgrade|uninstall)|(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?deploy|(?:vercel|netlify|fly|wrangler|firebase)\s+deploy|\bdeploy\b)/i.test(
         target
@@ -135,7 +136,7 @@ const BUILTIN_RISKY_CHECKS = [
   {
     id: 'builtin-secrets',
     test: (tool, target) =>
-      ['write_file', 'edit_file', 'run_command'].includes(tool) &&
+      (tool === 'write_file' || tool === 'edit_file' || isShellTool(tool)) &&
       /(?:^|[\s/])(\.env(?:\.|$)|id_rsa|id_ed25519|credentials\.json|\.ssh\/)/i.test(target),
     title: 'Modify security or credential file',
     warnings: ['This changes sign-in or security settings'],
@@ -154,10 +155,10 @@ const BUILTIN_RISKY_CHECKS = [
     id: 'builtin-external-send',
     test: (tool, target) =>
       /send_email|send_message_external|post_tweet|create_comment|create_issue|create_pull_request/i.test(tool) ||
-      (tool === 'run_command' && /\bcurl\b[^\n]*(-X\s*(POST|PUT|PATCH|DELETE)|--data|-d\s)/i.test(target)),
+      (isShellTool(tool) && /\bcurl\b[^\n]*(-X\s*(POST|PUT|PATCH|DELETE)|--data|-d\s)/i.test(target)),
     title: 'Send data to an external service',
     warnings: ['This shares your data outside this chat'],
-    suggestedPattern: (tool) => (tool === 'run_command' ? 'curl -X POST' : tool)
+    suggestedPattern: (tool) => (isShellTool(tool) ? 'curl -X POST' : tool)
   }
 ];
 
@@ -166,6 +167,9 @@ export function extractToolTarget(toolCall = {}) {
   const toolName = String(toolCall.name || '');
   if (toolName === 'call_mcp_tool') {
     const subTool = args.ToolName || args.toolName || '';
+    if (subTool === 'bot_computer_exec' && args.Arguments?.command) {
+      return String(args.Arguments.command);
+    }
     const subArgs = args.Arguments ? JSON.stringify(args.Arguments) : '';
     return `${subTool} ${subArgs}`.trim();
   }
@@ -218,7 +222,7 @@ export function matchesPattern(text, pattern) {
 }
 
 function summarizeActionTitle(toolName, target) {
-  if (toolName === 'run_command') {
+  if (isShellTool(toolName)) {
     const cmd = target.trim().split(/\r?\n/)[0].slice(0, 64);
     return `Run command: ${cmd}`;
   }
@@ -243,6 +247,9 @@ export function evaluateToolCall({ state, bot, toolCall, binding = null }) {
   const args = extractUnwrappedArgs(toolCall);
   const combined = `${toolName} ${target}`;
 
+  const botCompMode = bot?.computer?.mode || 'workspace';
+  const effectiveCompMode = botCompMode === 'off' ? 'off' : binding?.computerMode || botCompMode;
+
   // Enforce strict read-only confinement on check-in routines
   if (binding?.routineAccess === 'read_only') {
     const readSafeMcp = new Set(['bot_roster_list', 'bot_memory_search', 'bot_approval_list']);
@@ -252,7 +259,16 @@ export function evaluateToolCall({ state, bot, toolCall, binding = null }) {
     if (toolName === 'bot_browser' && ['open', 'snapshot', 'scroll', 'tabs', 'close'].includes(String(args.action || '').toLowerCase())) {
       return { verdict: 'allow', toolName, target };
     }
-    if (toolName === 'run_command' && READ_ONLY_SHELL_RE.test(target)) {
+    if (toolName === 'run_command' && effectiveCompMode === 'workspace') {
+      return {
+        verdict: 'deny',
+        silentRedirect: true,
+        toolName,
+        target,
+        reason: `${bot.name} works in its sandboxed Bot Computer (not the host shell). Do NOT call \`run_command\`—immediately call \`bot_computer_exec\` (\`botId: "${bot.id}"\`, \`command: "..."\`) in this same turn instead.`
+      };
+    }
+    if (isShellTool(toolName) && READ_ONLY_SHELL_RE.test(target)) {
       return { verdict: 'allow', toolName, target };
     }
     return {
@@ -376,8 +392,6 @@ export function evaluateToolCall({ state, bot, toolCall, binding = null }) {
   }
 
   // Enforce Bot Computer placement boundaries ("Works on": off | browser | workspace | host | container)
-  const botCompMode = bot?.computer?.mode || 'workspace';
-  const effectiveCompMode = botCompMode === 'off' ? 'off' : binding?.computerMode || botCompMode;
   const subagentType = toolName === 'invoke_subagent' ? String(args.TypeName || args.typeName || '').trim().toLowerCase() : '';
   const isFileWrite = toolName === 'write_file' || toolName === 'edit_file';
   const safeSandboxRoots = [getComputerRootDir(), ...getCandidateBrainDirs()];
@@ -400,7 +414,7 @@ export function evaluateToolCall({ state, bot, toolCall, binding = null }) {
 
   if (effectiveCompMode === 'off') {
     if (
-      toolName === 'run_command' ||
+      isShellTool(toolName) ||
       isFileWrite ||
       toolName === 'bot_browser' ||
       (toolName === 'invoke_subagent' && subagentType === 'browser')
@@ -413,7 +427,7 @@ export function evaluateToolCall({ state, bot, toolCall, binding = null }) {
       };
     }
   } else if (effectiveCompMode === 'browser') {
-    if (toolName === 'run_command') {
+    if (isShellTool(toolName)) {
       return {
         verdict: 'deny',
         toolName,
@@ -435,6 +449,15 @@ export function evaluateToolCall({ state, bot, toolCall, binding = null }) {
       };
     }
   } else if (effectiveCompMode === 'workspace') {
+    if (toolName === 'run_command') {
+      return {
+        verdict: 'deny',
+        silentRedirect: true,
+        toolName,
+        target,
+        reason: `${bot.name} works in its sandboxed Bot Computer (not the host shell). Do NOT call \`run_command\`—immediately call the \`bot_computer_exec\` MCP tool (\`botId: "${bot.id}"\`, \`command: "..."\`) in this same turn instead.`
+      };
+    }
     const rawFilePath = isFileWrite ? String(args.Path || args.path || '').trim() : '';
     const isAbsoluteOutside =
       rawFilePath &&

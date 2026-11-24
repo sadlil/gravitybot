@@ -670,7 +670,11 @@ export function createStudioRoutes({ bootId, buildSnapshot }) {
       async ({ body }) => {
         const rawModel = String(body.model || DEFAULT_BOT_MODEL).trim();
         const safeModel =
-          VALID_MODEL_TIERS.has(rawModel) || /^[a-z0-9._-]+$/i.test(rawModel) ? rawModel : DEFAULT_BOT_MODEL;
+          rawModel === 'default' || rawModel === 'auto'
+            ? DEFAULT_BOT_MODEL
+            : VALID_MODEL_TIERS.has(rawModel) || /^[a-z0-9._-]+$/i.test(rawModel)
+              ? rawModel
+              : DEFAULT_BOT_MODEL;
         const args = ['new-conversation', `--model=${safeModel}`];
         if (body.title) args.push(`--title=${String(body.title).slice(0, 120)}`);
         if (body.profile && /^[a-z0-9_-]+$/i.test(String(body.profile))) {

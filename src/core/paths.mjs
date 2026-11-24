@@ -269,8 +269,8 @@ const MODEL_ALIASES = {
  */
 export function resolveModel(bot) {
   const override = process.env.GRAVITYBOT_DEFAULT_MODEL?.trim();
-  const raw = String(bot?.model || 'auto').trim();
-  if (!raw || raw === 'auto' || raw === 'default') return override || DEFAULT_BOT_MODEL;
+  const raw = String(bot?.model || 'default').trim();
+  if (!raw || raw === 'default' || raw === 'auto') return override || DEFAULT_BOT_MODEL;
   return MODEL_ALIASES[raw.toLowerCase()] || raw;
 }
 

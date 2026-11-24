@@ -47,11 +47,19 @@ test('starts clean with schema v5, fast hydrogen-medium default model, and studi
   assert.equal(bot.mascot, 'gemini');
   assert.equal(bot.pinned, false);
   assert.equal(bot.sectionId, null);
+  assert.equal(bot.model, 'default');
   assert.equal(resolveModel(bot), 'gemini-4-hydrogen-medium');
+  assert.equal(resolveModel({ model: 'default' }), 'gemini-4-hydrogen-medium');
+  assert.equal(resolveModel({ model: 'auto' }), 'gemini-4-hydrogen-medium');
   assert.equal(resolveModel({ model: 'hydrogen' }), 'gemini-4-hydrogen-medium');
   assert.equal(resolveModel({ model: 'hydrogen-mid' }), 'gemini-4-hydrogen-medium');
   assert.equal(resolveModel({ model: 'hydrogen_high' }), 'gemini-4-hydrogen-high');
   assert.equal(bot.computer.mode, 'workspace');
+
+  // Legacy 'auto' model values normalize to 'default'
+  const { result: autoBot } = upsertBot({ name: 'LegacyAuto', model: 'auto' });
+  assert.equal(autoBot.model, 'default');
+  deleteBot(autoBot.id);
 
   // Legacy mascot names gracefully default to 'gemini'
   const { result: migrated } = upsertBot({ name: 'Legacy', mascot: 'orbit', color: '#10B981' });

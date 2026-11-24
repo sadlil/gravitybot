@@ -213,7 +213,12 @@ function makeBot(state, input, ts = nowIso()) {
     approvalBoundaries: input.approvalBoundaries !== undefined ? toStringList(input.approvalBoundaries) : [],
     skills: toStringList(input.skills),
     tools: toStringList(input.tools).length ? toStringList(input.tools) : [...DEFAULT_TOOLS],
-    model: input.model && (VALID_MODEL_TIERS.has(input.model) || input.model.includes('-')) ? input.model : 'auto',
+    model:
+      !input.model || input.model === 'default' || input.model === 'auto'
+        ? 'default'
+        : VALID_MODEL_TIERS.has(input.model) || String(input.model).includes('-')
+          ? String(input.model).trim()
+          : 'default',
     pinned: Boolean(input.pinned),
     hidden: Boolean(input.hidden),
     order: typeof input.order === 'number' && Number.isFinite(input.order) ? input.order : (state.bots || []).length,
@@ -321,7 +326,7 @@ export function upsertBot(input = {}) {
     if (input.tools !== undefined && toStringList(input.tools).length) bot.tools = toStringList(input.tools);
     if (input.model !== undefined) {
       const prevModel = bot.model;
-      bot.model = input.model === 'auto' || input.model === 'default' ? 'auto' : String(input.model).trim();
+      bot.model = !input.model || input.model === 'default' || input.model === 'auto' ? 'default' : String(input.model).trim();
       if (prevModel !== bot.model) {
         bot.activeConversationId = null;
         for (const st of bot.subthreads || []) st.activeConversationId = null;

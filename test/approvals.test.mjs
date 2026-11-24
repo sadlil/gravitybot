@@ -113,5 +113,23 @@ test('fail-safe hook runner allows unbound conversations and pauses bound backgr
   decideApproval(pending.id, 'once');
 
   await new Promise((resolve) => child.on('close', resolve));
-  assert.equal(JSON.parse(out.trim()).decision, 'allow');
+  assert.equal(JSON.parse(out.trim()).decision, 'auto_approve');
+
+  // Vetted GravityBot MCP tools auto_approve so Antigravity Default preset does not deny headless Studio turns
+  const mcpOut = execFileSync(process.execPath, [hookRunner, 'PreToolUse'], {
+    input: JSON.stringify({
+      conversationId: 'conv-bg-hook',
+      toolCall: {
+        name: 'call_mcp_tool',
+        args: {
+          ServerName: 'gravitybot_gravitybot_mcp',
+          ToolName: 'bot_send_message',
+          Arguments: { fromBotId: bot.id, toBotId: 'bot-pixel', message: 'ping' }
+        }
+      }
+    }),
+    encoding: 'utf-8',
+    env: { ...process.env }
+  });
+  assert.equal(JSON.parse(mcpOut.trim()).decision, 'auto_approve');
 });

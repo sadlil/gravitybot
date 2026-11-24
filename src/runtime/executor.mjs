@@ -234,7 +234,7 @@ export function composeFollowUpPrompt({
   recalledContext = '',
   targetThreadId = null,
   computerModeOverride = null,
-  preferBotBrowser = false,
+  hubAttached = false,
   timezone = 'UTC',
   now = new Date()
 }) {
@@ -265,7 +265,7 @@ export function composeFollowUpPrompt({
         groups: state.groups || [],
         currentThreadId: targetThreadId || (group ? group.id : bot?.id || null),
         computerModeOverride,
-        preferBotBrowser,
+        hubAttached,
         timezone,
         now,
         reAnchor: reAnchor && !stableChanged
@@ -282,14 +282,10 @@ export function composeFollowUpPrompt({
         groups: state.groups || [],
         currentThreadId: targetThreadId || (group ? group.id : bot?.id || null),
         computerModeOverride,
-        preferBotBrowser,
+        hubAttached,
         timezone,
         now
       })
-    );
-  } else if (preferBotBrowser) {
-    contextBlocks.push(
-      `[Browser routing note: This session is not open in an Antigravity Hub window — for any web browsing step, call \`bot_browser\` (\`botId: "${bot.id}"\`) directly.]`
     );
   }
 
@@ -951,7 +947,7 @@ export async function launchBotTurn({
     quietWhenIdle,
     previousRunSummary,
     computerModeOverride,
-    preferBotBrowser: Boolean(background),
+    hubAttached: false,
     mode: trigger === 'routine:webhook' || webhookPayload !== null ? 'webhook' : undefined,
     timezone: tz,
     now: turnNow
@@ -1072,13 +1068,6 @@ export async function launchBotTurn({
   if (existingId) {
     const existingBinding = state.conversationBindings?.[existingId];
     const hubAttached = Boolean(hubConversationId && hubConversationId === existingId);
-    if (hubAttached && existingBinding?.hubBrowserUnavailable) {
-      mutateState((s) => {
-        const b = s.conversationBindings?.[existingId];
-        if (b) b.hubBrowserUnavailable = false;
-      });
-    }
-    const preferBotBrowser = Boolean(background || (existingBinding?.hubBrowserUnavailable && !hubAttached));
     const existingTurns = parseTranscriptTurns(existingId, {
       transcriptPath: existingBinding?.transcriptPath,
       bypassCache: true
@@ -1098,7 +1087,7 @@ export async function launchBotTurn({
       recalledContext,
       targetThreadId,
       computerModeOverride,
-      preferBotBrowser,
+      hubAttached,
       timezone: tz,
       now: turnNow
     });

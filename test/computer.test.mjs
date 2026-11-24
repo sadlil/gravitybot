@@ -495,15 +495,14 @@ test('Hub-first browser subagent fallback stays in one turn and post-task cleanu
   const tempShotPath = join(getBotComputerDir(bot.id), 'outputs', 'browser-1700000001.jpg');
   writeFileSync(tempShotPath, Buffer.from('ffd8ffe000104a464946', 'hex'));
 
-  // Default interactive prompt encourages Hub browser first with bot_browser fallback;
-  // preferBotBrowser switches straight to bot_browser
-  const hubFirstPrompt = compileBotPrompt(bot, 'Find a rice recipe', { timezone: 'UTC' });
-  assert.match(hubFirstPrompt.volatile, /Antigravity Hub first/);
-  const directFallbackPrompt = compileBotPrompt(bot, 'Find a rice recipe', {
+  // Studio prompt directs Bot straight to bot_browser on its Bot Computer; Hub-attached prompt allows Hub browser
+  const studioPrompt = compileBotPrompt(bot, 'Find a rice recipe', { timezone: 'UTC' });
+  assert.match(studioPrompt.volatile, /ALWAYS use GravityBot's `bot_browser` MCP tool directly/);
+  const hubPrompt = compileBotPrompt(bot, 'Find a rice recipe', {
     timezone: 'UTC',
-    preferBotBrowser: true
+    hubAttached: true
   });
-  assert.match(directFallbackPrompt.volatile, /not open in an Antigravity Hub window/);
+  assert.match(hubPrompt.volatile, /Hub window attached/);
 
   // Simulate real trajectory: invoke_subagent("browser") -> interim reply -> Hub unavailable callback -> bot_browser -> final reply
   const lines = [

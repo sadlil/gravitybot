@@ -60,15 +60,23 @@ function withTokenUrl(path) {
 async function api(path, body = null) {
   const method = body === null ? 'GET' : 'POST';
   const fetcher = window.sidecar?.fetch || window.fetch.bind(window);
+  const ac = typeof AbortController === 'function' ? new AbortController() : null;
+  const timeoutMs = method === 'GET' ? 15000 : 35000;
+  const timer = ac ? setTimeout(() => ac.abort(), timeoutMs) : null;
   const opts = { method, headers: {} };
+  if (ac) opts.signal = ac.signal;
   if (window.__SIDECAR_TOKEN__) opts.headers['X-Sidecar-Token'] = window.__SIDECAR_TOKEN__;
   if (body !== null) {
     opts.headers['Content-Type'] = 'application/json';
     opts.body = JSON.stringify(body);
   }
-  const res = await fetcher(withTokenUrl(path), opts);
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok || data.error) throw new Error(data.error || `Request failed (${res.status})`);
-  if (data.snapshot) applySnapshot(data.snapshot);
-  return data;
+  try {
+    const res = await fetcher(withTokenUrl(path), opts);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.error) throw new Error(data.error || `Request failed (${res.status})`);
+    if (data.snapshot) applySnapshot(data.snapshot);
+    return data;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }

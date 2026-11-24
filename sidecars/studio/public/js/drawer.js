@@ -307,7 +307,7 @@ function renderDrawer(force = false) {
           <div class="gb-nav-row">
             <label for="drawerBotModel">Response style</label>
             <select id="drawerBotModel" class="gb-nav-select">
-              <option value="auto" ${!bot.model || bot.model === 'auto' ? 'selected' : ''}>Auto</option>
+              <option value="default" ${!bot.model || bot.model === 'default' || bot.model === 'auto' ? 'selected' : ''}>Default</option>
               <option value="flash" ${bot.model === 'flash' ? 'selected' : ''}>Fast</option>
               <option value="gemini-4-hydrogen-medium" ${bot.model === 'gemini-4-hydrogen-medium' ? 'selected' : ''}>Balanced</option>
               <option value="gemini-4-hydrogen-high" ${bot.model === 'gemini-4-hydrogen-high' ? 'selected' : ''}>Deep</option>
@@ -354,22 +354,32 @@ function renderDrawer(force = false) {
     const recentCmds = (comp.recentCommands || []).slice(-5).reverse();
     const visitedUrls = (comp.visitedOrigins || []).slice(-5).reverse();
 
-    const visibleModes = isAdvanced || comp.mode === 'container'
-      ? compModes
-      : compModes.filter((m) => m.id !== 'container');
+    const normalizedChoice =
+      comp.mode === 'off'
+        ? 'off'
+        : comp.mode === 'host'
+          ? 'host'
+          : comp.mode === 'container' && (isAdvanced || comp.containerTarget)
+            ? 'container'
+            : 'workspace';
+
+    const radioChoices = [
+      { id: 'off', label: 'Off' },
+      { id: 'workspace', label: 'Bot Computer' },
+      { id: 'host', label: 'This Mac' },
+      ...(isAdvanced || comp.mode === 'container' ? [{ id: 'container', label: 'Container' }] : [])
+    ];
 
     const modeHint =
-      comp.mode === 'off'
-        ? 'Chat and memory only'
-        : comp.mode === 'browser'
-          ? 'Web browsing and files'
-          : comp.mode === 'host'
-            ? comp.hostConsentGrantedAt
-              ? 'Can work in folders on this Mac'
-              : 'Asks once before working on this Mac'
-            : comp.mode === 'container'
-              ? comp.containerTarget || 'Isolated container or SSH host'
-              : 'Isolated workspace, browser & files';
+      normalizedChoice === 'off'
+        ? 'Chat & memory only — browser, files, and commands are off.'
+        : normalizedChoice === 'host'
+          ? comp.hostConsentGrantedAt
+            ? 'Dedicated browser, files, and approved folders on this Mac.'
+            : 'Dedicated browser, files, and folders on this Mac (asks once).'
+          : normalizedChoice === 'container'
+            ? comp.containerTarget || 'Runs commands inside a Docker, Podman, or SSH target.'
+            : 'Dedicated browser, isolated workspace, and files.';
 
     tabBodyHtml = `
       ${
@@ -400,46 +410,53 @@ function renderDrawer(force = false) {
       }
 
       <div class="gb-panel-section">
-        <span class="gb-sec-title">Setup</span>
-        <div class="gb-nav-group">
-          <div class="gb-nav-row">
-            <div class="gb-nav-row-meta">
-              <label for="drawerCompMode" class="gb-nav-row-title">Works on</label>
-              <span class="gb-nav-row-sub">${esc(modeHint)}</span>
-            </div>
-            <select id="drawerCompMode" class="gb-nav-select">
-              ${visibleModes.map((m) => `<option value="${esc(m.id)}" ${(comp.mode || 'workspace') === m.id ? 'selected' : ''}>${esc(m.label)}</option>`).join('')}
-            </select>
+        <fieldset class="gb-comp-fieldset" id="drawerCompMode" aria-describedby="compModeHint">
+          <legend class="gb-sec-title">Computer</legend>
+          <div class="gb-comp-seg-group">
+            ${radioChoices
+              .map(
+                (m) => `<label class="gb-comp-seg-opt ${normalizedChoice === m.id ? 'active' : ''}" for="compRadio_${esc(m.id)}">
+                  <input type="radio" id="compRadio_${esc(m.id)}" name="compMode" value="${esc(m.id)}" ${normalizedChoice === m.id ? 'checked' : ''} />
+                  <span>${esc(m.label)}</span>
+                </label>`
+              )
+              .join('')}
           </div>
+          <p class="gb-muted-copy" id="compModeHint" style="margin:2px 0 0">${esc(modeHint)}</p>
+        </fieldset>
 
-          ${
-            cur.type !== 'group' && cur.item.computerOverride
-              ? `<div class="gb-nav-row">
-                  <div class="gb-nav-row-meta">
-                    <span class="gb-nav-row-title">This chat</span>
-                    <span class="gb-nav-row-sub">${esc(friendlyComputerMode(cur.item.computerOverride))}</span>
-                  </div>
-                  <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-clear-comp-override="1">Reset</button>
-                </div>`
-              : ''
-          }
-
-          ${
-            comp.mode === 'host'
-              ? `<div class="gb-nav-row">
-                  <div class="gb-nav-row-meta">
-                    <span class="gb-nav-row-title">This Mac access</span>
-                    <span class="gb-nav-row-sub">${comp.hostConsentGrantedAt ? 'Approved under Auto-Review' : 'Needs one-time approval'}</span>
-                  </div>
-                  ${
-                    comp.hostConsentGrantedAt
-                      ? `<button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnRevokeHostConsent">Revoke</button>`
-                      : `<button type="button" class="gb-btn gb-btn-primary gb-btn-sm" id="btnGrantHostConsent">Allow</button>`
-                  }
-                </div>`
-              : ''
-          }
-        </div>
+        ${
+          (cur.type !== 'group' && cur.item.computerOverride) || comp.mode === 'host'
+            ? `<div class="gb-nav-group">
+                ${
+                  cur.type !== 'group' && cur.item.computerOverride
+                    ? `<div class="gb-nav-row">
+                        <div class="gb-nav-row-meta">
+                          <span class="gb-nav-row-title">This chat</span>
+                          <span class="gb-nav-row-sub">${esc(friendlyComputerMode(cur.item.computerOverride))}</span>
+                        </div>
+                        <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-clear-comp-override="1">Reset</button>
+                      </div>`
+                    : ''
+                }
+                ${
+                  comp.mode === 'host'
+                    ? `<div class="gb-nav-row">
+                        <div class="gb-nav-row-meta">
+                          <span class="gb-nav-row-title">This Mac access</span>
+                          <span class="gb-nav-row-sub">${comp.hostConsentGrantedAt ? 'Approved under Auto-Review' : 'Needs one-time approval'}</span>
+                        </div>
+                        ${
+                          comp.hostConsentGrantedAt
+                            ? `<button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnRevokeHostConsent">Revoke</button>`
+                            : `<button type="button" class="gb-btn gb-btn-primary gb-btn-sm" id="btnGrantHostConsent">Allow</button>`
+                        }
+                      </div>`
+                    : ''
+                }
+              </div>`
+            : ''
+        }
 
         ${
           comp.mode === 'host' && (isAdvanced || (comp.allowedPaths || []).length > 0)

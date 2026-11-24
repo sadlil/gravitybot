@@ -35,7 +35,7 @@ const {
   syncPendingTurns
 } = await import('../src/runtime/executor.mjs');
 
-test('transcript parser extracts tool steps, final reply, and library files/links', () => {
+test('transcript parser extracts tool steps, final reply, and stores only files (not links) in library', () => {
   const convId = 'conv-transcript-sample';
   const logsDir = join(env.brainDir, convId, '.system_generated', 'logs');
   mkdirSync(logsDir, { recursive: true });
@@ -50,7 +50,9 @@ test('transcript parser extracts tool steps, final reply, and library files/link
   assert.equal(turns.length, 1);
   assert.equal(turns[0].steps[0].label, 'Created report.md');
   assert.match(turns[0].finalReply, /Created report\.md/);
-  assert.equal(turns[0].libraryItems.length, 2);
+  assert.equal(turns[0].libraryItems.length, 1);
+  assert.equal(turns[0].libraryItems[0].kind, 'file');
+  assert.equal(turns[0].libraryItems[0].path, '/tmp/report.md');
 });
 
 test('mention detection finds @name and @id while excluding sender', () => {

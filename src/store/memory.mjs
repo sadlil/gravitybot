@@ -379,19 +379,21 @@ export function addLibraryItems(state, botId, items = []) {
   if (!bot) return [];
   const added = [];
   for (const item of items) {
-    const target = item.path || item.url;
-    if (!target) continue;
-    const existing = bot.library.find((x) => (x.path || x.url) === target);
+    if (!item || item.kind === 'link') continue;
+    const filePath = String(item.path || '').trim();
+    if (!filePath || /^https?:\/\//i.test(filePath)) continue;
+    const existing = bot.library.find((x) => x.path === filePath);
     if (existing) {
       existing.updatedAt = nowIso();
       continue;
     }
+    const defaultTitle = filePath.split('/').pop() || filePath;
     const entry = {
       id: shortId('lib'),
-      kind: item.kind || (item.url ? 'link' : 'file'),
-      title: String(item.title || target).slice(0, 200),
-      path: item.path || null,
-      url: item.url || null,
+      kind: 'file',
+      title: String(item.title || defaultTitle).slice(0, 200),
+      path: filePath,
+      url: null,
       conversationId: item.conversationId || null,
       pinned: false,
       createdAt: nowIso()

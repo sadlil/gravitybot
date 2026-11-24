@@ -482,9 +482,6 @@ export function parseTranscriptTurns(conversationId, options = {}) {
           current.finishedAt = step.created_at || null;
           if (cleaned) {
             current.finalReply = cleaned;
-            for (const link of extractLinksFromText(cleaned, conversationId)) {
-              current.libraryItems.push(link);
-            }
             if (current.usedBrowser && !current.computerTelemetry.takeoverHint) {
               const asksHandoff = /\b(?:browser|tab|continue|resume|take over)\b/i.test(cleaned);
               if (asksHandoff && /\b(?:payment|checkout|card details|billing)\b/i.test(cleaned)) {

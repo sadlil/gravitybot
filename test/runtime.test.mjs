@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setupTestEnv, wait } from './helpers.mjs';
 
@@ -381,4 +381,602 @@ test('MCP bot-to-bot handoff queues cleanly when LS env is absent, drains in sid
   const recvAfter = findBot(loadState(), receiver.id);
   assert.equal(recvAfter.status, 'idle');
   assert.equal(recvAfter.messages.some((m) => m.kind === 'error'), false);
+});
+
+test('multi-subagent fan-out, send_message subagent resume, background task wakeup, silent subagent recovery, and post-turn async follow-ups propagate cleanly', async () => {
+  const { runHook } = await import('../src/hooks/lifecycle.mjs');
+
+  // 1. Parallel multi-subagent fan-out + send_message subagent resume across Stop hooks and syncPendingTurns
+  const { result: bot } = upsertBot({ name: 'AtlasFanout', instructions: 'Coordinate subagents.' });
+  const convId = '11111111-aaaa-bbbb-cccc-222222222222';
+  const subA = 'aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb';
+  const subB = 'cccccccc-1111-2222-3333-dddddddddddd';
+  const logsDir = join(env.brainDir, convId, '.system_generated', 'logs');
+  mkdirSync(logsDir, { recursive: true });
+  const transcriptPath = join(logsDir, 'transcript.jsonl');
+
+  const { result: act1 } = appendMessage(bot.id, {
+    role: 'activity',
+    fromBotId: bot.id,
+    text: '',
+    conversationId: convId,
+    activity: { state: 'working', startedAt: new Date().toISOString(), finishedAt: null, steps: [] }
+  });
+
+  mutateState((s) => {
+    findBot(s, bot.id).activeConversationId = convId;
+    findBot(s, bot.id).status = 'working';
+    const b = bindConversation(convId, { botId: bot.id, kind: 'direct', transcriptPath }).result;
+    b.turns = [
+      {
+        id: 't_fanout',
+        expectedTurnIndex: 0,
+        afterStepIndex: -1,
+        activityMsgId: act1.id,
+        targetThreadId: bot.id,
+        targetType: 'bot',
+        botId: bot.id,
+        startedAt: new Date().toISOString(),
+        status: 'running',
+        syncedStepCount: 0
+      }
+    ];
+  });
+
+  const phase1 = [
+    JSON.stringify({ step_index: 0, type: 'USER_INPUT', content: 'Compare gloves on two sites' }),
+    JSON.stringify({
+      step_index: 1,
+      source: 'MODEL',
+      type: 'PLANNER_RESPONSE',
+      status: 'DONE',
+      tool_calls: [
+        { name: 'invoke_subagent', args: { TypeName: 'research', Role: 'Site A Checker', Prompt: 'Check Site A' } },
+        { name: 'invoke_subagent', args: { TypeName: 'research', Role: 'Site B Checker', Prompt: 'Check Site B' } }
+      ]
+    }),
+    JSON.stringify({ step_index: 2, source: 'MODEL', type: 'GENERIC', status: 'DONE', content: `{"conversationId": "${subA}"}` }),
+    JSON.stringify({ step_index: 3, source: 'MODEL', type: 'GENERIC', status: 'DONE', content: `{"conversationId": "${subB}"}` }),
+    JSON.stringify({
+      step_index: 4,
+      source: 'MODEL',
+      type: 'PLANNER_RESPONSE',
+      status: 'DONE',
+      content: 'Spinning up both researchers now — I will report back shortly.'
+    })
+  ];
+  writeFileSync(transcriptPath, `${phase1.join('\n')}\n`, 'utf-8');
+
+  // Child subagent transcript mentioning @AtlasFanout must NOT hijack or rebind the Bot's conversation
+  const subALogsDir = join(env.brainDir, subA, '.system_generated', 'logs');
+  mkdirSync(subALogsDir, { recursive: true });
+  const subATranscript = join(subALogsDir, 'transcript.jsonl');
+  writeFileSync(
+    subATranscript,
+    JSON.stringify({
+      step_index: 0,
+      source: 'SYSTEM',
+      type: 'SYSTEM_MESSAGE',
+      content: `[Message] timestamp=2026-11-24T17:15:21Z sender=${convId} priority=MESSAGE_PRIORITY_HIGH content=Check Site A for @AtlasFanout`
+    }) + '\n',
+    'utf-8'
+  );
+  runHook('PreInvocation', {
+    conversationId: subA,
+    lastUserInput: 'Check Site A for @AtlasFanout',
+    transcriptPath: subATranscript
+  });
+  assert.equal(loadState().conversationBindings[subA], undefined, 'Child subagent is not bound as a Bot conversation');
+
+  // Invocation #1 stops -> turn stays running even after syncPendingTurns runs
+  runHook('Stop', { conversationId: convId, transcriptPath });
+  syncPendingTurns();
+  assert.equal(loadState().conversationBindings[convId].turns[0].status, 'running');
+  assert.equal(findBot(loadState(), bot.id).status, 'working');
+
+  // Subagent A replies, while Subagent B is still pending -> Invocation #2 stops with another interim note
+  const phase2 = [
+    ...phase1,
+    JSON.stringify({
+      step_index: 5,
+      source: 'SYSTEM',
+      type: 'SYSTEM_MESSAGE',
+      content: `[Message] timestamp=2026-11-24T17:15:35Z sender=${subA} priority=MESSAGE_PRIORITY_HIGH content=Site A has Thermal Gloves at €9.`
+    }),
+    JSON.stringify({
+      step_index: 6,
+      source: 'MODEL',
+      type: 'PLANNER_RESPONSE',
+      status: 'DONE',
+      content: 'Got Site A results, still waiting for Site B…'
+    })
+  ];
+  writeFileSync(transcriptPath, `${phase2.join('\n')}\n`, 'utf-8');
+  runHook('Stop', { conversationId: convId, transcriptPath });
+  assert.equal(loadState().conversationBindings[convId].turns[0].status, 'running', 'Still waiting on second subagent');
+
+  // Subagent B replies, and parent follows up with Subagent A via send_message before answering
+  const phase3 = [
+    ...phase2,
+    JSON.stringify({
+      step_index: 7,
+      source: 'SYSTEM',
+      type: 'SYSTEM_MESSAGE',
+      content: `[Message] timestamp=2026-11-24T17:15:45Z sender=${subB} priority=MESSAGE_PRIORITY_HIGH content=Site B has Fleece Gloves at €12.`
+    }),
+    JSON.stringify({
+      step_index: 8,
+      source: 'MODEL',
+      type: 'PLANNER_RESPONSE',
+      status: 'DONE',
+      tool_calls: [{ name: 'send_message', args: { Recipient: subA, Message: 'Confirm stock on Site A' } }]
+    }),
+    JSON.stringify({ step_index: 9, source: 'MODEL', type: 'GENERIC', status: 'DONE', content: `Message sent to "${subA}".` }),
+    JSON.stringify({
+      step_index: 10,
+      source: 'MODEL',
+      type: 'PLANNER_RESPONSE',
+      status: 'DONE',
+      content: 'Confirming stock on Site A…'
+    })
+  ];
+  writeFileSync(transcriptPath, `${phase3.join('\n')}\n`, 'utf-8');
+  runHook('Stop', { conversationId: convId, transcriptPath });
+  assert.equal(loadState().conversationBindings[convId].turns[0].status, 'running', 'send_message to spawned subagent keeps turn running');
+
+  // Subagent A confirms stock -> parent emits final synthesized answer
+  const phase4 = [
+    ...phase3,
+    JSON.stringify({
+      step_index: 11,
+      source: 'SYSTEM',
+      type: 'SYSTEM_MESSAGE',
+      content: `[Message] timestamp=2026-11-24T17:15:55Z sender=${subA} priority=MESSAGE_PRIORITY_HIGH content=In stock with next-day delivery.`
+    }),
+    JSON.stringify({
+      step_index: 12,
+      source: 'MODEL',
+      type: 'PLANNER_RESPONSE',
+      status: 'DONE',
+      content: 'Best option: **Thermal Gloves (€9 on Site A, in stock)** vs Fleece Gloves (€12 on Site B).'
+    })
+  ];
+  writeFileSync(transcriptPath, `${phase4.join('\n')}\n`, 'utf-8');
+  runHook('Stop', { conversationId: convId, transcriptPath });
+
+  const afterFanout = findBot(loadState(), bot.id);
+  assert.equal(afterFanout.status, 'idle');
+  assert.match(afterFanout.messages.at(-1).text, /Thermal Gloves \(€9 on Site A, in stock\)/);
+  assert.equal(
+    afterFanout.messages.some((m) => m.role === 'bot' && /Spinning up both researchers|Confirming stock/.test(m.text)),
+    false,
+    'Interim status notes do not replace or clutter the final reply'
+  );
+
+  // 2. Post-turn async wakeup (e.g. timer or late subagent message after turn already completed) propagates to Bot chat
+  const phase5 = [
+    ...phase4,
+    JSON.stringify({
+      step_index: 13,
+      source: 'SYSTEM',
+      type: 'SYSTEM_MESSAGE',
+      created_at: '2026-11-24T17:18:00Z',
+      content: `[Message] timestamp=2026-11-24T17:18:00Z sender=${subB} priority=MESSAGE_PRIORITY_HIGH content=Price drop alert: Site B Fleece Gloves dropped to €8!`
+    }),
+    JSON.stringify({
+      step_index: 14,
+      source: 'MODEL',
+      type: 'PLANNER_RESPONSE',
+      status: 'DONE',
+      created_at: '2026-11-24T17:18:04Z',
+      content: 'Follow-up update: **Fleece Gloves on Site B** just dropped to **€8**.'
+    })
+  ];
+  writeFileSync(transcriptPath, `${phase5.join('\n')}\n`, 'utf-8');
+  syncPendingTurns();
+
+  const afterLateFollowUp = findBot(loadState(), bot.id);
+  assert.match(afterLateFollowUp.messages.at(-1).text, /dropped to \*\*€8\*\*/);
+
+  // 3. Background run_command task wakeup + silent subagent output recovery
+  const bgConv = '33333333-aaaa-bbbb-cccc-444444444444';
+  const silentSub = 'ffffffff-1111-2222-3333-eeeeeeeeeeee';
+  const bgLogsDir = join(env.brainDir, bgConv, '.system_generated', 'logs');
+  mkdirSync(bgLogsDir, { recursive: true });
+  const bgTranscript = join(bgLogsDir, 'transcript.jsonl');
+
+  const { result: actBg } = appendMessage(bot.id, {
+    role: 'activity',
+    fromBotId: bot.id,
+    text: '',
+    conversationId: bgConv,
+    activity: { state: 'working', startedAt: new Date().toISOString(), finishedAt: null, steps: [] }
+  });
+  mutateState((s) => {
+    findBot(s, bot.id).activeConversationId = bgConv;
+    findBot(s, bot.id).status = 'working';
+    const b = bindConversation(bgConv, { botId: bot.id, kind: 'direct', transcriptPath: bgTranscript }).result;
+    b.turns = [
+      {
+        id: 't_bg',
+        expectedTurnIndex: 0,
+        afterStepIndex: -1,
+        activityMsgId: actBg.id,
+        targetThreadId: bot.id,
+        targetType: 'bot',
+        botId: bot.id,
+        startedAt: new Date().toISOString(),
+        status: 'running',
+        syncedStepCount: 0
+      }
+    ];
+  });
+
+  // Background command enters RUNNING state -> Stop hook keeps turn running until task callback arrives
+  const bgLines1 = [
+    JSON.stringify({ step_index: 0, type: 'USER_INPUT', content: 'Run long benchmark and delegate summary' }),
+    JSON.stringify({
+      step_index: 1,
+      source: 'MODEL',
+      type: 'PLANNER_RESPONSE',
+      status: 'DONE',
+      tool_calls: [{ name: 'run_command', args: { CommandLine: 'node bench.mjs', toolSummary: 'Run benchmark' } }]
+    }),
+    JSON.stringify({
+      step_index: 2,
+      source: 'MODEL',
+      type: 'GENERIC',
+      status: 'RUNNING',
+      content: `Tool is running as a background task with task id: ${bgConv}/task-2`
+    }),
+    JSON.stringify({
+      step_index: 3,
+      source: 'MODEL',
+      type: 'PLANNER_RESPONSE',
+      status: 'DONE',
+      content: 'Started benchmark in background; waiting for completion.'
+    })
+  ];
+  writeFileSync(bgTranscript, `${bgLines1.join('\n')}\n`, 'utf-8');
+  runHook('Stop', { conversationId: bgConv, transcriptPath: bgTranscript });
+  assert.equal(loadState().conversationBindings[bgConv].turns[0].status, 'running', 'Background task keeps turn running');
+
+  // Task finishes, then parent spawns a custom subagent that finishes WITHOUT calling send_message
+  const silentSubDir = join(env.brainDir, silentSub, '.system_generated', 'logs');
+  mkdirSync(silentSubDir, { recursive: true });
+  const silentSubFile = join(silentSubDir, 'transcript.jsonl');
+  writeFileSync(
+    silentSubFile,
+    [
+      JSON.stringify({
+        step_index: 0,
+        source: 'SYSTEM',
+        type: 'SYSTEM_MESSAGE',
+        content: `[Message] timestamp=2026-11-24T17:20:00Z sender=${bgConv} priority=MESSAGE_PRIORITY_HIGH content=Summarize benchmark`
+      }),
+      JSON.stringify({
+        step_index: 1,
+        source: 'MODEL',
+        type: 'PLANNER_RESPONSE',
+        status: 'DONE',
+        content: 'Benchmark summary: p95 latency improved by 42% (18ms -> 10.4ms).'
+      })
+    ].join('\n') + '\n',
+    'utf-8'
+  );
+  const pastSec = (Date.now() - 12_000) / 1000;
+  utimesSync(silentSubFile, pastSec, pastSec);
+
+  const bgLines2 = [
+    ...bgLines1,
+    JSON.stringify({
+      step_index: 4,
+      source: 'SYSTEM',
+      type: 'SYSTEM_MESSAGE',
+      content: `[Message] timestamp=2026-11-24T17:19:58Z sender=${bgConv}/task-2 priority=MESSAGE_PRIORITY_HIGH content=Task id "${bgConv}/task-2" finished with result:\nDone`
+    }),
+    JSON.stringify({
+      step_index: 5,
+      source: 'MODEL',
+      type: 'PLANNER_RESPONSE',
+      status: 'DONE',
+      tool_calls: [{ name: 'invoke_subagent', args: { TypeName: 'self', Role: 'Bench Summarizer', Prompt: 'Summarize benchmark' } }]
+    }),
+    JSON.stringify({ step_index: 6, source: 'MODEL', type: 'GENERIC', status: 'DONE', content: `{"conversationId": "${silentSub}"}` }),
+    JSON.stringify({
+      step_index: 7,
+      source: 'MODEL',
+      type: 'PLANNER_RESPONSE',
+      status: 'DONE',
+      content: 'Delegating summary…'
+    })
+  ];
+  writeFileSync(bgTranscript, `${bgLines2.join('\n')}\n`, 'utf-8');
+
+  // Stop hook sees subagent already finished silently without send_message -> recovers subagent's output directly
+  runHook('Stop', { conversationId: bgConv, transcriptPath: bgTranscript });
+  const afterSilent = findBot(loadState(), bot.id);
+  assert.equal(loadState().conversationBindings[bgConv].turns[0].status, 'done');
+  assert.match(afterSilent.messages.at(-1).text, /p95 latency improved by 42%/);
+
+  // 4. Continuation recovery: if a turn previously finalized at an interim step, later post-callback steps still forward to chat
+  const contConv = '55555555-aaaa-bbbb-cccc-666666666666';
+  const contSub = '77777777-aaaa-bbbb-cccc-888888888888';
+  const contDir = join(env.brainDir, contConv, '.system_generated', 'logs');
+  mkdirSync(contDir, { recursive: true });
+  const contTranscript = join(contDir, 'transcript.jsonl');
+  writeFileSync(
+    contTranscript,
+    [
+      JSON.stringify({ step_index: 0, type: 'USER_INPUT', content: 'Open browser go to amazon and find winter gloves' }),
+      JSON.stringify({
+        step_index: 1,
+        source: 'MODEL',
+        type: 'PLANNER_RESPONSE',
+        status: 'DONE',
+        tool_calls: [{ name: 'invoke_subagent', args: { TypeName: 'browser', Role: 'Amazon Searcher', Prompt: 'Find winter gloves' } }]
+      }),
+      JSON.stringify({ step_index: 2, source: 'MODEL', type: 'GENERIC', status: 'DONE', content: `{"conversationId": "${contSub}"}` }),
+      JSON.stringify({
+        step_index: 3,
+        source: 'MODEL',
+        type: 'PLANNER_RESPONSE',
+        status: 'DONE',
+        content: 'I have opened the browser to search Amazon for winter gloves — I will share options shortly.'
+      }),
+      JSON.stringify({
+        step_index: 4,
+        source: 'SYSTEM',
+        type: 'SYSTEM_MESSAGE',
+        content: `[Message] timestamp=2026-11-24T17:15:39Z sender=${contSub} priority=MESSAGE_PRIORITY_HIGH content=BLOCKED / BROWSER_UNAVAILABLE`
+      }),
+      JSON.stringify({
+        step_index: 5,
+        source: 'MODEL',
+        type: 'PLANNER_RESPONSE',
+        status: 'DONE',
+        tool_calls: [
+          {
+            name: 'call_mcp_tool',
+            args: {
+              ServerName: 'gravitybot_gravitybot_mcp',
+              ToolName: 'bot_browser',
+              Arguments: { botId: bot.id, action: 'open', url: 'https://www.amazon.ie/s?k=winter+gloves' }
+            }
+          }
+        ]
+      }),
+      JSON.stringify({
+        step_index: 6,
+        source: 'MODEL',
+        type: 'PLANNER_RESPONSE',
+        status: 'DONE',
+        content: 'Found **WESTWOOD FOX Winter Gloves Touchscreen** on Amazon.ie for **€9.02** (4.2 ★).'
+      })
+    ].join('\n') + '\n',
+    'utf-8'
+  );
+
+  mutateState((s) => {
+    findBot(s, bot.id).activeConversationId = contConv;
+    const b = bindConversation(contConv, { botId: bot.id, kind: 'direct', transcriptPath: contTranscript }).result;
+    b.turns = [
+      {
+        id: 't_premature',
+        expectedTurnIndex: 0,
+        afterStepIndex: -1,
+        targetThreadId: bot.id,
+        targetType: 'bot',
+        botId: bot.id,
+        status: 'done',
+        syncedStepCount: 1,
+        matchedUserStepIndex: 0,
+        deliveredStepIndex: 3
+      }
+    ];
+  });
+
+  syncPendingTurns();
+  const afterRecovery = findBot(loadState(), bot.id);
+  assert.match(afterRecovery.messages.at(-1).text, /WESTWOOD FOX Winter Gloves Touchscreen/);
+});
+
+test('subagent Stop hook, GravityBot Subagent Callback continuation, idle approval ticks, and stale working status sweep cleanly', async () => {
+  const { runHook } = await import('../src/hooks/lifecycle.mjs');
+  const { expireOpenApprovals } = await import('../src/approvals/index.mjs');
+
+  const { result: bot } = upsertBot({ name: 'AtlasCloseCheck', instructions: 'Coordinate subagent tasks.' });
+
+  // 1. Idle expireOpenApprovals({ onlyTimedOut: true }) does NOT increment state.version when nothing expired
+  const verBefore = loadState().version;
+  expireOpenApprovals({ onlyTimedOut: true });
+  assert.equal(loadState().version, verBefore, 'Idle approval check must not rewrite state or bump version');
+
+  const parentConv = '88888888-1111-2222-3333-444444444444';
+  const childSub = '99999999-1111-2222-3333-444444444444';
+  const parentBaseDir = join(env.brainDir, parentConv, '.system_generated');
+  mkdirSync(join(parentBaseDir, 'logs'), { recursive: true });
+  mkdirSync(join(parentBaseDir, 'subagents'), { recursive: true });
+  writeFileSync(
+    join(parentBaseDir, 'subagents', `${childSub}.json`),
+    JSON.stringify({ conversationId: childSub, state: 'SUBAGENT_STATE_ALIVE', spawnStepIndex: 2 }),
+    'utf-8'
+  );
+
+  const parentTranscript = join(parentBaseDir, 'logs', 'transcript.jsonl');
+  const { result: actMsg } = appendMessage(bot.id, {
+    role: 'activity',
+    fromBotId: bot.id,
+    text: '',
+    conversationId: parentConv,
+    activity: { state: 'working', startedAt: '2026-11-24T20:12:09Z', finishedAt: null, steps: [] }
+  });
+
+  mutateState((s) => {
+    const b = findBot(s, bot.id);
+    b.activeConversationId = parentConv;
+    b.status = 'working';
+    if (b.computer) b.computer.status = 'working';
+    const binding = bindConversation(parentConv, { botId: bot.id, kind: 'direct', transcriptPath: parentTranscript }).result;
+    binding.turns.push({
+      id: 'turn_sub_close_1',
+      expectedTurnIndex: 0,
+      afterStepIndex: -1,
+      activityMsgId: actMsg.id,
+      targetThreadId: bot.id,
+      targetType: 'bot',
+      botId: bot.id,
+      startedAt: '2026-11-24T20:12:09Z',
+      status: 'running',
+      syncedStepCount: 0
+    });
+  });
+
+  // 2. Child subagent SessionStart BEFORE child transcript exists does NOT hijack activeConversationId
+  runHook('SessionStart', {
+    conversationId: childSub,
+    parentConversationId: parentConv,
+    nestingDepth: 1,
+    lastUserInput: `[GravityBot Active Identity: ${bot.name} (@${bot.id})]\nCheck Google for today's date.`
+  });
+  assert.equal(findBot(loadState(), bot.id).activeConversationId, parentConv);
+  assert.equal(Boolean(loadState().conversationBindings[childSub]), false);
+
+  // Parent invokes subagent and pauses with interim reply
+  const pLines1 = [
+    JSON.stringify({ step_index: 0, type: 'USER_INPUT', content: 'Check Google for todays date via subagent' }),
+    JSON.stringify({
+      step_index: 1,
+      source: 'MODEL',
+      type: 'PLANNER_RESPONSE',
+      status: 'DONE',
+      tool_calls: [{ name: 'invoke_subagent', args: { TypeName: 'google-date-checker', Role: 'Date Checker', Prompt: 'Check date' } }]
+    }),
+    JSON.stringify({ step_index: 2, source: 'MODEL', type: 'GENERIC', status: 'DONE', content: `{"conversationId": "${childSub}"}` }),
+    JSON.stringify({
+      step_index: 3,
+      source: 'MODEL',
+      type: 'PLANNER_RESPONSE',
+      status: 'DONE',
+      content: 'Launched subagent to check Google — waiting for its reply.'
+    })
+  ];
+  writeFileSync(parentTranscript, `${pLines1.join('\n')}\n`, 'utf-8');
+  runHook('Stop', { conversationId: parentConv, transcriptPath: parentTranscript });
+  assert.equal(loadState().conversationBindings[parentConv].turns[0].status, 'running');
+
+  // 3. Child subagent finishes WITHOUT send_message and fires its own Stop hook immediately (mtime = NOW, 0ms idle wait!)
+  const childLogsDir = join(env.brainDir, childSub, '.system_generated', 'logs');
+  mkdirSync(childLogsDir, { recursive: true });
+  const childTranscript = join(childLogsDir, 'transcript.jsonl');
+  writeFileSync(
+    childTranscript,
+    [
+      JSON.stringify({
+        step_index: 0,
+        source: 'SYSTEM',
+        type: 'SYSTEM_MESSAGE',
+        content: `[Message] timestamp=2026-11-24T20:12:22Z sender=${parentConv} priority=MESSAGE_PRIORITY_HIGH content=Check date`
+      }),
+      JSON.stringify({
+        step_index: 1,
+        source: 'MODEL',
+        type: 'PLANNER_RESPONSE',
+        status: 'DONE',
+        content: 'Google shows Tuesday, 24 November 2026.'
+      })
+    ].join('\n') + '\n',
+    'utf-8'
+  );
+
+  // Stop hook on child subagent records stoppedSubagents[childSub] immediately without waiting 6s
+  runHook('Stop', { conversationId: childSub, transcriptPath: childTranscript });
+  assert.ok(loadState().stoppedSubagents[childSub]);
+
+  // Simulate GravityBot Subagent Callback delivered via send-message (sender=system) + parent synthesized reply
+  const pLines2 = [
+    ...pLines1,
+    JSON.stringify({
+      step_index: 4,
+      source: 'SYSTEM',
+      type: 'SYSTEM_MESSAGE',
+      content:
+        '[Message] timestamp=2026-11-24T20:12:33Z sender=system priority=MESSAGE_PRIORITY_HIGH content=[GravityBot Subagent Callback]\n[Subagent completed]\nGoogle shows Tuesday, 24 November 2026.'
+    }),
+    JSON.stringify({
+      step_index: 5,
+      source: 'MODEL',
+      type: 'PLANNER_RESPONSE',
+      status: 'DONE',
+      content: 'The subagent confirmed today is **Tuesday, 24 November 2026**.'
+    })
+  ];
+  writeFileSync(parentTranscript, `${pLines2.join('\n')}\n`, 'utf-8');
+  runHook('Stop', { conversationId: parentConv, transcriptPath: parentTranscript });
+
+  const afterParentDone = findBot(loadState(), bot.id);
+  assert.equal(loadState().conversationBindings[parentConv].turns[0].status, 'done');
+  assert.equal(afterParentDone.status, 'idle', 'Bot transitions immediately to idle once subagent + parent finish');
+  assert.equal(afterParentDone.computer.status, 'idle');
+  assert.equal(afterParentDone.messages.find((m) => m.id === actMsg.id).activity.state, 'done');
+  assert.match(afterParentDone.messages.at(-1).text, /Tuesday, 24 November 2026/);
+
+  // 4. Subsequent user message on the same conversation executes cleanly instead of getting stuck pending
+  const { result: actMsg2 } = appendMessage(bot.id, {
+    role: 'activity',
+    fromBotId: bot.id,
+    text: '',
+    conversationId: parentConv,
+    activity: { state: 'working', startedAt: '2026-11-24T20:13:00Z', finishedAt: null, steps: [] }
+  });
+  mutateState((s) => {
+    const b = findBot(s, bot.id);
+    b.status = 'working';
+    s.conversationBindings[parentConv].turns.push({
+      id: 'turn_sub_close_2',
+      expectedTurnIndex: 1,
+      afterStepIndex: 5,
+      activityMsgId: actMsg2.id,
+      targetThreadId: bot.id,
+      targetType: 'bot',
+      botId: bot.id,
+      startedAt: '2026-11-24T20:13:00Z',
+      status: 'running',
+      syncedStepCount: 0
+    });
+  });
+
+  const pLines3 = [
+    ...pLines2,
+    JSON.stringify({
+      step_index: 6,
+      source: 'SYSTEM',
+      type: 'SYSTEM_MESSAGE',
+      content: '[Message] timestamp=2026-11-24T20:13:00Z sender=system priority=MESSAGE_PRIORITY_HIGH content=What day of the week is tomorrow?'
+    }),
+    JSON.stringify({
+      step_index: 7,
+      source: 'MODEL',
+      type: 'PLANNER_RESPONSE',
+      status: 'DONE',
+      content: 'Tomorrow is **Wednesday, 25 November 2026**.'
+    })
+  ];
+  writeFileSync(parentTranscript, `${pLines3.join('\n')}\n`, 'utf-8');
+  runHook('Stop', { conversationId: parentConv, transcriptPath: parentTranscript });
+
+  const afterFollowUp = findBot(loadState(), bot.id);
+  assert.equal(loadState().conversationBindings[parentConv].turns[1].status, 'done');
+  assert.equal(afterFollowUp.status, 'idle');
+  assert.match(afterFollowUp.messages.at(-1).text, /Wednesday, 25 November 2026/);
+
+  // 5. Stale working flag without running turns or working activities is swept back to idle by syncPendingTurns()
+  mutateState((s) => {
+    const b = findBot(s, bot.id);
+    b.status = 'working';
+    b.computer.status = 'working';
+  });
+  syncPendingTurns();
+  assert.equal(findBot(loadState(), bot.id).status, 'idle');
+  assert.equal(findBot(loadState(), bot.id).computer.status, 'idle');
 });

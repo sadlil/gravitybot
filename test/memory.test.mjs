@@ -7,12 +7,15 @@ test.after(() => env.cleanup());
 
 const {
   addBotMemory,
-   appendMessage,
+  addLibraryItems,
+  appendMessage,
   compileBotPrompt,
   confirmBotMemory,
   deleteBotMemory,
   findBot,
   loadState,
+  mutateState,
+  normalizeState,
   recallContextForTurn,
   revertBotMemoryJournal,
   runBotDreamConsolidation,
@@ -138,4 +141,32 @@ test('Dream consolidation holds unreviewed candidates out of prompts until confi
   confirmBotMemory(bot.id, dream.candidateMemories[0].id);
   const afterConfirm = compileBotPrompt(findBot(loadState(), bot.id), 'Run check');
   assert.match(afterConfirm.text, /always run node --test/);
+});
+
+test('Library stores only files and strips legacy link entries on normalization', () => {
+  const { result: bot } = upsertBot({ name: 'Archivist', instructions: 'Organize reports' });
+
+  mutateState((state) => {
+    const added = addLibraryItems(state, bot.id, [
+      { kind: 'link', title: 'Docs', url: 'https://antigravity.google/docs' },
+      { url: 'https://example.com/only-url' },
+      { kind: 'file', title: 'q4-summary.md', path: '/tmp/q4-summary.md' }
+    ]);
+    assert.equal(added.length, 1);
+    assert.equal(added[0].kind, 'file');
+    assert.equal(added[0].path, '/tmp/q4-summary.md');
+  });
+
+  const libAfter = findBot(loadState(), bot.id).library;
+  assert.equal(libAfter.length, 1);
+  assert.equal(libAfter[0].title, 'q4-summary.md');
+  assert.equal(libAfter[0].url, null);
+
+  // Legacy persisted link entries are removed during normalizeState
+  const rawState = loadState();
+  const rawBot = findBot(rawState, bot.id);
+  rawBot.library.push({ id: 'lib_legacy_link', kind: 'link', title: 'Old URL', url: 'https://old.example.com', path: null });
+  normalizeState(rawState);
+  assert.equal(findBot(rawState, bot.id).library.length, 1);
+  assert.equal(findBot(rawState, bot.id).library[0].path, '/tmp/q4-summary.md');
 });

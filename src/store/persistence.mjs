@@ -264,6 +264,7 @@ export function normalizeState(state) {
       b.onboardingDismissed = Boolean(b.instructions) || (b.messages || []).some((m) => m.role === 'user');
     }
     if (!Array.isArray(b.library)) b.library = [];
+    b.library = b.library.filter((it) => it && it.kind !== 'link' && Boolean(it.path) && !/^https?:\/\//i.test(String(it.path)));
     if (!Array.isArray(b.memories)) b.memories = [];
     for (const m of b.memories) {
       if (m.enabled === undefined) m.enabled = true;

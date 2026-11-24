@@ -19,7 +19,6 @@ import {
 } from '../store/index.mjs';
 import { createApprovalCard, evaluateToolCall } from '../approvals/index.mjs';
 import { upsertRoutine } from '../routines/service.mjs';
-import { extractLinksFromText } from './transcript.mjs';
 
 function inferSimulatedToolCall(prompt) {
   const p = String(prompt || '');
@@ -248,7 +247,7 @@ export function scheduleDryRunTurn({
           ? `Thanks ${senderBot.name} — looked into "${String(prompt).slice(0, 70)}". Here's the summary.`
           : `Done on **"${String(prompt).slice(0, 80)}"**.\n\n- Reviewed the workspace and saved notes.\n- Reference: https://antigravity.google/docs`;
 
-      const libItems = extractLinksFromText(replyText, conversationId);
+      const libItems = [];
       if (/\b(write|create|draft|report|summary|file)\b/i.test(prompt)) {
         const fname = `${bot.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-notes.md`;
         pushStep({ id: shortId('st'), kind: 'file', label: `Created ${fname}`, detail: fname });

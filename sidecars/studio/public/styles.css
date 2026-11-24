@@ -1401,61 +1401,98 @@ kbd {
 .gb-receipt-detail { font-size: 12px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gb-receipt-actions { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
 
-/* Compact teammate handoff card with full message/reply preview */
+/* Polished centered teammate handoff summary (grouped by sent/received, clickable Bot pills) */
 .gb-handoff-card {
-  display: flex;
+  align-self: center;
+  display: inline-flex;
   flex-direction: column;
-  gap: 5px;
-  padding: 9px 12px;
-  border-radius: 12px;
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-card);
-  max-width: min(100%, 580px);
-  font-size: 13px;
+  gap: 0;
+  padding: 6px 12px;
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--bg-surface) 72%, var(--bg-card));
+  box-shadow: var(--shadow-xs);
+  max-width: min(100%, 540px);
+  font-size: 12.5px;
 }
-.gb-handoff-card.is-incoming {
-  border-left: 3px solid var(--accent, #6366f1);
+.gb-handoff-card.is-group {
+  padding: 6px 13px;
 }
-.gb-handoff-head {
+.gb-handoff-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  justify-content: center;
+  gap: 6px 7px;
+  padding: 3px 0;
+  line-height: 1.4;
 }
-.gb-handoff-meta {
+.gb-handoff-row + .gb-handoff-row {
+  border-top: 1px solid var(--border-subtle);
+  margin-top: 4px;
+  padding-top: 7px;
+}
+.gb-handoff-label {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: var(--text-2);
-  font-size: 12px;
-  min-width: 0;
+}
+.gb-handoff-dir-badge {
+  display: inline-grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  border-radius: 99px;
+  flex-shrink: 0;
+}
+.gb-handoff-row.is-outgoing .gb-handoff-dir-badge {
+  background: color-mix(in srgb, #3b82f6 13%, transparent);
+  color: var(--link);
+}
+.gb-handoff-row.is-incoming .gb-handoff-dir-badge {
+  background: var(--success-soft);
+  color: var(--success);
 }
 .gb-handoff-verb {
-  color: var(--text-3);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
 }
-.gb-handoff-body {
-  color: var(--text-1);
-  font-size: 13px;
-  line-height: 1.48;
-  overflow-wrap: anywhere;
+.gb-handoff-peers {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
 }
-.gb-handoff-body p:last-child {
-  margin-bottom: 0;
-}
-.gb-handoff-pill {
+.gb-handoff-bot-link,
+.gb-handoff-bot-pill {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 3px 9px;
+  height: 24px;
+  padding: 0 9px 0 5px;
   border-radius: 99px;
-  border: none;
-  background: transparent;
-  color: var(--text-3);
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--text-1);
   font-size: 12px;
-  flex-shrink: 0;
-  transition: background 110ms ease, color 110ms ease;
+  font-weight: 600;
+  box-shadow: var(--shadow-xs);
+  transition: background 110ms ease, border-color 110ms ease, color 110ms ease, transform 50ms ease;
 }
-.gb-handoff-pill:hover { background: var(--bg-hover); color: var(--text-2); }
+.gb-handoff-bot-pill.is-static {
+  padding-inline: 9px;
+  box-shadow: none;
+}
+.gb-handoff-bot-link:hover {
+  background: var(--bg-elevated);
+  border-color: var(--border-strong);
+  color: var(--link);
+}
+.gb-handoff-bot-link:active {
+  transform: scale(0.97);
+}
 
 .gb-event-pill {
   align-self: center;

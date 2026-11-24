@@ -2139,7 +2139,7 @@ export async function sendChatMessage({
     }
 
     if (!responders.length) {
-      const mode = group.responderMode || 'smart';
+      const mode = group.responderMode || 'everyone';
       if (mode === 'mentions') {
         return { ok: true, mode: 'group-quiet', launches: [] };
       }

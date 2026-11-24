@@ -99,7 +99,7 @@ export function buildMcpTools() {
             id: g.id,
             name: g.name,
             sectionId: g.sectionId || null,
-            responderMode: g.responderMode || 'smart',
+            responderMode: g.responderMode || 'everyone',
             leadBotId: g.leadBotId || null,
             pausedBotIds: g.pausedBotIds || [],
             pinned: g.pinned,

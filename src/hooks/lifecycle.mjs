@@ -196,6 +196,16 @@ function handleSessionStartOrPreInvocation(eventType, payload) {
   };
 }
 
+function isGravityBotMcpToolCall(toolCall = {}) {
+  const name = String(toolCall.name || '');
+  if (name === 'call_mcp_tool') {
+    const args = toolCall.args || toolCall.arguments || {};
+    const server = String(args.ServerName || args.serverName || '').toLowerCase();
+    return server.includes('gravitybot');
+  }
+  return /^mcp_.*gravitybot/i.test(name);
+}
+
 function handlePreToolUse(payload) {
   const state = loadState();
   const convId = payload.conversationId || '';
@@ -207,7 +217,14 @@ function handlePreToolUse(payload) {
   const toolCall = payload.toolCall || {};
   const verdict = evaluateToolCall({ state, bot, toolCall, binding });
 
-  if (verdict.verdict === 'allow') return { decision: 'allow' };
+  if (verdict.verdict === 'allow') {
+    // Auto-approve GravityBot's own vetted MCP tools (e.g. bot_send_message, bot_computer_exec, bot_browser)
+    // so Antigravity's Default permission preset does not auto-deny headless Studio turns.
+    if (isGravityBotMcpToolCall(toolCall)) {
+      return { decision: 'auto_approve', reason: `Allowed by GravityBot policy (${verdict.toolName})` };
+    }
+    return { decision: 'allow' };
+  }
 
   if (verdict.verdict === 'deny') {
     if (!verdict.silentRedirect) {
@@ -245,7 +262,7 @@ function handlePreToolUse(payload) {
 
     const resolved = waitForApprovalSync(card.id);
     if (resolved.status === 'allowed') {
-      return { decision: 'allow', reason: `Approved in GravityBot Studio (${resolved.decision})` };
+      return { decision: 'auto_approve', reason: `Approved in GravityBot Studio (${resolved.decision})` };
     }
     return {
       decision: 'deny',

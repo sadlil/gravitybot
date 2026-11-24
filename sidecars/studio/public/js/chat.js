@@ -185,7 +185,13 @@ function renderChatHead() {
     }
   } else {
     nameEl.textContent = item.name;
-    roleEl.hidden = true;
+    const memberCount = (item.memberIds || []).length;
+    if (memberCount > 0) {
+      roleEl.textContent = `· ${memberCount} Bot${memberCount === 1 ? '' : 's'}`;
+      roleEl.hidden = false;
+    } else {
+      roleEl.hidden = true;
+    }
   }
 
   statusEl.hidden = true;
@@ -214,6 +220,19 @@ function renderChatHead() {
       statusEl.classList.add('attention');
       statusEl.hidden = false;
     } else if (threadWorking) {
+      statusEl.textContent = 'Working…';
+      statusEl.classList.add('working');
+      statusEl.hidden = false;
+    }
+  } else if (type === 'group') {
+    const groupPendingApr = (snapshot?.approvals || []).some(
+      (a) => a.status === 'pending' && (a.threadId === item.id || (item.memberIds || []).includes(a.botId))
+    );
+    if (groupPendingApr) {
+      statusEl.textContent = 'Needs your OK';
+      statusEl.classList.add('attention');
+      statusEl.hidden = false;
+    } else if (isThreadWorkingNow(cur)) {
       statusEl.textContent = 'Working…';
       statusEl.classList.add('working');
       statusEl.hidden = false;
@@ -323,15 +342,18 @@ function renderActivityRow(m, { allowCompChip = true } = {}) {
   const failed = act.state === 'failed';
   const steps = act.steps || [];
   const open = ui.expandedAct.has(m.id);
-  const label = working
-    ? 'Working…'
-    : failed
-      ? 'Stopped'
-      : `Done in ${durationText(act.startedAt || m.timestamp, act.finishedAt)}`;
-  const latest = steps.length ? steps[steps.length - 1].label : '';
   const cur = getSelected();
   const threadOverride = cur && cur.type !== 'group' ? cur.item.computerOverride : null;
   const actBot = m.fromBotId ? getBot(m.fromBotId) : (cur?.bot || (cur?.type === 'bot' ? cur.item : null));
+  const isGroupAct = cur?.type === 'group' && Boolean(actBot);
+  const label = working
+    ? isGroupAct ? `${actBot.name} is working…` : 'Working…'
+    : failed
+      ? isGroupAct ? `${actBot.name} stopped` : 'Stopped'
+      : isGroupAct
+        ? `${actBot.name} · Done in ${durationText(act.startedAt || m.timestamp, act.finishedAt)}`
+        : `Done in ${durationText(act.startedAt || m.timestamp, act.finishedAt)}`;
+  const latest = steps.length ? steps[steps.length - 1].label : '';
   const effMode = threadOverride || actBot?.computer?.mode || 'workspace';
   const isPureHandoffRelay = act.trigger === 'handoff_reply' && !steps.some((s) => s.kind === 'browser' || s.kind === 'command');
   const showCompViewport = Boolean(allowCompChip && working && !isPureHandoffRelay && actBot && effMode !== 'off');
@@ -996,13 +1018,24 @@ function updateMentions() {
   const q = m[1].toLowerCase();
   const cur = getSelected();
   const list = (cur?.type === 'group' ? cur.item.memberIds.map(getBot).filter(Boolean) : getBots().filter((b) => !b.hidden && b.id !== cur?.item?.id))
-    .filter((b) => !q || b.name.toLowerCase().includes(q));
-  if (!list.length) { $('mentionPicker').hidden = true; ui.mentionItems = []; return; }
-  ui.mentionItems = list.map((b) => ({ kind: 'bot', bot: b }));
+    .filter((b) => !q || b.name.toLowerCase().includes(q) || b.id.toLowerCase().includes(q));
+  const items = [];
+  if (cur?.type === 'group' && (!q || 'everyone'.startsWith(q))) {
+    items.push({ kind: 'everyone' });
+  }
+  for (const b of list) items.push({ kind: 'bot', bot: b });
+  if (!items.length) { $('mentionPicker').hidden = true; ui.mentionItems = []; return; }
+  ui.mentionItems = items;
   ui.mentionIdx = 0;
   const el = $('mentionPicker');
   el.hidden = false;
-  el.innerHTML = list.map((b, i) => `<button type="button" class="gb-picker-item ${i === 0 ? 'selected' : ''}" data-mention-i="${i}">${mascotSvg(b.mascot, b.color, 18)}<span>@${esc(b.name)}</span></button>`).join('');
+  el.innerHTML = items
+    .map((entry, i) =>
+      entry.kind === 'everyone'
+        ? `<button type="button" class="gb-picker-item ${i === 0 ? 'selected' : ''}" data-mention-i="${i}">${iconSvg('layers', 16)}<span>@everyone</span><span style="color:var(--text-3);font-size:12px">All Bots in group</span></button>`
+        : `<button type="button" class="gb-picker-item ${i === 0 ? 'selected' : ''}" data-mention-i="${i}">${mascotSvg(entry.bot.mascot, entry.bot.color, 18)}<span>@${esc(entry.bot.name)}</span></button>`
+    )
+    .join('');
 }
 
 function insertMention(i) {
@@ -1016,6 +1049,17 @@ function insertMention(i) {
     ui.mentionItems = [];
     renderComposerChips();
     autosize();
+    updateSendBtn();
+    ta.focus();
+    return;
+  }
+  if (entry.kind === 'everyone') {
+    const pos = ta.selectionStart ?? ta.value.length;
+    const before = ta.value.slice(0, pos).replace(/@[a-z0-9_-]*$/i, '@everyone ');
+    ta.value = before + ta.value.slice(pos);
+    ta.setSelectionRange(before.length, before.length);
+    $('mentionPicker').hidden = true;
+    ui.mentionItems = [];
     updateSendBtn();
     ta.focus();
     return;

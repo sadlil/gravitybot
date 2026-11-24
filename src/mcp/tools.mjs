@@ -27,6 +27,8 @@ import {
   listComputerFiles,
   listSkillsOnDisk,
   loadState,
+  mutateState,
+  nowIso,
   readComputerFile,
   recordConfigReceipt,
   resolveModel,
@@ -48,7 +50,7 @@ import { syncAllBotAgents } from '../runtime/agent_sync.mjs';
 import { executeBotBrowserViaStudioOrLocal } from '../computer/browser_engine.mjs';
 import { runSandboxedBotCommand } from '../computer/shell_sandbox.mjs';
 import { decorateRoutine, deleteRoutine, setRoutineEnabled, upsertRoutine } from '../routines/service.mjs';
-import { delegateTaskToSubthread, handoffBetweenBots, launchBotTurn, runRoutineNow } from '../runtime/executor.mjs';
+import { delegateTaskToSubthread, findMentionedBots, handoffBetweenBots, launchBotTurn, runRoutineNow } from '../runtime/executor.mjs';
 
 export function buildMcpTools() {
   return [
@@ -518,7 +520,30 @@ export function buildMcpTools() {
         const bot = findBot(state, args.fromBotId);
         if (!bot) throw new Error(`Bot not found: ${args.fromBotId}`);
         const { result: message } = appendMessage(group.id, { role: 'bot', fromBotId: bot.id, text: args.text }, { markUnread: true });
-        return { status: 'posted', groupId: group.id, message };
+        mutateState((s) => {
+          const g = findGroup(s, group.id);
+          if (g) {
+            if (!g.lastSeenAtByBot || typeof g.lastSeenAtByBot !== 'object') g.lastSeenAtByBot = {};
+            g.lastSeenAtByBot[bot.id] = message.timestamp || nowIso();
+          }
+        });
+        const members = (group.memberIds || []).map((id) => findBot(state, id)).filter(Boolean);
+        const mentioned = findMentionedBots(members, args.text, bot.id);
+        const launches = mentioned.length
+          ? await Promise.all(
+              mentioned.map((peer) =>
+                launchBotTurn({
+                  botId: peer.id,
+                  groupId: group.id,
+                  prompt: `${bot.name} mentioned you in ${group.name}:\n"${args.text}"`,
+                  hopCount: 1,
+                  reuseThread: true,
+                  trigger: 'group_chain'
+                })
+              )
+            )
+          : [];
+        return { status: 'posted', groupId: group.id, message, wokenBots: mentioned.map((b) => b.id), launches };
       }
     },
     {

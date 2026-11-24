@@ -174,6 +174,17 @@ function summarizeToolCall(tc, index) {
     if (toolName === 'bot_skill_save') return { id: `tc_${index}`, kind: 'tool', label: 'Saved a skill', detail: toolName };
     if (toolName === 'bot_routine_upsert') return { id: `tc_${index}`, kind: 'tool', label: 'Updated a schedule', detail: toolName };
     if (toolName === 'bot_section_upsert') return { id: `tc_${index}`, kind: 'tool', label: 'Organized section', detail: toolName };
+    if (toolName === 'bot_computer_exec') {
+      const subArgs = name === 'call_mcp_tool' && args.Arguments && typeof args.Arguments === 'object' ? args.Arguments : args;
+      const cmd = unwrapQuotedString(String(subArgs.command || ''));
+      const shortCmd = cmd.split(/\r?\n/)[0].slice(0, 90);
+      return {
+        id: `tc_${index}`,
+        kind: 'command',
+        label: shortCmd ? `Ran \`${shortCmd}\`` : 'Ran shell command',
+        detail: shortCmd || toolName
+      };
+    }
     if (toolName === 'bot_browser') {
       const subArgs = name === 'call_mcp_tool' && args.Arguments && typeof args.Arguments === 'object' ? args.Arguments : args;
       const bAct = unwrapQuotedString(String(subArgs.action || 'snapshot')).toLowerCase();

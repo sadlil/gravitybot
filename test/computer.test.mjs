@@ -104,6 +104,22 @@ test('bundled Studio frontend JS compiles cleanly with Computer tab, Computer wi
   assert.match(chipHtml, /class="gb-comp-mini-img"[\s\S]*alt=""/);
   assert.match(chipHtml, /example\.com\/pricing/);
 
+  const actChatOnlyHtml = renderActivityRow({
+    id: 'act-0',
+    role: 'activity',
+    fromBotId: 'bot-atlas',
+    activity: { state: 'working', startedAt: '2026-11-24T20:00:00Z', steps: [] }
+  });
+  assert.doesNotMatch(actChatOnlyHtml, /gb-act-comp-slot/, 'Plain chat turn without computer steps hides Computer chip');
+
+  const actShellHtml = renderActivityRow({
+    id: 'act-shell',
+    role: 'activity',
+    fromBotId: 'bot-atlas',
+    activity: { state: 'working', steps: [{ id: 's2', kind: 'command', label: 'Ran `ls -la`' }] }
+  });
+  assert.match(actShellHtml, /class="gb-act-comp-slot"/, 'Shell command turn shows Computer chip');
+
   const actWorkingHtml = renderActivityRow({
     id: 'act-1',
     role: 'activity',

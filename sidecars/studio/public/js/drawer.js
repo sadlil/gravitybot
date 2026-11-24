@@ -340,32 +340,17 @@ function renderDrawer(force = false) {
     const recentCmds = (comp.recentCommands || []).slice(-5).reverse();
     const visitedUrls = (comp.visitedOrigins || []).slice(-5).reverse();
 
-    const normalizedChoice =
-      comp.mode === 'off'
-        ? 'off'
-        : comp.mode === 'host'
-          ? 'host'
-          : comp.mode === 'container' && (isAdvanced || comp.containerTarget)
-            ? 'container'
-            : 'workspace';
+    const normalizedChoice = comp.mode === 'off' ? 'off' : 'workspace';
 
     const radioChoices = [
       { id: 'off', label: 'Off' },
-      { id: 'workspace', label: 'Bot Computer' },
-      { id: 'host', label: 'This Mac' },
-      ...(isAdvanced || comp.mode === 'container' ? [{ id: 'container', label: 'Container' }] : [])
+      { id: 'workspace', label: 'Bot Computer' }
     ];
 
     const modeHint =
       normalizedChoice === 'off'
         ? 'Chat & memory only — browser, files, and commands are off.'
-        : normalizedChoice === 'host'
-          ? comp.hostConsentGrantedAt
-            ? 'Dedicated browser, files, and approved folders on this Mac.'
-            : 'Dedicated browser, files, and folders on this Mac (asks once).'
-          : normalizedChoice === 'container'
-            ? comp.containerTarget || 'Runs commands inside a Docker, Podman, or SSH target.'
-            : 'Dedicated browser, isolated workspace, and files.';
+        : 'Dedicated browser, isolated workspace, and files.';
 
     tabBodyHtml = `
       ${
@@ -408,56 +393,6 @@ function renderDrawer(force = false) {
                       <span class="gb-nav-row-sub">${esc(friendlyComputerMode(cur.item.computerOverride))}</span>
                     </div>
                     <button type="button" class="gb-btn gb-btn-ghost gb-btn-xs" data-clear-comp-override="1">Reset</button>
-                  </div>`
-                : ''
-            }
-
-            ${
-              comp.mode === 'host'
-                ? `<div class="gb-comp-card-row">
-                    <div class="gb-nav-row-meta">
-                      <span class="gb-nav-row-title">This Mac access</span>
-                      <span class="gb-nav-row-sub">${comp.hostConsentGrantedAt ? 'Approved under Auto-Review' : 'Needs one-time approval'}</span>
-                    </div>
-                    ${
-                      comp.hostConsentGrantedAt
-                        ? `<button type="button" class="gb-btn gb-btn-ghost gb-btn-xs" id="btnRevokeHostConsent">Revoke</button>`
-                        : `<button type="button" class="gb-btn gb-btn-primary gb-btn-xs" id="btnGrantHostConsent">Allow</button>`
-                    }
-                  </div>`
-                : ''
-            }
-
-            ${
-              comp.mode === 'host' && (isAdvanced || (comp.allowedPaths || []).length > 0)
-                ? `<div class="gb-comp-card-sub">
-                    <span class="gb-comp-sub-label">Approved folders${(comp.allowedPaths || []).length ? ` (${comp.allowedPaths.length})` : ''}</span>
-                    ${
-                      (comp.allowedPaths || []).length
-                        ? `<div class="gb-mem-badges">${comp.allowedPaths
-                            .map(
-                              (p) => `<span class="gb-chip"><span class="gb-chip-text gb-mono">${esc(p)}</span><button type="button" class="gb-chip-rm" data-rm-host-path="${esc(p)}" aria-label="Remove ${esc(p)}">${iconSvg('close', 10)}</button></span>`
-                            )
-                            .join('')}</div>`
-                        : ''
-                    }
-                    <form id="formCompHostPath" class="gb-select-row">
-                      <label for="compHostPathInput" class="visually-hidden">Approved folder path</label>
-                      <input type="text" id="compHostPathInput" class="gb-input gb-input-sm gb-mono" placeholder="/Users/you/Projects/app" />
-                      <button type="submit" class="gb-btn gb-btn-xs">Add</button>
-                    </form>
-                  </div>`
-                : ''
-            }
-
-            ${
-              comp.mode === 'container'
-                ? `<div class="gb-comp-card-sub">
-                    <form id="formCompContainer" class="gb-select-row">
-                      <label for="compContainerInput" class="visually-hidden">Container or SSH target</label>
-                      <input type="text" id="compContainerInput" class="gb-input gb-input-sm gb-mono" value="${esc(comp.containerTarget || '')}" placeholder="docker:sandbox or ssh:host" />
-                      <button type="submit" class="gb-btn gb-btn-xs">Save</button>
-                    </form>
                   </div>`
                 : ''
             }

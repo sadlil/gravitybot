@@ -905,7 +905,22 @@ class BotBrowserSession {
   }
 }
 
-// Singleton manager inside the active process
+const pendingCleanupPromises = new Set();
+
+export function flushPendingBrowserCleanups(timeoutMs = 1500) {
+  if (pendingCleanupPromises.size === 0) return Promise.resolve();
+  return Promise.race([
+    Promise.allSettled([...pendingCleanupPromises]),
+    new Promise((r) => setTimeout(r, timeoutMs))
+  ]);
+}
+
+export function trackBrowserCleanup(promise) {
+  if (!promise || typeof promise.finally !== 'function') return promise;
+  pendingCleanupPromises.add(promise);
+  promise.finally(() => pendingCleanupPromises.delete(promise)).catch(() => {});
+  return promise;
+}
 const sessions = new Map();
 
 export function getBotBrowserSession(botId, options = {}) {
@@ -1042,9 +1057,11 @@ export async function cleanupBotBrowserSession(botId, { force = false } = {}) {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
+            Connection: 'close',
             ...(info.token ? { 'X-Sidecar-Token': info.token } : {})
           },
-          body: JSON.stringify({ botId: resolvedId, action: 'cleanup', force })
+          body: JSON.stringify({ botId: resolvedId, action: 'cleanup', force }),
+          signal: AbortSignal.timeout(1500)
         }).catch(() => {});
       }
     } catch {

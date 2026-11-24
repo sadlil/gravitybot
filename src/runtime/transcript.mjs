@@ -9,6 +9,15 @@ const URL_RE = /https?:\/\/[^\s)>"'`\]]+/gi;
 const IMAGE_PATH_RE = /(?:file:\/\/)?(\/[^\s"'<>\]\)]+\.(?:png|jpg|jpeg|webp|gif|svg))/gi;
 const AUTH_HOST_RE = /(?:^|\.)(?:accounts\.google\.com|myaccount\.google\.com|login\.microsoftonline\.com|appleid\.apple\.com|okta\.com|auth0\.com)(?:$|:|\/)|\b(?:login|signin|sign-in|sso|oauth|auth)\./i;
 const PAYMENT_HOST_RE = /(?:^|\.)(?:stripe\.com|paypal\.com|adyen\.com|braintreegateway\.com|pay\.google\.com)(?:$|:|\/)|\b(?:checkout|billing|pay)\./i;
+const SUBAGENT_ID_IN_GENERIC_RE = /"conversationId"\s*:\s*"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"/i;
+const BG_TASK_ID_IN_GENERIC_RE = /background task with task id:\s*([^\s\r\n]+)/i;
+const MSG_SENDER_RE = /\[Message\]\s+timestamp=[^\s]+\s+sender=([^\s]+)/i;
+const UUID_ONLY_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SUBAGENT_SPAWN_GRACE_MS = 60 * 1000;
+const SUBAGENT_DONE_IDLE_MS = 6 * 1000;
+const SUBAGENT_DELIVERY_GRACE_MS = 15 * 1000;
+const SUBAGENT_RETRY_GRACE_MS = 95 * 1000;
+const SUBAGENT_STEP_STALE_MS = 5 * 60 * 1000;
 const transcriptCache = new Map();
 const MAX_TRANSCRIPT_CACHE = 64;
 
@@ -147,12 +156,19 @@ function summarizeToolCall(tc, index) {
     }
     return { id: `tc_${index}`, kind: 'tool', label: `Asked ${role || 'helper'}`, detail: role };
   }
+  if (name === 'send_message') {
+    return { id: `tc_${index}`, kind: 'message', label: 'Followed up with helper', detail: name };
+  }
+  if (name === 'run_workflow') {
+    const desc = unwrapQuotedString(args.Description || args.description);
+    return { id: `tc_${index}`, kind: 'tool', label: desc ? `Workflow: ${desc.slice(0, 64)}` : 'Ran workflow', detail: desc || name };
+  }
   if (name === 'call_mcp_tool' || name.startsWith('mcp_')) {
     const toolName = name === 'call_mcp_tool' ? unwrapQuotedString(args.ToolName) : name.replace(/^mcp_[^_]+_/, '');
     if (toolName === 'bot_send_message') return { id: `tc_${index}`, kind: 'message', label: 'Messaged a teammate', detail: toolName };
     if (toolName === 'bot_memory_add' || toolName === 'shared_memory_upsert') return { id: `tc_${index}`, kind: 'memory', label: 'Saved to memory', detail: toolName };
     if (toolName === 'bot_skill_save') return { id: `tc_${index}`, kind: 'tool', label: 'Saved a skill', detail: toolName };
-    if (toolName === 'bot_routine_upsert') return { id: `tc_${index}`, kind: 'tool', label: 'Updated a routine', detail: toolName };
+    if (toolName === 'bot_routine_upsert') return { id: `tc_${index}`, kind: 'tool', label: 'Updated a schedule', detail: toolName };
     if (toolName === 'bot_section_upsert') return { id: `tc_${index}`, kind: 'tool', label: 'Organized section', detail: toolName };
     if (toolName === 'bot_browser') {
       const subArgs = name === 'call_mcp_tool' && args.Arguments && typeof args.Arguments === 'object' ? args.Arguments : args;
@@ -245,45 +261,178 @@ function loadFullStepsByIndex(compactFilePath) {
   return byIdx;
 }
 
+function inspectSubagentState(subId, parentConversationId, parentMtimeMs, nowMs = Date.now(), stoppedSubagents = null) {
+  const lowerSubId = String(subId || '').toLowerCase();
+  const hasStoppedHook = Boolean(lowerSubId && stoppedSubagents?.[lowerSubId]);
+  const subFile = getTranscriptPath(subId, { preferFull: false });
+  if (!subFile) {
+    if (hasStoppedHook) return { active: false, silentReply: null };
+    return {
+      active: !parentMtimeMs || Math.max(0, nowMs - parentMtimeMs) < SUBAGENT_SPAWN_GRACE_MS,
+      silentReply: null
+    };
+  }
+
+  let st;
+  try {
+    st = statSync(subFile);
+  } catch {
+    return { active: false, silentReply: null };
+  }
+
+  const idleMs = Math.max(0, nowMs - st.mtimeMs);
+  if (!hasStoppedHook && idleMs < SUBAGENT_DONE_IDLE_MS) {
+    return { active: true, silentReply: null };
+  }
+
+  let rawLines;
+  try {
+    rawLines = readFileSync(subFile, 'utf-8').split(/\r?\n/).filter(Boolean);
+  } catch {
+    return { active: false, silentReply: null };
+  }
+
+  const parentLower = String(parentConversationId || '').toLowerCase();
+  let lastStep = null;
+  let sentCallback = false;
+  let subAwaitingSpawns = 0;
+  const subPendingIds = new Set();
+
+  for (const line of rawLines) {
+    let step;
+    try {
+      step = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    lastStep = step;
+
+    if (step.type === 'SYSTEM_MESSAGE') {
+      subAwaitingSpawns = 0;
+      const m = MSG_SENDER_RE.exec(String(step.content || ''));
+      if (m) {
+        const sender = m[1].toLowerCase();
+        if (parentLower && sender === parentLower) {
+          sentCallback = false;
+        } else {
+          subPendingIds.delete(sender);
+        }
+      }
+      continue;
+    }
+
+    if (step.type === 'GENERIC' && subAwaitingSpawns > 0) {
+      const m = SUBAGENT_ID_IN_GENERIC_RE.exec(String(step.content || ''));
+      if (m) {
+        subPendingIds.add(m[1].toLowerCase());
+        subAwaitingSpawns = Math.max(0, subAwaitingSpawns - 1);
+      } else if (step.status === 'ERROR' || step.status === 'INVALID') {
+        subAwaitingSpawns = Math.max(0, subAwaitingSpawns - 1);
+      }
+      continue;
+    }
+
+    if (step.source === 'MODEL' && step.type === 'PLANNER_RESPONSE') {
+      subAwaitingSpawns = 0;
+      const tcs = Array.isArray(step.tool_calls) ? step.tool_calls : [];
+      for (const tc of tcs) {
+        const tcName = String(tc?.name || '');
+        if (tcName === 'invoke_subagent') subAwaitingSpawns++;
+        if (tcName === 'send_message') {
+          const rec = unwrapQuotedString(tc?.args?.Recipient || tc?.args?.recipient).toLowerCase();
+          if (!parentLower || rec === parentLower) sentCallback = true;
+        }
+      }
+    }
+  }
+
+  if (sentCallback) {
+    return { active: idleMs < SUBAGENT_DELIVERY_GRACE_MS, silentReply: null };
+  }
+
+  if (
+    lastStep &&
+    lastStep.source === 'MODEL' &&
+    lastStep.type === 'PLANNER_RESPONSE' &&
+    (!Array.isArray(lastStep.tool_calls) || lastStep.tool_calls.length === 0) &&
+    (!lastStep.status || lastStep.status === 'DONE') &&
+    subAwaitingSpawns === 0 &&
+    subPendingIds.size === 0
+  ) {
+    let finalSubStep = lastStep;
+    if (Array.isArray(lastStep.truncated_fields) && lastStep.truncated_fields.includes('content')) {
+      const fullMap = loadFullStepsByIndex(subFile);
+      const hydrated = fullMap?.get(Number(lastStep.step_index ?? -1));
+      if (hydrated) finalSubStep = hydrated;
+    }
+    return {
+      active: false,
+      silentReply: cleanReplyText(finalSubStep.content || '') || null
+    };
+  }
+
+  if (hasStoppedHook) {
+    return { active: false, silentReply: null };
+  }
+
+  if (lastStep?.type === 'ERROR_MESSAGE') {
+    return { active: idleMs < SUBAGENT_RETRY_GRACE_MS, silentReply: null };
+  }
+
+  return { active: idleMs < SUBAGENT_STEP_STALE_MS, silentReply: null };
+}
+
 function isFollowUpTurnStep(step, currentTurn) {
-  if (!step) return false;
-  if (step.type === 'USER_INPUT') return true;
-  if (step.type !== 'SYSTEM_MESSAGE') return false;
+  if (!step) return null;
+  if (step.type === 'USER_INPUT') return { split: true, asyncFollowUp: false };
+  if (step.type !== 'SYSTEM_MESSAGE') return null;
   const content = String(step.content || '');
-  if (!content) return false;
+  if (!content) return null;
   // Ignore low-priority host telemetry / task cancellation notices
   if (
     content.includes('[BROWSER_HOST_FACTS') ||
     /priority=MESSAGE_PRIORITY_LOW\b/i.test(content) ||
     /Tool execution was canceled/i.test(content)
   ) {
-    return false;
+    return null;
+  }
+  // GravityBot-injected silent subagent callback continues the active turn (or starts an async follow-up after completion)
+  if (content.includes('[GravityBot Subagent Callback]')) {
+    if (!currentTurn) return { split: true, asyncFollowUp: true };
+    return currentTurn.sawFinalStep ? { split: true, asyncFollowUp: true } : null;
   }
   // Antigravity records `agentapi send-message` follow-ups as SYSTEM_MESSAGE with sender=system
   if (/\[Message\]\s+timestamp=[^\s]+\s+sender=system\b/i.test(content)) {
-    return true;
+    return { split: true, asyncFollowUp: false };
   }
-  // Subagent callback messages (sender=<uuid>) always continue the active turn that spawned the subagent
+  // Subagent callback (sender=<uuid>) or background task callback (sender=<uuid>/task-<N>):
+  // - While currentTurn is still open (!sawFinalStep), continue the active turn that spawned it.
+  // - After currentTurn already finished (sawFinalStep), start an async follow-up turn so late or
+  //   multi-wave subagent/task/timer replies still propagate to the Bot chat window.
   if (/\[Message\]\s+timestamp=[^\s]+\s+sender=[0-9a-f]{8}-[0-9a-f]{4}-/i.test(content)) {
-    return false;
+    if (!currentTurn) return { split: true, asyncFollowUp: true };
+    return currentTurn.sawFinalStep ? { split: true, asyncFollowUp: true } : null;
   }
   // Any other high-priority message that wakes up a conversation after the previous turn already finished
-  if (currentTurn?.finalReply && /\[Message\]\s+timestamp=[^\s]+/i.test(content)) {
-    return true;
+  if (currentTurn?.sawFinalStep && /\[Message\]\s+timestamp=[^\s]+/i.test(content)) {
+    return { split: true, asyncFollowUp: true };
   }
-  return false;
+  return null;
 }
 
 export function parseTranscriptTurns(conversationId, options = {}) {
   const explicitPath = typeof options === 'string' ? options : options?.transcriptPath || null;
   const bypassCache = typeof options === 'object' && Boolean(options?.bypassCache);
   const allowInterimFinalize = typeof options === 'object' && Boolean(options?.allowInterimFinalize);
+  const stoppedSubagents = typeof options === 'object' && options?.stoppedSubagents ? options.stoppedSubagents : null;
   const filePath = getTranscriptPath(conversationId, { explicitPath, preferFull: false });
   if (!filePath) return [];
 
   let cacheKey = '';
+  let fileMtimeMs = 0;
   try {
     const st = statSync(filePath);
+    fileMtimeMs = st.mtimeMs;
     cacheKey = `${st.mtimeMs}:${st.size}:${allowInterimFinalize ? 1 : 0}`;
     if (!bypassCache) {
       const hit = transcriptCache.get(filePath);
@@ -305,7 +454,10 @@ export function parseTranscriptTurns(conversationId, options = {}) {
   let current = null;
   let stepCounter = 0;
   let awaitingSubagentSpawns = 0;
+  let pendingNonDaemonTaskCall = false;
+  const spawnedSubagentIds = new Set();
   const pendingSubagentIds = new Set();
+  const pendingTaskIds = new Set();
 
   for (const line of lines) {
     let step;
@@ -323,20 +475,30 @@ export function parseTranscriptTurns(conversationId, options = {}) {
       const hydrated = fullByIdx.get(idx);
       if (hydrated) step = hydrated;
     }
-    if (isFollowUpTurnStep(step, current)) {
-      if (current) current.hasPendingSubagents = pendingSubagentIds.size > 0;
+    const followUp = isFollowUpTurnStep(step, current);
+    if (followUp?.split) {
+      if (current) {
+        current.hasPendingSubagents = false;
+      }
       awaitingSubagentSpawns = 0;
+      pendingNonDaemonTaskCall = false;
       pendingSubagentIds.clear();
+      pendingTaskIds.clear();
       current = {
         turnIndex: turns.length,
         userStepIndex: idx,
         maxStepIndex: idx,
+        lastModelStepIndex: -1,
+        isAsyncFollowUp: Boolean(followUp.asyncFollowUp),
         startedAt: step.created_at || null,
         finishedAt: null,
         steps: [],
         libraryItems: [],
         usedBrowser: false,
         hasPendingSubagents: false,
+        pendingSubagentIds: [],
+        pendingTaskIds: [],
+        silentSubagentOutputs: [],
         computerTelemetry: {
           currentUrl: null,
           screenshotPath: null,
@@ -362,26 +524,47 @@ export function parseTranscriptTurns(conversationId, options = {}) {
     if (!current) continue;
     if (idx > current.maxStepIndex) current.maxStepIndex = idx;
 
-    if (step.type === 'GENERIC' && awaitingSubagentSpawns > 0) {
-      const subMatch = /"conversationId"\s*:\s*"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"/i.exec(
-        String(step.content || '')
-      );
-      if (subMatch) {
-        pendingSubagentIds.add(subMatch[1].toLowerCase());
-        awaitingSubagentSpawns = Math.max(0, awaitingSubagentSpawns - 1);
-      } else if (step.status === 'ERROR' || step.status === 'INVALID') {
-        awaitingSubagentSpawns = Math.max(0, awaitingSubagentSpawns - 1);
+    if (step.type === 'GENERIC') {
+      if (awaitingSubagentSpawns > 0) {
+        const subMatch = SUBAGENT_ID_IN_GENERIC_RE.exec(String(step.content || ''));
+        if (subMatch) {
+          const subId = subMatch[1].toLowerCase();
+          spawnedSubagentIds.add(subId);
+          pendingSubagentIds.add(subId);
+          awaitingSubagentSpawns = Math.max(0, awaitingSubagentSpawns - 1);
+        } else if (step.status === 'ERROR' || step.status === 'INVALID') {
+          awaitingSubagentSpawns = Math.max(0, awaitingSubagentSpawns - 1);
+        }
+      }
+      if (pendingNonDaemonTaskCall && step.status === 'RUNNING') {
+        const taskMatch = BG_TASK_ID_IN_GENERIC_RE.exec(String(step.content || ''));
+        if (taskMatch) {
+          pendingTaskIds.add(taskMatch[1].trim().toLowerCase());
+        }
       }
     }
 
     if (step.type === 'SYSTEM_MESSAGE') {
-      awaitingSubagentSpawns = 0;
       const sysContent = String(step.content || '');
-      const senderMatch = /\[Message\]\s+timestamp=[^\s]+\s+sender=([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b/i.exec(
-        sysContent
-      );
+      const isLowPriority =
+        sysContent.includes('BROWSER_HOST_FACTS') || /priority=MESSAGE_PRIORITY_LOW\b/i.test(sysContent);
+      if (!isLowPriority) {
+        awaitingSubagentSpawns = 0;
+        pendingNonDaemonTaskCall = false;
+      }
+      const senderMatch = MSG_SENDER_RE.exec(sysContent);
       if (senderMatch) {
-        pendingSubagentIds.delete(senderMatch[1].toLowerCase());
+        const sender = senderMatch[1].trim().toLowerCase();
+        pendingSubagentIds.delete(sender);
+        pendingTaskIds.delete(sender);
+        if (sysContent.includes('[GravityBot Subagent Callback]')) {
+          pendingSubagentIds.clear();
+        }
+        if (!isLowPriority && (sender !== 'system' || sysContent.includes('[GravityBot Subagent Callback]'))) {
+          current.interimReply = null;
+          current.interimStepIndex = null;
+          current.interimFinishedAt = null;
+        }
         if (
           /conversation is not open in any Hub window/i.test(sysContent) ||
           /\bBROWSER_UNAVAILABLE\b/i.test(sysContent)
@@ -442,12 +625,43 @@ export function parseTranscriptTurns(conversationId, options = {}) {
     }
 
     if (step.source === 'MODEL' && step.type === 'PLANNER_RESPONSE') {
+      current.lastModelStepIndex = idx;
       awaitingSubagentSpawns = 0;
+      pendingNonDaemonTaskCall = false;
       const toolCalls = Array.isArray(step.tool_calls) ? step.tool_calls : [];
       if (toolCalls.length > 0) {
+        current.interimReply = null;
+        current.interimStepIndex = null;
+        current.interimFinishedAt = null;
         for (const tc of toolCalls) {
-          if (String(tc?.name || '') === 'invoke_subagent') {
+          const tcName = String(tc?.name || '');
+          if (tcName === 'invoke_subagent') {
             awaitingSubagentSpawns++;
+          } else if (tcName === 'send_message') {
+            const recipient = unwrapQuotedString(tc?.args?.Recipient || tc?.args?.recipient).toLowerCase();
+            if (recipient && UUID_ONLY_RE.test(recipient) && spawnedSubagentIds.has(recipient)) {
+              pendingSubagentIds.add(recipient);
+            }
+          } else if (tcName === 'manage_subagents') {
+            const subAction = unwrapQuotedString(tc?.args?.Action || tc?.args?.action).toLowerCase();
+            if (subAction === 'kill_all') {
+              pendingSubagentIds.clear();
+            } else if (subAction === 'kill' && Array.isArray(tc?.args?.ConversationIds)) {
+              for (const cid of tc.args.ConversationIds) {
+                pendingSubagentIds.delete(unwrapQuotedString(String(cid)).toLowerCase());
+              }
+            }
+          } else if (tcName === 'run_command' || tcName === 'run_workflow') {
+            const isDaemon =
+              tc?.args?.IsDaemon === true ||
+              unwrapQuotedString(String(tc?.args?.IsDaemon || '')).toLowerCase() === 'true';
+            if (!isDaemon) pendingNonDaemonTaskCall = true;
+          } else if (tcName === 'manage_task') {
+            const taskAction = unwrapQuotedString(tc?.args?.Action || tc?.args?.action).toLowerCase();
+            if (taskAction === 'kill') {
+              const tid = unwrapQuotedString(tc?.args?.TaskId || tc?.args?.taskId).toLowerCase();
+              if (tid) pendingTaskIds.delete(tid);
+            }
           }
           const item = summarizeToolCall(tc, ++stepCounter);
           current.steps.push({ id: item.id, kind: item.kind, label: item.label, detail: item.detail });
@@ -470,7 +684,7 @@ export function parseTranscriptTurns(conversationId, options = {}) {
       } else if ((!step.status || step.status === 'DONE') && typeof step.content === 'string' && step.content.trim()) {
         const cleaned = cleanReplyText(step.content);
         current.hadReplyAfterError = true;
-        if (pendingSubagentIds.size > 0 || awaitingSubagentSpawns > 0) {
+        if (pendingSubagentIds.size > 0 || awaitingSubagentSpawns > 0 || pendingTaskIds.size > 0) {
           if (cleaned) {
             current.interimReply = cleaned;
             current.interimStepIndex = idx;
@@ -513,18 +727,41 @@ export function parseTranscriptTurns(conversationId, options = {}) {
     }
   }
 
-  if (current) {
-    current.hasPendingSubagents = pendingSubagentIds.size > 0;
+  if (current && !current.sawFinalStep) {
+    const activeSubagentIds = [];
+    const silentSubagentOutputs = [];
+    const nowMs = Date.now();
+    for (const subId of pendingSubagentIds) {
+      const status = inspectSubagentState(subId, conversationId, fileMtimeMs, nowMs, stoppedSubagents);
+      if (status.active) {
+        activeSubagentIds.push(subId);
+      } else if (status.silentReply) {
+        silentSubagentOutputs.push({ subagentId: subId, reply: status.silentReply });
+      }
+    }
+    current.pendingSubagentIds = activeSubagentIds;
+    current.pendingTaskIds = [...pendingTaskIds];
+    current.silentSubagentOutputs = silentSubagentOutputs;
+    current.hasPendingSubagents =
+      awaitingSubagentSpawns > 0 || activeSubagentIds.length > 0 || pendingTaskIds.size > 0;
   }
 
-  if (allowInterimFinalize && current && !current.sawFinalStep && current.interimReply && !current.hasPendingSubagents) {
-    current.sawFinalStep = true;
-    current.finalReply = current.interimReply;
-    current.finalStepIndex = current.interimStepIndex;
-    current.finishedAt = current.interimFinishedAt;
+  if (allowInterimFinalize && current && !current.sawFinalStep && !current.hasPendingSubagents) {
+    const fallbackReply =
+      current.silentSubagentOutputs?.length > 0
+        ? current.silentSubagentOutputs.map((x) => x.reply).join('\n\n')
+        : current.interimReply;
+    if (fallbackReply) {
+      current.sawFinalStep = true;
+      current.finalReply = fallbackReply;
+      current.finalStepIndex = current.interimStepIndex ?? current.maxStepIndex;
+      current.finishedAt = current.interimFinishedAt || null;
+    }
   }
 
-  if (cacheKey) {
+  const latestTurn = turns.at(-1);
+  const canCache = !latestTurn?.hasPendingSubagents && !(latestTurn?.silentSubagentOutputs?.length > 0);
+  if (cacheKey && canCache) {
     if (transcriptCache.size >= MAX_TRANSCRIPT_CACHE) {
       const oldestKey = transcriptCache.keys().next().value;
       if (oldestKey) transcriptCache.delete(oldestKey);

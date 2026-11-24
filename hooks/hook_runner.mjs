@@ -27,8 +27,14 @@ try {
       output = res;
     }
   }
+  if (eventType === 'Stop') {
+    const { flushPendingBrowserCleanups } = await import('../src/computer/browser_engine.mjs');
+    await flushPendingBrowserCleanups(1500);
+  }
 } catch {
   output = fallback;
 }
 
-process.stdout.write(JSON.stringify(output) + '\n');
+process.stdout.write(JSON.stringify(output) + '\n', () => {
+  process.exit(0);
+});

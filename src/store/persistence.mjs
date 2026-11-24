@@ -326,7 +326,7 @@ export function normalizeState(state) {
     if (!Array.isArray(g.memberIds)) g.memberIds = [];
     if (!g.sectionId || !validSectionIds.has(g.sectionId)) g.sectionId = null;
     if (g.instructions === undefined) g.instructions = '';
-    if (!['smart', 'lead', 'mentions', 'everyone'].includes(g.responderMode)) g.responderMode = 'smart';
+    if (!['smart', 'lead', 'mentions', 'everyone'].includes(g.responderMode)) g.responderMode = 'everyone';
     if (!g.leadBotId || !g.memberIds.includes(g.leadBotId)) g.leadBotId = g.memberIds[0] || null;
     g.pausedBotIds = Array.isArray(g.pausedBotIds) ? g.pausedBotIds.filter((id) => g.memberIds.includes(id)) : [];
     if (!g.conversations || typeof g.conversations !== 'object') g.conversations = {};

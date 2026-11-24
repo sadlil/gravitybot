@@ -57,7 +57,7 @@ function renderDrawer(force = false) {
     const available = getBots().filter((b) => !g.memberIds.includes(b.id));
     const sections = getSections();
     const pausedSet = new Set(g.pausedBotIds || []);
-    const mode = g.responderMode || 'smart';
+    const mode = g.responderMode || 'everyone';
 
     $('drawerBody').innerHTML = `
       <div class="gb-drawer-hero">
@@ -79,10 +79,10 @@ function renderDrawer(force = false) {
           <div class="gb-nav-row">
             <label for="drawerGroupMode">Who replies</label>
             <select id="drawerGroupMode" class="gb-nav-select">
+              <option value="everyone" ${mode === 'everyone' ? 'selected' : ''}>Everyone</option>
               <option value="smart" ${mode === 'smart' ? 'selected' : ''}>Best match</option>
               <option value="lead" ${mode === 'lead' ? 'selected' : ''}>Lead only</option>
               <option value="mentions" ${mode === 'mentions' ? 'selected' : ''}>@Mentions</option>
-              <option value="everyone" ${mode === 'everyone' ? 'selected' : ''}>Everyone</option>
             </select>
           </div>
           <div class="gb-nav-row">

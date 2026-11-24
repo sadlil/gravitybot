@@ -515,7 +515,7 @@ export function upsertGroup(input = {}) {
       const sectionId = input.sectionId ? resolveSectionId(state, input.sectionId) : null;
       const responderMode = ['smart', 'lead', 'mentions', 'everyone'].includes(input.responderMode)
         ? input.responderMode
-        : 'smart';
+        : 'everyone';
       const leadBotId =
         input.leadBotId && memberIds.includes(findBot(state, input.leadBotId)?.id)
           ? findBot(state, input.leadBotId).id

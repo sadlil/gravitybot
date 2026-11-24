@@ -1322,9 +1322,15 @@ test('group chat hooks never hijack bound conversations on @mentions, parallel @
   const { result: grp } = upsertGroup({
     name: 'Core Crew',
     memberIds: [drBot.id, atlasBot.id],
-    responderMode: 'smart',
     leadBotId: atlasBot.id
   });
+  assert.equal(grp.responderMode, 'everyone', 'New group chats default to everyone replying');
+
+  // 0. Plain group message without @mentions wakes all active group members by default
+  const defaultAllRes = await sendChatMessage({ threadId: grp.id, text: 'Hello group, introduce yourselves' });
+  assert.equal(defaultAllRes.mode, 'group');
+  assert.deepEqual(defaultAllRes.responders.sort(), [drBot.id, atlasBot.id].sort());
+  await wait(160);
 
   // 1. Short slug mention (@dr-eggbot) resolves to bot-dr-eggbot
   const shortSlugMatches = findMentionedBots([drBot, atlasBot], 'Hey @dr-eggbot please audit this');

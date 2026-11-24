@@ -66,6 +66,7 @@ const ui = {
 const mediaDark = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
 let confirmCb = null;
 let pollBusy = false;
+let pollQueued = false;
 
 // ---------------------------------------------------------------------------
 // State selectors
@@ -327,18 +328,30 @@ function closePopovers() {
   ui.mentionItems = [];
 }
 
-async function poll() {
-  if (pollBusy || document.hidden) return;
+async function poll({ force = false } = {}) {
+  if (!force && document.hidden) {
+    pollQueued = true;
+    return;
+  }
+  if (pollBusy) {
+    pollQueued = true;
+    return;
+  }
   pollBusy = true;
+  pollQueued = false;
   try {
     const v = await api('/api/version');
-    if (!snapshot || v.version !== snapshot.version || v.bootId !== snapshot.bootId) {
+    if (force || !snapshot || v.version !== snapshot.version || v.bootId !== snapshot.bootId) {
       applySnapshot(await api('/api/bootstrap'));
     }
   } catch {
     // retry next tick
   } finally {
     pollBusy = false;
+    if (pollQueued && !document.hidden) {
+      pollQueued = false;
+      queueMicrotask(() => poll());
+    }
   }
 }
 
@@ -1995,6 +2008,7 @@ function connectLiveEvents() {
   if (typeof window.EventSource !== 'function') return;
   try {
     const es = new window.EventSource(withTokenUrl('/api/events'));
+    es.addEventListener('open', () => poll());
     es.addEventListener('version', (ev) => {
       try {
         const d = JSON.parse(ev.data || '{}');
@@ -2004,6 +2018,11 @@ function connectLiveEvents() {
   } catch { /* polling fallback remains active */ }
 }
 
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) poll({ force: true });
+});
+window.addEventListener('focus', () => poll());
+
 bindEvents();
 if (snapshot) {
   renderAll(true);
@@ -2012,4 +2031,4 @@ if (snapshot) {
   api('/api/bootstrap').then((s) => { applySnapshot(s); maybeOpenStandaloneComputer(); }).catch((err) => showToast(err.message));
 }
 connectLiveEvents();
-setInterval(poll, 3500);
+setInterval(() => poll(), 2500);

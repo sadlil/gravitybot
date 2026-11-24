@@ -194,9 +194,13 @@ function renderChatHead() {
   const headWatchBtn = $('btnHeadWatchComp');
   if (headWatchBtn) headWatchBtn.hidden = true;
   if (ownerBot) {
-    const pending = pendingApprovalsForBot(ownerBot.id).length;
+    const pending =
+      type === 'subthread'
+        ? (snapshot?.approvals || []).filter((a) => a.status === 'pending' && a.threadId === item.id).length
+        : pendingApprovalsForBot(ownerBot.id).length;
     const pendingTko = (snapshot?.takeovers || []).filter((tk) => tk.botId === ownerBot.id && tk.status === 'pending');
     const compMode = ownerBot.computer?.mode || 'workspace';
+    const threadWorking = isThreadWorkingNow(cur);
     if (pendingTko.length) {
       statusEl.textContent = pendingTko[0].kind === 'payment' ? 'Payment needed' : 'Sign-in needed';
       statusEl.classList.add('attention');
@@ -210,7 +214,7 @@ function renderChatHead() {
       statusEl.textContent = 'Needs your OK';
       statusEl.classList.add('attention');
       statusEl.hidden = false;
-    } else if (ownerBot.status === 'working') {
+    } else if (threadWorking) {
       statusEl.textContent = 'Working…';
       statusEl.classList.add('working');
       statusEl.hidden = false;
@@ -232,14 +236,7 @@ function renderChatHead() {
 
   const stopBtn = $('btnStopTurn');
   if (stopBtn) {
-    const canStop =
-      type === 'group'
-        ? (item.memberIds || []).some((id) => {
-            const mb = getBot(id);
-            return mb && (mb.status === 'working' || pendingApprovalsForBot(id).length > 0);
-          })
-        : (ownerBot?.status === 'working' || pendingApprovalsForBot(ownerBot?.id || item.id).length > 0);
-    stopBtn.hidden = !canStop;
+    stopBtn.hidden = !isThreadBusy(cur);
   }
 
   const isAdvanced = snapshot?.settings?.interfaceMode === 'advanced';
@@ -733,16 +730,48 @@ function renderComposerChips() {
   syncComposerModelSelect();
 }
 
+function hasWorkingActivity(thread) {
+  return Boolean((thread?.messages || []).some((m) => m.role === 'activity' && m.activity?.state === 'working'));
+}
+
+function isThreadWorkingNow(cur = getSelected()) {
+  if (!cur) return false;
+  if (cur.type === 'group') {
+    return hasWorkingActivity(cur.item);
+  }
+  if (cur.type === 'subthread') {
+    return hasWorkingActivity(cur.item);
+  }
+  const b = cur.bot || cur.item;
+  if (hasWorkingActivity(b)) return true;
+  if (b.status !== 'working') return false;
+  // If another subthread or group room of this Bot owns the active working card, keep direct chat unblocked
+  const busyElsewhere =
+    (b.subthreads || []).some(hasWorkingActivity) ||
+    getGroups().some((g) => (g.memberIds || []).includes(b.id) && hasWorkingActivity(g));
+  if (busyElsewhere) return false;
+  // If this thread already has activity cards and every single one finished ('done'/'failed'), treat it as finished
+  const acts = (b.messages || []).filter((m) => m.role === 'activity');
+  if (acts.length > 0 && acts.every((m) => m.activity?.state && m.activity.state !== 'working')) {
+    return false;
+  }
+  return true;
+}
+
 function isThreadBusy(cur = getSelected()) {
   if (!cur) return false;
   if (cur.type === 'group') {
-    return (cur.item.memberIds || []).some((id) => {
-      const mb = getBot(id);
-      return mb && (mb.status === 'working' || pendingApprovalsForBot(id).length > 0);
-    });
+    const groupApr = (snapshot?.approvals || []).some(
+      (a) => a.status === 'pending' && (a.threadId === cur.item.id || (cur.item.memberIds || []).includes(a.botId))
+    );
+    return groupApr || isThreadWorkingNow(cur);
+  }
+  if (cur.type === 'subthread') {
+    const subApr = (snapshot?.approvals || []).some((a) => a.status === 'pending' && a.threadId === cur.item.id);
+    return subApr || isThreadWorkingNow(cur);
   }
   const b = cur.bot || cur.item;
-  return b.status === 'working' || pendingApprovalsForBot(b.id).length > 0;
+  return isThreadWorkingNow(cur) || pendingApprovalsForBot(b.id).length > 0;
 }
 
 function syncComposerModelSelect() {
@@ -872,10 +901,20 @@ async function sendText(rawText, { forceNow = false } = {}) {
   renderComposerChips();
   updateSendBtn();
 
-  if (!forceNow && (ui.sending || isThreadBusy(cur))) {
+  const targetThreadId = cur.item.id;
+  if (!forceNow && !ui.sending && isThreadBusy(cur)) {
+    try {
+      applySnapshot(await api('/api/bootstrap?sync=1'));
+    } catch {
+      // fall back to current snapshot if live sync refresh fails
+    }
+  }
+  const freshCur = resolveThreadById(targetThreadId) || cur;
+
+  if (!forceNow && (ui.sending || isThreadBusy(freshCur))) {
     ui.chatQueue = ui.chatQueue || {};
-    ui.chatQueue[cur.item.id] = ui.chatQueue[cur.item.id] || [];
-    ui.chatQueue[cur.item.id].push({ text, replyToId, skillSlug, modelOverride });
+    ui.chatQueue[targetThreadId] = ui.chatQueue[targetThreadId] || [];
+    ui.chatQueue[targetThreadId].push({ text, replyToId, skillSlug, modelOverride });
     renderComposerQueue();
     showToast('Queued — will send right after this finishes');
     $('composerInput')?.focus();
@@ -885,7 +924,7 @@ async function sendText(rawText, { forceNow = false } = {}) {
   const hubConversationId = window.sidecar?.conversationId || null;
   ui.sending = true;
   try {
-    await api('/api/chat/send', { threadId: cur.item.id, text, replyToId, skillSlug, modelOverride, hubConversationId });
+    await api('/api/chat/send', { threadId: targetThreadId, text, replyToId, skillSlug, modelOverride, hubConversationId });
     renderTranscript(true);
   } catch (err) {
     $('composerInput').value = text;
@@ -896,6 +935,7 @@ async function sendText(rawText, { forceNow = false } = {}) {
     ui.sending = false;
     updateSendBtn();
     $('composerInput')?.focus();
+    drainChatQueues().catch(() => {});
   }
 }
 

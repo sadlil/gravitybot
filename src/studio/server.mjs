@@ -73,16 +73,19 @@ function sendJson(res, status, payload) {
 
 let lastSyncPendingAt = 0;
 
-export function buildBootstrapSnapshot() {
+export function maybeSyncPendingTurns(minIntervalMs = 750) {
   const now = Date.now();
-  if (now - lastSyncPendingAt >= 900) {
-    lastSyncPendingAt = now;
-    try {
-      syncPendingTurns();
-    } catch {
-      // ignore background sync hiccups on read
-    }
+  if (now - lastSyncPendingAt < minIntervalMs) return;
+  lastSyncPendingAt = now;
+  try {
+    syncPendingTurns();
+  } catch {
+    // ignore background sync hiccups on read
   }
+}
+
+export function buildBootstrapSnapshot({ forceSync = false } = {}) {
+  maybeSyncPendingTurns(forceSync ? 0 : 750);
   const state = loadState();
   return {
     bootId: SERVER_BOOT_ID,
@@ -135,7 +138,9 @@ export function createStudioServer({ port, token, host, allowedOrigins } = {}) {
   }
 
   const sseClients = new Set();
+  let lastBroadcastVersion = readStateVersion();
   const broadcastVersion = (version = readStateVersion()) => {
+    lastBroadcastVersion = version;
     if (sseClients.size === 0) return;
     const msg = `event: version\ndata: ${JSON.stringify({ version, bootId: SERVER_BOOT_ID })}\n\n`;
     for (const client of sseClients) {
@@ -147,6 +152,14 @@ export function createStudioServer({ port, token, host, allowedOrigins } = {}) {
     }
   };
   const unsubscribeState = onStateChange((version) => broadcastVersion(version));
+  // Detect out-of-process state updates written by lifecycle hooks (`PreInvocation`, `PreToolUse`, `Stop`) or MCP tools
+  const externalStateWatcher = setInterval(() => {
+    const diskVer = readStateVersion();
+    if (diskVer > 0 && diskVer !== lastBroadcastVersion) {
+      broadcastVersion(diskVer);
+    }
+  }, 1000);
+  externalStateWatcher.unref?.();
   const sseHeartbeat = setInterval(() => {
     for (const client of sseClients) {
       try {
@@ -161,7 +174,11 @@ export function createStudioServer({ port, token, host, allowedOrigins } = {}) {
   const scheduler = new RoutineScheduler({ onRun: () => broadcastVersion() });
   scheduler.start();
   const preloadContent = loadPreloadJs();
-  const routes = createStudioRoutes({ bootId: SERVER_BOOT_ID, buildSnapshot: buildBootstrapSnapshot });
+  const routes = createStudioRoutes({
+    bootId: SERVER_BOOT_ID,
+    buildSnapshot: buildBootstrapSnapshot,
+    syncPending: maybeSyncPendingTurns
+  });
 
   const ICON_PNG_FILES = new Set([
     'icon-16.png',
@@ -509,6 +526,7 @@ html,body{margin:0;padding:0;background:transparent;color:var(--foreground);font
     },
     stop() {
       unsubscribeState();
+      clearInterval(externalStateWatcher);
       clearInterval(sseHeartbeat);
       try {
         const rtPath = getStudioBridgeRuntimePath();

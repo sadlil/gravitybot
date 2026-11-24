@@ -1,6 +1,6 @@
 // Antigravity plugin discovery and safe install/enable helpers for Studio <plugin-card> UI.
 
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { humanizeSlug } from '../core/utils.mjs';
@@ -40,6 +40,8 @@ const KNOWN_PLUGIN_NAMES = {
 };
 
 let pluginListCache = { at: 0, items: [] };
+let pluginRefreshInFlight = false;
+const PLUGIN_CACHE_TTL_MS = 60_000;
 const dryRunInstalledPlugins = new Map();
 
 export function parseCatalogId(rawId) {
@@ -89,12 +91,50 @@ function readPluginDescription(pluginPath) {
   return '';
 }
 
+function mapInstalledPlugins(rawJson) {
+  const parsed = JSON.parse(rawJson || '[]');
+  return Array.isArray(parsed)
+    ? parsed.map((p) => ({
+        name: String(p.name || ''),
+        enabled: Boolean(p.enabled),
+        version: String(p.version || ''),
+        source: String(p.source || ''),
+        description: readPluginDescription(p.path),
+        skills: Array.isArray(p.skills) ? p.skills : []
+      }))
+    : [];
+}
+
+function refreshInstalledPluginsAsync() {
+  if (pluginRefreshInFlight || isDryRun()) return;
+  pluginRefreshInFlight = true;
+  execFile('agy', ['plugin', 'list', '--json'], { encoding: 'utf-8', timeout: 5000 }, (err, stdout) => {
+    pluginRefreshInFlight = false;
+    if (err) {
+      pluginListCache = { at: Date.now(), items: pluginListCache.items || [] };
+      return;
+    }
+    try {
+      pluginListCache = { at: Date.now(), items: mapInstalledPlugins(stdout) };
+    } catch {
+      pluginListCache = { at: Date.now(), items: pluginListCache.items || [] };
+    }
+  });
+}
+
 export function listInstalledPlugins({ force = false } = {}) {
   if (isDryRun()) {
     return Array.from(dryRunInstalledPlugins.values());
   }
   const now = Date.now();
-  if (!force && now - pluginListCache.at < 10_000 && pluginListCache.items.length >= 0 && pluginListCache.at > 0) {
+  if (!force && pluginListCache.at > 0) {
+    if (now - pluginListCache.at >= PLUGIN_CACHE_TTL_MS) {
+      refreshInstalledPluginsAsync();
+    }
+    return pluginListCache.items;
+  }
+  if (!force && pluginListCache.at === 0) {
+    refreshInstalledPluginsAsync();
     return pluginListCache.items;
   }
   try {
@@ -103,20 +143,11 @@ export function listInstalledPlugins({ force = false } = {}) {
       timeout: 5000,
       stdio: ['ignore', 'pipe', 'pipe']
     });
-    const parsed = JSON.parse(out || '[]');
-    const items = Array.isArray(parsed)
-      ? parsed.map((p) => ({
-          name: String(p.name || ''),
-          enabled: Boolean(p.enabled),
-          version: String(p.version || ''),
-          source: String(p.source || ''),
-          description: readPluginDescription(p.path),
-          skills: Array.isArray(p.skills) ? p.skills : []
-        }))
-      : [];
+    const items = mapInstalledPlugins(out);
     pluginListCache = { at: now, items };
     return items;
   } catch {
+    pluginListCache = { at: now, items: pluginListCache.items || [] };
     return pluginListCache.items || [];
   }
 }

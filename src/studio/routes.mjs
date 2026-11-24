@@ -84,10 +84,16 @@ import {
 } from '../runtime/executor.mjs';
 import { enableInstalledPlugin, installPluginFromCatalog, listInstalledPlugins } from './plugins.mjs';
 
-export function createStudioRoutes({ bootId, buildSnapshot }) {
+export function createStudioRoutes({ bootId, buildSnapshot, syncPending }) {
   return new Map([
-    ['GET:/api/version', async () => ({ version: readStateVersion(), bootId })],
-    ['GET:/api/bootstrap', async () => buildSnapshot()],
+    [
+      'GET:/api/version',
+      async () => {
+        if (typeof syncPending === 'function') syncPending(750);
+        return { version: readStateVersion(), bootId };
+      }
+    ],
+    ['GET:/api/bootstrap', async ({ query }) => buildSnapshot({ forceSync: query?.sync === '1' })],
 
     // Chat
     [

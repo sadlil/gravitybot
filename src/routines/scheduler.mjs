@@ -15,7 +15,7 @@ export class RoutineScheduler {
     this.#onRun = onRun || null;
   }
 
-  start({ cronIntervalMs = 20_000, syncIntervalMs = 2000 } = {}) {
+  start({ cronIntervalMs = 20_000, syncIntervalMs = 1000 } = {}) {
     if (!this.#cronTimer) {
       this.#cronTimer = setInterval(() => {
         this.tick().catch((err) => console.error('[gravitybot scheduler] tick error:', err));

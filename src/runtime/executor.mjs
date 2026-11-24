@@ -692,7 +692,7 @@ export function syncConversationTranscript(conversationId, { stopped = false, st
         matchedUserStepIndex: parsed.userStepIndex
       });
       completed.push({ conversationId, turnId: turn.id, status: 'failed' });
-    } else if (stopped && !turn.stopSeenAt) {
+    } else if (stopped && !turn.stopSeenAt && !parsed.hasPendingSubagents) {
       mutateState((s) => {
         const t = s.conversationBindings[conversationId]?.turns?.find((x) => x.id === turn.id);
         if (t && t.status === 'running' && !t.stopSeenAt) t.stopSeenAt = nowIso();
@@ -839,7 +839,10 @@ export async function launchBotTurn({
   const group = groupId ? findGroup(state, groupId) : null;
   const targetThreadId = group ? group.id : subthread ? subthread.id : bot.id;
   const targetType = group ? 'group' : subthread ? 'subthread' : 'bot';
-  const model = modelOverride && modelOverride !== 'auto' ? String(modelOverride).trim() : resolveModel(bot);
+  const model =
+    modelOverride && modelOverride !== 'default' && modelOverride !== 'auto'
+      ? String(modelOverride).trim()
+      : resolveModel(bot);
   const tz = resolveTimezone(state.settings);
   const background = Boolean(routineId || trigger.startsWith('routine:') || trigger === 'webhook' || trigger === 'delegated_task');
 
@@ -1190,6 +1193,7 @@ export async function launchBotTurn({
       kind: routineId ? 'routine' : senderBot ? 'handoff' : group ? 'group' : subthread ? 'subthread' : 'direct',
       routineAccess: routineId ? routineAccess : 'standard',
       background: true,
+      hubAttached: Boolean(hubConversationId && hubConversationId === conversationId),
       trigger,
       title: convTitle,
       personaDigest: currentDigests.personaDigest,

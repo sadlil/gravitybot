@@ -429,6 +429,7 @@ export function bindConversation(conversationId, fields = {}) {
       kind: fields.kind || existing.kind || 'direct',
       routineAccess: fields.routineAccess || existing.routineAccess || 'standard',
       background: fields.background !== undefined ? Boolean(fields.background) : existing.background !== undefined ? existing.background : true,
+      hubAttached: fields.hubAttached !== undefined ? Boolean(fields.hubAttached) : Boolean(existing.hubAttached),
       trigger: fields.trigger || existing.trigger || 'chat',
       title: fields.title || existing.title || `[Bot] ${bot.name}`,
       transcriptPath: fields.transcriptPath || existing.transcriptPath || null,

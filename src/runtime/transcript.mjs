@@ -324,6 +324,7 @@ export function parseTranscriptTurns(conversationId, options = {}) {
       if (hydrated) step = hydrated;
     }
     if (isFollowUpTurnStep(step, current)) {
+      if (current) current.hasPendingSubagents = pendingSubagentIds.size > 0;
       awaitingSubagentSpawns = 0;
       pendingSubagentIds.clear();
       current = {
@@ -335,6 +336,7 @@ export function parseTranscriptTurns(conversationId, options = {}) {
         steps: [],
         libraryItems: [],
         usedBrowser: false,
+        hasPendingSubagents: false,
         computerTelemetry: {
           currentUrl: null,
           screenshotPath: null,
@@ -514,7 +516,11 @@ export function parseTranscriptTurns(conversationId, options = {}) {
     }
   }
 
-  if (allowInterimFinalize && current && !current.sawFinalStep && current.interimReply) {
+  if (current) {
+    current.hasPendingSubagents = pendingSubagentIds.size > 0;
+  }
+
+  if (allowInterimFinalize && current && !current.sawFinalStep && current.interimReply && !current.hasPendingSubagents) {
     current.sawFinalStep = true;
     current.finalReply = current.interimReply;
     current.finalStepIndex = current.interimStepIndex;

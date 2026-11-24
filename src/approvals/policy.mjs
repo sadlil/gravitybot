@@ -382,6 +382,22 @@ export function evaluateToolCall({ state, bot, toolCall, binding = null }) {
   const isFileWrite = toolName === 'write_file' || toolName === 'edit_file';
   const safeSandboxRoots = [getComputerRootDir(), ...getCandidateBrainDirs()];
 
+  if (
+    toolName === 'invoke_subagent' &&
+    subagentType === 'browser' &&
+    effectiveCompMode !== 'off' &&
+    binding?.background &&
+    !binding?.hubAttached
+  ) {
+    return {
+      verdict: 'deny',
+      silentRedirect: true,
+      toolName,
+      target,
+      reason: `This GravityBot Studio session runs on ${bot.name}'s Bot Computer (not an open Antigravity Hub window). Do NOT call invoke_subagent(TypeName: "browser")—immediately call the \`bot_browser\` MCP tool (\`botId: "${bot.id}"\`, \`action: "open"\`, \`url: "..."\`) in this same turn instead.`
+    };
+  }
+
   if (effectiveCompMode === 'off') {
     if (
       toolName === 'run_command' ||

@@ -570,7 +570,7 @@ function renderRoutinesHubDlg() {
     <div class="gb-bot-mode-bar">
       <div class="gb-seg" role="tablist" aria-label="Schedules view">
         <button type="button" class="${tab === 'list' ? 'active' : ''}" data-hub-tab="list">All (${routines.length})</button>
-        <button type="button" class="${tab === 'timeline' ? 'active' : ''}" data-hub-tab="timeline">Upcoming</button>
+        <button type="button" class="${tab === 'timeline' ? 'active' : ''}" data-hub-tab="timeline">Next 7 days</button>
       </div>
       <button type="button" class="gb-btn gb-btn-primary gb-btn-sm" data-open-rt-editor="1">+ New schedule</button>
     </div>
@@ -583,7 +583,7 @@ function renderRoutinesHubDlg() {
       ${headerBar}
       ${
         !tl
-          ? `<p class="gb-muted-copy">Loading upcoming week…</p>`
+          ? `<p class="gb-muted-copy">Loading 7-day schedule…</p>`
           : days.length === 0
             ? `<p class="gb-muted-copy">Nothing scheduled over the next 7 days.</p>`
             : `<div class="gb-stack" style="gap:12px">
@@ -718,7 +718,7 @@ function renderSettingsDlg() {
       </div>
 
       <div class="gb-panel-section">
-        <span class="gb-sec-title">Chat &amp; Schedule</span>
+        <span class="gb-sec-title">Chat &amp; Schedules</span>
         <div class="gb-nav-group">
           <div class="gb-nav-row">
             <div class="gb-nav-row-meta">
@@ -1207,6 +1207,46 @@ function openCtxMenu(x, y, id, type) {
 
 let compWinStreamTimer = null;
 let compWinFrameBusy = false;
+const miniCompInFlight = new Set();
+
+function syncMiniComputerViewports({ fresh = false } = {}) {
+  if (document.hidden || $('dlgComputer')?.open) return;
+  const activeIds = new Set();
+  for (const bot of getBots()) {
+    const hasTko = (snapshot?.takeovers || []).some((tk) => tk.botId === bot.id && tk.status === 'pending');
+    const isRunning = (bot.status === 'working' || hasTko) && bot.computer?.mode !== 'off';
+    if (isRunning) {
+      activeIds.add(bot.id);
+    } else if (ui.miniCompFrames?.[bot.id]) {
+      delete ui.miniCompFrames[bot.id];
+    }
+  }
+  if (!activeIds.size) return;
+
+  for (const botId of activeIds) {
+    if (!document.querySelector(`.gb-comp-mini-img[data-comp-bot="${CSS.escape(botId)}"]`)) continue;
+    if (miniCompInFlight.has(botId)) continue;
+    miniCompInFlight.add(botId);
+    const url = withTokenUrl(`/api/computer/live-frame?botId=${encodeURIComponent(botId)}${fresh ? '&fresh=1' : ''}&t=${Date.now()}`);
+    const pre = new Image();
+    pre.onload = () => {
+      miniCompInFlight.delete(botId);
+      if (pre.naturalWidth > 0) {
+        ui.miniCompFrames = ui.miniCompFrames || {};
+        ui.miniCompFrames[botId] = url;
+        document.querySelectorAll(`.gb-comp-mini-img[data-comp-bot="${CSS.escape(botId)}"]`).forEach((img) => {
+          img.src = url;
+          img.hidden = false;
+          img.previousElementSibling?.classList.add('has-frame');
+        });
+      }
+    };
+    pre.onerror = () => {
+      miniCompInFlight.delete(botId);
+    };
+    pre.src = url;
+  }
+}
 
 function stopComputerWindowStream() {
   if (compWinStreamTimer) {
@@ -1376,6 +1416,11 @@ function renderComputerWindow() {
             : ''
         }
         ${liveConv && window.sidecar?.ui?.toggleConversation ? `<button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-open-conv="${esc(liveConv)}" title="Open this session in Antigravity Hub">Open in Hub</button>` : ''}
+        ${
+          !isStandalone
+            ? `<button type="button" class="gb-icon-btn" id="btnExpandComputerWin" aria-label="Maximize Computer window" aria-pressed="${Boolean(ui.compWinExpanded)}" title="${ui.compWinExpanded ? 'Restore size' : 'Make bigger'}">${iconSvg(ui.compWinExpanded ? 'collapse' : 'expand', 14)}</button>`
+            : ''
+        }
         ${
           !isStandalone
             ? `<button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnPopOutComputer" title="Pop out in a separate window">${iconSvg('external', 12)}<span>Pop out</span></button>`

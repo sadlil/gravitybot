@@ -31,6 +31,8 @@ const ui = {
   compWinHasFrame: false,
   compWinLastFrameSrc: '',
   compWinMaskInput: false,
+  compWinExpanded: false,
+  miniCompFrames: {},
   chatQueue: {},
   threadModel: {},
   drafts: loadPref('drafts', {}),
@@ -281,6 +283,7 @@ function renderAll(forceScroll = false) {
   if ($('dlgRoutinesHub')?.open) renderRoutinesHubDlg();
   if ($('dlgSettings')?.open && !hasActiveInputInside($('dlgSettings'))) renderSettingsDlg();
   syncComputerWindowLifecycle();
+  syncMiniComputerViewports();
   if ($('dlgComputer')?.open && !hasActiveInputInside($('dlgComputer'))) renderComputerWindow();
 }
 
@@ -964,6 +967,12 @@ function bindEvents() {
     const watchComp = t.closest('[data-watch-comp]');
     if (watchComp && !t.closest('button[data-frame-step]')) {
       openComputerWindow(watchComp.dataset.watchComp);
+      return;
+    }
+    if (t.closest('#btnExpandComputerWin')) {
+      ui.compWinExpanded = !ui.compWinExpanded;
+      $('dlgComputer')?.classList.toggle('is-expanded', ui.compWinExpanded);
+      renderComputerWindow();
       return;
     }
     if (t.closest('#btnCloseComputerWin')) {
@@ -1936,6 +1945,8 @@ function bindEvents() {
     ui.compWinHasFrame = false;
     ui.compWinLastFrameSrc = '';
     ui.compWinStatus = null;
+    ui.compWinExpanded = false;
+    $('dlgComputer')?.classList.remove('is-expanded');
     if (closedBotId) {
       const b = getBot(closedBotId);
       const hasPendingTko = (snapshot?.takeovers || []).some((tk) => tk.botId === closedBotId && tk.status === 'pending');
@@ -2032,3 +2043,4 @@ if (snapshot) {
 }
 connectLiveEvents();
 setInterval(() => poll(), 2500);
+setInterval(() => syncMiniComputerViewports({ fresh: true }), 1800);

@@ -157,6 +157,18 @@ export function decideApproval(approvalId, decision) {
   });
 }
 
+function matchesExpirationFilter(a, now, { onlyTimedOut, all, botId, threadId }) {
+  if (!a || a.status !== 'pending') return false;
+  if (onlyTimedOut) {
+    return Boolean(a.expiresAt && Date.parse(a.expiresAt) <= now);
+  }
+  if (!all) {
+    if (botId && a.botId !== botId) return false;
+    if (threadId && a.threadId !== threadId && a.botId !== threadId) return false;
+  }
+  return true;
+}
+
 export function expireOpenApprovals({
   botId = null,
   threadId = null,
@@ -164,17 +176,18 @@ export function expireOpenApprovals({
   onlyTimedOut = false,
   reason = 'Closed before answered'
 } = {}) {
+  const preNow = Date.now();
+  const current = loadState();
+  const filterOpts = { onlyTimedOut, all, botId, threadId };
+  if (!(current.approvals || []).some((a) => matchesExpirationFilter(a, preNow, filterOpts))) {
+    return { state: current, result: [] };
+  }
+
   return mutateState((state) => {
     const now = Date.now();
     const expired = [];
     for (const a of state.approvals) {
-      if (a.status !== 'pending') continue;
-      if (onlyTimedOut) {
-        if (!a.expiresAt || Date.parse(a.expiresAt) > now) continue;
-      } else if (!all) {
-        if (botId && a.botId !== botId) continue;
-        if (threadId && a.threadId !== threadId && a.botId !== threadId) continue;
-      }
+      if (!matchesExpirationFilter(a, now, filterOpts)) continue;
       a.status = 'expired';
       a.decision = 'expired';
       a.decidedAt = nowIso();

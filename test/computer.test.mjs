@@ -49,6 +49,9 @@ test('bundled Studio frontend JS compiles cleanly with Computer tab, Computer wi
   assert.match(bundled, /renderComputerRunChip/);
   assert.match(bundled, /syncMiniComputerViewports/);
   assert.match(bundled, /btnExpandComputerWin/);
+  assert.match(bundled, /data-cwin-view="shell"/);
+  assert.match(bundled, /gb-cwin-term/);
+  assert.doesNotMatch(bundled, /btnPopOutComputer/);
   assert.doesNotMatch(bundled, />Upcoming</);
   assert.doesNotMatch(bundled, /Files &amp; links/);
   assert.doesNotMatch(bundled, /label:\s*'This Mac'\s*\}\s*,?\s*\]/);

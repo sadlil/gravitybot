@@ -143,14 +143,16 @@ function handlePreToolUse(payload) {
   if (verdict.verdict === 'allow') return { decision: 'allow' };
 
   if (verdict.verdict === 'deny') {
-    recordAuditEvent({
-      botId: bot.id,
-      conversationId: convId,
-      toolName: verdict.toolName,
-      target: verdict.target,
-      decision: 'deny',
-      reason: verdict.reason
-    });
+    if (!verdict.silentRedirect) {
+      recordAuditEvent({
+        botId: bot.id,
+        conversationId: convId,
+        toolName: verdict.toolName,
+        target: verdict.target,
+        decision: 'deny',
+        reason: verdict.reason
+      });
+    }
     return { decision: 'deny', reason: verdict.reason };
   }
 
@@ -223,10 +225,15 @@ function handleStop(payload) {
   if (binding) {
     mutateState((s) => {
       const b = findBot(s, binding.botId);
-      const waiting = s.approvals.some((a) => a.botId === binding.botId && a.status === 'pending');
-      if (b && !waiting) {
+      const waitingApproval = s.approvals.some((a) => a.botId === binding.botId && a.status === 'pending');
+      const waitingTakeover = (s.takeovers || []).some((tk) => tk.botId === binding.botId && tk.status === 'pending');
+      const stillRunning = Object.values(s.conversationBindings || {}).some(
+        (cb) => cb?.botId === binding.botId && (cb.turns || []).some((t) => t.status === 'running')
+      );
+      if (b && !waitingApproval && !waitingTakeover && !stillRunning) {
         b.status = 'idle';
         b.statusText = '';
+        if (b.computer) b.computer.status = 'idle';
       }
       if (s.conversationBindings[convId]) s.conversationBindings[convId].lastActiveAt = nowIso();
     });

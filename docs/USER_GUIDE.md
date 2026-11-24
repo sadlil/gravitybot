@@ -66,9 +66,9 @@ Group Rooms let 2 to 6 Bots collaborate inside a single conversation:
 2. Open **Group details** (`⌘⇧I`) to pick **Who replies**:
    - **Best match** — Routes un-mentioned messages to the Bot whose role fits best, falling back to the room's **Lead**.
    - **Lead only** — Only the designated Lead Bot answers unless another Bot is explicitly `@mentioned`.
-   - **@Mentions** — Bots reply only when tagged with `@Name`.
-   - **Everyone** — Every active member responds.
-3. **Peer Handoffs & Pausing:** Bots can `@mention` each other (up to 4 hops per turn), and you can click **Pause / Resume** next to any member in Group Details to mute them temporarily without removing them from the room.
+   - **@Mentions** — Bots reply only when tagged with `@Name` (or type `@everyone` from the mention picker to wake all active Bots in parallel).
+   - **Everyone** — Every active member responds in parallel.
+3. **Peer Handoffs & Pausing:** Bots can `@mention` each other (waking mentioned teammates and chaining up to 4 hops per turn), and you can click **Pause / Resume** next to any member in Group Details to mute them temporarily without removing them from the room.
 
 ---
 
@@ -136,18 +136,29 @@ curl -X POST "http://127.0.0.1:<studio-port>/api/webhook/<routineId>" \
 
 ---
 
-## 7. Bot Computers, Live Browser & Sandboxed Shell
+## 7. Bot Computers, Live Browser, Takeovers & Sandboxed Shell
 
 Open the **Computer** tab in any Bot's Details drawer (`⌘⇧I`) to manage where it works and inspect its files:
 
 - **Off vs. Bot Computer:** Choose **Off** for chat-and-memory-only teammates, or **Bot Computer** (default) for a dedicated headless Chrome CDP browser, OS-sandboxed workspace shell (`macOS sandbox-exec`, `Linux bwrap`, or `Windows restricted shell`), Private Bot Drive, and Shared Team Drive. You can also override Computer mode for a single thread from the composer **+** menu.
-- **Interactive Computer Window (`Browser` & `Shell`):** Click **Open** in the Computer tab—or **Watch** in the chat header / live mini viewport while a task runs—to watch or interact with the Bot's live browser (URL bar, tabs, click/scroll/type, masked Sign-in Takeover input) or inspect live **Shell** terminal output (`~ $ command`, stdout/stderr, exit status).
-- **Private & Shared Drive:** Switch between the Bot's private drive and **Shared** to upload inputs (**+ Add**), preview text/images inline, share deliverables across teammates (**Share**), or download outputs.
+- **Interactive Computer Window (`Browser` & `Shell`):** Click **Open** in the Computer tab—or **Watch** in the chat header / live mini viewport while a task runs (or open `/computer?botId=<id>` in its own pop-out window)—to watch or interact with the Bot's live browser (URL bar, tabs, direct click/scroll/type forwarding) or inspect live **Shell** terminal output (`~ $ command`, stdout/stderr, exit status).
+- **Sign-in & Payment Takeover:** Whenever a Bot hits an OAuth/SSO login wall or payment checkout, Studio pauses with a **Sign-in / Payment Takeover** card and reveals a masked password/text bar at the bottom of the Computer Window. Complete sign-in directly and click **Done — Continue** to resume the Bot.
+- **Private & Shared Drive:** Switch between the Bot's private drive and **Shared** to upload inputs (**+ Add**, up to 10 MB per file), preview text/images inline, share deliverables across teammates (**Share**), or download outputs. Browser profiles remain hidden from Drive listings, and temporary preview frames clean up automatically when tasks finish.
 
 ---
 
-## 8. Sharing & Backing Up Teams
+## 8. Rich Chat, Queues, Drafts & Native Antigravity Cards
+
+- **Queueing & Auto-Saved Drafts:** Send follow-up messages while a Bot is still working—Studio queues them below the composer with **Send now** and remove buttons, and automatically preserves unfinished drafts per thread (shown as `Draft: …` in the sidebar).
+- **Quote Replies, Reactions & Send Key:** Hover any message to quote-reply or react with emoji. Toggle **Send with `⌘↵`** under **Settings → General** if you prefer `Enter` to insert newlines.
+- **Native Antigravity Cards & Links:** Studio natively renders `<plugin-card>` Marketplace plugin cards (with one-click **Add / Enable / Sign in**), `<agent-embed>` interactive HTML widgets, clickable `file://` line links, `conversation://` links, `sidecar://` plugin pills, `#BotName` thread quick-jumps, carousels, Alerts, task lists, and Mermaid/code blocks.
+- **Synced Antigravity Subagents:** Every Bot profile syncs automatically into `agents/bot-*.md` (or on demand via `npm run sync-agents`), so you can also invoke your teammates from regular Antigravity chats outside Studio.
+
+---
+
+## 9. Sharing, Remote Config & Backing Up Teams
 
 - **Export a Team Playbook (`.md`):** Open **Settings → Advanced → Share or import team (.md)** (or click **Share** in a Bot's Details drawer) to export a single Bot, a Section, or your entire roster as a readable Markdown file with an embedded `gravitybot-package` manifest. Conversations, private memories, and webhook keys are never included.
 - **Import a Playbook:** Paste or upload a `.md` playbook in the same dialog to preview the Bots, groups, skills, and paused starter routines before importing.
-- **Backing up `${PLUGIN_DATA}`:** Run `npm run status` to print your exact `dataDir` (`gravitybot_state.json`) and `skillsDir`. Backing up that directory preserves all Bots, memories, rules, skills, and schedules across plugin updates or machine transfers.
+- **Custom Host / Port (`studio.config.mjs`):** Studio binds to `127.0.0.1` by default. Set `GRAVITYBOT_HOST`, `GRAVITYBOT_PORT`, `GRAVITYBOT_TOKEN`, and `GRAVITYBOT_ALLOWED_ORIGINS` (or edit `studio.config.mjs`) if you need a fixed port or authenticated LAN/reverse-proxy access (non-loopback hosts refuse to start without a token).
+- **Backing up `${PLUGIN_DATA}`:** Run `npm run status` to print your exact `dataDir` (`gravitybot_state.json`), `skillsDir`, and Bot Computer directories. Backing up `${PLUGIN_DATA}` preserves all Bots, memories, rules, skills, drives, and schedules across plugin updates or machine transfers.

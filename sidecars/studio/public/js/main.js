@@ -1746,14 +1746,14 @@ function bindEvents() {
       if (b) api('/api/bots/upsert', { id: b.id, sectionId: t.value || null }).then(() => showToast('Section updated'));
     } else if (t.id === 'drawerBotModel') {
       const b = activeBot();
-      if (b) api('/api/bots/upsert', { id: b.id, model: t.value || 'auto' }).then(() => showToast('Response style updated'));
-    } else if (t.id === 'drawerCompMode') {
+      if (b) api('/api/bots/upsert', { id: b.id, model: t.value || 'default' }).then(() => showToast('Response style updated'));
+    } else if (t.id === 'drawerCompMode' || t.name === 'compMode') {
       const b = activeBot();
-      if (b) {
+      if (b && t.value) {
         api('/api/computer/configure', { botId: b.id, mode: t.value })
           .then((res) => {
             ensureComputerFilesLoaded(b, true);
-            showToast(`Works on: ${friendlyComputerMode(res.computer?.mode)}`);
+            showToast(`Computer: ${friendlyComputerMode(res.computer?.mode)}`);
           })
           .catch((err) => showToast(err.message));
       }

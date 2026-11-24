@@ -1851,6 +1851,77 @@ button.gb-nav-row:hover { background: var(--bg-hover); }
 }
 
 /* Bot Computer Tab, Live Screen Viewport, Takeover Card & Drive Explorer */
+.gb-head-watch-btn {
+  gap: 5px;
+  border-radius: 99px;
+  padding: 0 11px;
+  background: color-mix(in srgb, #3b82f6 12%, var(--bg-surface));
+  border-color: color-mix(in srgb, #3b82f6 32%, var(--border));
+  color: var(--text-1);
+}
+.gb-act-top-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.gb-act-top-row > .gb-act-head {
+  flex: 1;
+  min-width: 0;
+}
+.gb-act-watch-btn {
+  flex-shrink: 0;
+  margin-inline-end: 6px;
+}
+.gb-comp-fieldset {
+  border: none;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.gb-comp-seg-group {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(76px, 1fr));
+  gap: 4px;
+  padding: 3px;
+  border-radius: 11px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+}
+.gb-comp-seg-opt {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 8px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-2);
+  cursor: pointer;
+  text-align: center;
+  user-select: none;
+  transition: background 120ms ease, color 120ms ease, box-shadow 120ms ease;
+}
+.gb-comp-seg-opt input[type="radio"] {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+}
+.gb-comp-seg-opt.active,
+.gb-comp-seg-opt:has(input:checked) {
+  background: var(--bg-surface);
+  color: var(--text-1);
+  box-shadow: var(--shadow-sm);
+}
+.gb-comp-seg-opt:has(input:focus-visible) {
+  outline: 2px solid #3b82f6;
+  outline-offset: 1px;
+}
 .gb-comp-live-dot {
   width: 7px;
   height: 7px;

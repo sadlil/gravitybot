@@ -8,7 +8,7 @@ const JOB_OPTIONS = [
 ];
 
 const FRIENDLY_MODELS = [
-  { id: 'auto', label: 'Auto', desc: 'Balanced speed & quality' },
+  { id: 'default', label: 'Default', desc: 'Balanced speed & quality' },
   { id: 'flash', label: 'Fast', desc: 'Quick everyday replies' },
   { id: 'gemini-4-hydrogen-medium', label: 'Balanced', desc: 'Great for most tasks' },
   { id: 'gemini-4-hydrogen-high', label: 'Deep', desc: 'Extra care for hard problems' }
@@ -21,22 +21,29 @@ const ADVANCED_MODELS = [
 ];
 
 function friendlyModelLabel(modelId) {
+  if (!modelId || modelId === 'default' || modelId === 'auto') return 'Default';
   const all = [...FRIENDLY_MODELS, ...ADVANCED_MODELS];
   const found = all.find((m) => m.id === modelId);
-  return found ? found.label : 'Auto';
+  return found ? found.label : 'Default';
 }
 
 function getEffectiveModelForThread(cur = getSelected()) {
-  if (!cur) return 'auto';
+  if (!cur) return 'default';
   const override = ui.threadModel?.[cur.item.id];
-  if (override) return override;
+  if (override) return override === 'auto' ? 'default' : override;
   const b = cur.bot || (cur.type === 'bot' ? cur.item : null);
-  return b?.model || 'auto';
+  return !b?.model || b.model === 'auto' ? 'default' : b.model;
 }
 
+const SIMPLE_COMPUTER_CHOICES = [
+  { id: 'off', label: 'Off' },
+  { id: 'workspace', label: 'Bot Computer' },
+  { id: 'host', label: 'This Mac' }
+];
+
 const COMPUTER_MODE_NAMES = {
-  off: 'Chat only',
-  browser: 'Browser & Drive',
+  off: 'Off',
+  browser: 'Bot Computer',
   workspace: 'Bot Computer',
   host: 'This Mac',
   container: 'Container / SSH'
@@ -108,11 +115,11 @@ function renderComposerToolsMenu(cur) {
     parts.push(
       `<button type="button" class="gb-menu-item ${!override ? 'active' : ''}" data-thread-comp="follow"><span class="gb-menu-label"><span>Follow ${esc(ownerBot.name)} (${esc(friendlyComputerMode(botMode))})</span></span>${!override ? iconSvg('check', 13) : ''}</button>`
     );
-    for (const [mId, mLabel] of Object.entries(COMPUTER_MODE_NAMES)) {
-      if (mId === botMode) continue;
-      const disabled = botOff && mId !== 'off';
+    for (const choice of SIMPLE_COMPUTER_CHOICES) {
+      if (choice.id === botMode) continue;
+      const disabled = botOff && choice.id !== 'off';
       parts.push(
-        `<button type="button" class="gb-menu-item ${override === mId ? 'active' : ''}" data-thread-comp="${esc(mId)}" ${disabled ? 'disabled title="Turn on this Bot\'s computer first"' : ''}><span class="gb-menu-label"><span>${esc(mLabel)}</span></span>${override === mId ? iconSvg('check', 13) : ''}</button>`
+        `<button type="button" class="gb-menu-item ${override === choice.id ? 'active' : ''}" data-thread-comp="${esc(choice.id)}" ${disabled ? 'disabled title="Turn on this Bot\'s computer first"' : ''}><span class="gb-menu-label"><span>${esc(choice.label)}</span></span>${override === choice.id ? iconSvg('check', 13) : ''}</button>`
       );
     }
   }
@@ -184,13 +191,21 @@ function renderChatHead() {
 
   statusEl.hidden = true;
   statusEl.className = 'gb-head-status-pill';
+  const headWatchBtn = $('btnHeadWatchComp');
+  if (headWatchBtn) headWatchBtn.hidden = true;
   if (ownerBot) {
     const pending = pendingApprovalsForBot(ownerBot.id).length;
     const pendingTko = (snapshot?.takeovers || []).filter((tk) => tk.botId === ownerBot.id && tk.status === 'pending');
+    const compMode = ownerBot.computer?.mode || 'workspace';
     if (pendingTko.length) {
       statusEl.textContent = pendingTko[0].kind === 'payment' ? 'Payment needed' : 'Sign-in needed';
       statusEl.classList.add('attention');
       statusEl.hidden = false;
+      if (headWatchBtn && compMode !== 'off') {
+        headWatchBtn.dataset.watchComp = ownerBot.id;
+        headWatchBtn.innerHTML = `${iconSvg('globe', 12)}<span>Sign in</span>`;
+        headWatchBtn.hidden = false;
+      }
     } else if (pending) {
       statusEl.textContent = 'Needs your OK';
       statusEl.classList.add('attention');
@@ -199,6 +214,11 @@ function renderChatHead() {
       statusEl.textContent = 'Working…';
       statusEl.classList.add('working');
       statusEl.hidden = false;
+      if (headWatchBtn && compMode !== 'off') {
+        headWatchBtn.dataset.watchComp = ownerBot.id;
+        headWatchBtn.innerHTML = `${iconSvg('monitor', 12)}<span>Watch</span>`;
+        headWatchBtn.hidden = false;
+      }
     }
   }
 
@@ -244,16 +264,30 @@ function renderActivityRow(m) {
       ? 'Stopped'
       : `Done in ${durationText(act.startedAt || m.timestamp, act.finishedAt)}`;
   const latest = steps.length ? steps[steps.length - 1].label : '';
+  const actBot = m.fromBotId ? getBot(m.fromBotId) : null;
+  const showWatchOnAct = Boolean(
+    working &&
+      actBot &&
+      actBot.computer?.mode !== 'off' &&
+      (steps.some((s) => s.kind === 'browser') || actBot.computer?.currentUrl || actBot.computer?.lastScreenPath)
+  );
   return `
     <div class="gb-activity-card">
-      <button type="button" class="gb-act-head" data-toggle-act="${esc(m.id)}" aria-expanded="${open}">
-        <span class="gb-act-left">
-          ${working ? '<span class="gb-spinner"></span>' : iconSvg(failed ? 'alert' : 'check', 13)}
-          <span class="gb-act-summary">${esc(label)}</span>
-          ${latest ? `<span class="gb-act-latest">${esc(latest)}</span>` : ''}
-        </span>
-        <span>${iconSvg(open ? 'chevronDown' : 'chevronRight', 13)}</span>
-      </button>
+      <div class="gb-act-top-row">
+        <button type="button" class="gb-act-head" data-toggle-act="${esc(m.id)}" aria-expanded="${open}">
+          <span class="gb-act-left">
+            ${working ? '<span class="gb-spinner"></span>' : iconSvg(failed ? 'alert' : 'check', 13)}
+            <span class="gb-act-summary">${esc(label)}</span>
+            ${latest ? `<span class="gb-act-latest">${esc(latest)}</span>` : ''}
+          </span>
+          <span>${iconSvg(open ? 'chevronDown' : 'chevronRight', 13)}</span>
+        </button>
+        ${
+          showWatchOnAct
+            ? `<button type="button" class="gb-btn gb-btn-ghost gb-btn-sm gb-act-watch-btn" data-watch-comp="${esc(actBot.id)}">${iconSvg('monitor', 12)}<span>Watch</span></button>`
+            : ''
+        }
+      </div>
       ${
         open
           ? `<div class="gb-act-steps">${

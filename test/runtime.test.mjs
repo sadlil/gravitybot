@@ -1255,7 +1255,7 @@ test('bot-to-bot handoffs and delegated tasks propagate replies back to the call
     (v) => String(v ?? ''),
     (md) => `<p>${md}</p>`
   );
-  const renderedHtml = renderHandoffCard({
+  const renderedIncoming = renderHandoffCard({
     id: 'msg_h1',
     role: 'handoff',
     direction: 'incoming',
@@ -1264,8 +1264,19 @@ test('bot-to-bot handoffs and delegated tasks propagate replies back to the call
     toBotId: atlas.id,
     text: 'UTC is 2026-11-24 21:27:06'
   });
-  assert.match(renderedHtml, /Reply from/);
-  assert.match(renderedHtml, /PixelWorker/);
-  assert.match(renderedHtml, /gb-handoff-body/);
-  assert.match(renderedHtml, /UTC is 2026-11-24 21:27:06/);
+  assert.match(renderedIncoming, /Message received from/);
+  assert.match(renderedIncoming, /PixelWorker/);
+  assert.match(renderedIncoming, /gb-handoff-body/);
+  assert.match(renderedIncoming, /UTC is 2026-11-24 21:27:06/);
+
+  const renderedOutgoing = renderHandoffCard({
+    id: 'msg_h2',
+    role: 'handoff',
+    direction: 'outgoing',
+    fromBotId: atlas.id,
+    toBotId: pixel.id,
+    text: 'Please check UTC time'
+  });
+  assert.match(renderedOutgoing, /Message sent to/);
+  assert.match(renderedOutgoing, /PixelWorker/);
 });

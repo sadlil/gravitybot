@@ -560,7 +560,7 @@ function renderHandoffCard(m) {
   const outgoing = m.direction === 'outgoing';
   const peer = outgoing ? to : from;
   const peerName = peer?.name || (outgoing ? m.toBotId : m.fromBotId) || 'Teammate';
-  const actionLabel = outgoing ? (m.isReply ? 'Replied to' : 'Sent to') : m.isReply ? 'Reply from' : 'From';
+  const actionLabel = outgoing ? 'Message sent to' : 'Message received from';
   return `
     <div class="gb-handoff-card ${outgoing ? 'is-outgoing' : 'is-incoming'}" data-msg-id="${esc(m.id)}">
       <div class="gb-handoff-head">

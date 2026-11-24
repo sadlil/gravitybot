@@ -274,6 +274,37 @@ function resolveComputerFrameUrl(bot) {
   return lastPath ? withTokenUrl(`/api/artifact-embed?path=${encodeURIComponent(lastPath)}`) : '';
 }
 
+function isBotActivelyUsingComputer(bot, { activity = null, overrideMode = null } = {}) {
+  if (!bot) return false;
+  const comp = bot.computer || { mode: 'workspace', status: 'idle' };
+  const effectiveMode = overrideMode || comp.mode || 'workspace';
+  if (effectiveMode === 'off') return false;
+  const hasPendingTko = (snapshot?.takeovers || []).some((tk) => tk.botId === bot.id && tk.status === 'pending');
+  if (hasPendingTko) return true;
+  const cmds = Array.isArray(comp.recentCommands) ? comp.recentCommands : [];
+  if (cmds.some((c) => c && c.status === 'running')) return true;
+  if (activity) {
+    const steps = Array.isArray(activity.steps) ? activity.steps : [];
+    if (steps.some((s) => s && (s.kind === 'browser' || s.kind === 'command'))) return true;
+    const startedMs = activity.startedAt ? Date.parse(activity.startedAt) : NaN;
+    if (Number.isFinite(startedMs)) {
+      if (comp.lastScreenAt && Date.parse(comp.lastScreenAt) >= startedMs) return true;
+      if (cmds.some((c) => c?.timestamp && Date.parse(c.timestamp) >= startedMs)) return true;
+    }
+    return false;
+  }
+  if (bot.status !== 'working') return false;
+  if (comp.currentUrl) return true;
+  const workingActs = [
+    ...(bot.messages || []),
+    ...(bot.subthreads || []).flatMap((st) => st.messages || []),
+    ...getGroups().flatMap((g) => g.messages || [])
+  ].filter((m) => m?.role === 'activity' && m.activity?.state === 'working' && (!m.fromBotId || m.fromBotId === bot.id));
+  return workingActs.some((m) =>
+    (m.activity?.steps || []).some((s) => s && (s.kind === 'browser' || s.kind === 'command'))
+  );
+}
+
 function renderComputerRunChip(bot, { activity = null, overrideMode = null, compact = false } = {}) {
   if (!bot) return '';
   const comp = bot.computer || { mode: 'workspace', status: 'idle' };
@@ -354,9 +385,9 @@ function renderActivityRow(m, { allowCompChip = true } = {}) {
         ? `${actBot.name} · Done in ${durationText(act.startedAt || m.timestamp, act.finishedAt)}`
         : `Done in ${durationText(act.startedAt || m.timestamp, act.finishedAt)}`;
   const latest = steps.length ? steps[steps.length - 1].label : '';
-  const effMode = threadOverride || actBot?.computer?.mode || 'workspace';
-  const isPureHandoffRelay = act.trigger === 'handoff_reply' && !steps.some((s) => s.kind === 'browser' || s.kind === 'command');
-  const showCompViewport = Boolean(allowCompChip && working && !isPureHandoffRelay && actBot && effMode !== 'off');
+  const showCompViewport = Boolean(
+    allowCompChip && working && actBot && isBotActivelyUsingComputer(actBot, { activity: act, overrideMode: threadOverride })
+  );
   return `
     <div class="gb-activity-card ${working ? 'is-working' : ''}">
       <button type="button" class="gb-act-head" data-toggle-act="${esc(m.id)}" aria-expanded="${open}">
@@ -864,9 +895,7 @@ function renderTranscript(forceScroll = false) {
   }
 
   if (ownerBot && type !== 'group' && !hasWorkingActivity(item)) {
-    const effMode = item.computerOverride || ownerBot.computer?.mode || 'workspace';
-    const hasPendingTko = tkoSnap.some((t) => t.status === 'pending');
-    if (effMode !== 'off' && (isThreadWorkingNow(cur) || hasPendingTko)) {
+    if (isBotActivelyUsingComputer(ownerBot, { overrideMode: item.computerOverride })) {
       html += renderComputerRunChip(ownerBot, { overrideMode: item.computerOverride, compact: true });
     }
   }

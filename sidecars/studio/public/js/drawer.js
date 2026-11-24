@@ -266,7 +266,7 @@ function renderDrawer(force = false) {
       }
 
       ${
-        comp.mode !== 'off' && (pendingTakeovers.length > 0 || bot.status === 'working')
+        isBotActivelyUsingComputer(bot)
           ? `<div class="gb-panel-section">
               <span class="gb-sec-title">Computer</span>
               ${renderComputerRunChip(bot)}
@@ -332,7 +332,7 @@ function renderDrawer(force = false) {
       </div>
     `;
   } else if (tab === 'computer') {
-    const showLiveChip = Boolean(comp.mode !== 'off' && (bot.status === 'working' || pendingTakeovers.length > 0));
+    const showLiveChip = isBotActivelyUsingComputer(bot);
     const scope = ui.compScope === 'shared' ? 'shared' : 'bot';
     const subpath = ui.compSubpath || '';
     const fileList = ui.compFiles && ui.compFiles.scope === scope ? ui.compFiles : null;

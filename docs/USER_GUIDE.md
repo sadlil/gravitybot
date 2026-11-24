@@ -93,7 +93,7 @@ Ask any Bot to turn a repeatable checklist into a reusable skill, or inspect sav
 ### Advanced Mode Inspector
 
 Enable **Settings → Advanced → Advanced mode** to unlock:
-- A per-message **Response style** selector right inside the chat composer (`Auto`, `Fast`, `Balanced`, `Deep`, `Pro`, `Light`, `Ultra-light`).
+- A per-message **Response style** selector right inside the chat composer (`Default`, `Fast`, `Balanced`, `Deep`, `Pro`, `Light`, `Ultra-light`).
 - The **Prompt size** gauge in **Library** showing compiled KB, estimated tokens, and the stable vs. volatile XML cache ratio.
 - **Previous versions** rollback buttons whenever you want to restore an earlier Bot profile.
 

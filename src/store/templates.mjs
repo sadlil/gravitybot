@@ -255,7 +255,7 @@ export function createBotFromTemplate(templateId, overrides = {}) {
       color: overrides.color || tpl.color,
       sectionId: overrides.sectionId !== undefined ? overrides.sectionId : null,
       pinned: Boolean(overrides.pinned),
-      model: overrides.model || 'auto',
+      model: overrides.model || 'default',
       instructions: overrides.instructions || tpl.instructions,
       antiJobs: overrides.antiJobs || tpl.antiJobs,
       approvalBoundaries: overrides.approvalBoundaries || tpl.approvalBoundaries,

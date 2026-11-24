@@ -32,6 +32,7 @@ const ui = {
   compWinLastFrameSrc: '',
   compWinMaskInput: false,
   compWinExpanded: false,
+  compWinView: null,
   miniCompFrames: {},
   chatQueue: {},
   threadModel: {},
@@ -969,6 +970,12 @@ function bindEvents() {
       openComputerWindow(watchComp.dataset.watchComp);
       return;
     }
+    const cwinView = t.closest('[data-cwin-view]');
+    if (cwinView) {
+      ui.compWinView = cwinView.dataset.cwinView;
+      renderComputerWindow();
+      return;
+    }
     if (t.closest('#btnExpandComputerWin')) {
       ui.compWinExpanded = !ui.compWinExpanded;
       $('dlgComputer')?.classList.toggle('is-expanded', ui.compWinExpanded);
@@ -978,11 +985,6 @@ function bindEvents() {
     if (t.closest('#btnCloseComputerWin')) {
       stopComputerWindowStream();
       closeDlg('dlgComputer');
-      return;
-    }
-    if (t.closest('#btnPopOutComputer') && ui.compWinBotId) {
-      const popUrl = withTokenUrl(`/computer?botId=${encodeURIComponent(ui.compWinBotId)}`);
-      window.open(popUrl, `gb_computer_${ui.compWinBotId}`, 'width=1140,height=800,noopener');
       return;
     }
     if (t.closest('#btnToggleMaskCompInput')) {
@@ -1946,6 +1948,7 @@ function bindEvents() {
     ui.compWinLastFrameSrc = '';
     ui.compWinStatus = null;
     ui.compWinExpanded = false;
+    ui.compWinView = null;
     $('dlgComputer')?.classList.remove('is-expanded');
     if (closedBotId) {
       const b = getBot(closedBotId);

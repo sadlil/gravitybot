@@ -1333,6 +1333,7 @@ function openComputerWindow(botId, { manual = false } = {}) {
     ? withTokenUrl(`/api/artifact-embed?path=${encodeURIComponent(b.computer.lastScreenPath)}`)
     : '';
   ui.compWinMaskInput = false;
+  ui.compWinView = null;
   renderComputerWindow();
   openDlg('dlgComputer');
   refreshComputerWindowStatus(b.id);
@@ -1371,43 +1372,148 @@ function renderComputerWindow() {
   const frameSrc =
     ui.compWinLastFrameSrc ||
     (comp.lastScreenPath ? withTokenUrl(`/api/artifact-embed?path=${encodeURIComponent(comp.lastScreenPath)}`) : '');
-  const liveConv = bot.activeConversationId && !String(bot.activeConversationId).startsWith('dry_') ? bot.activeConversationId : '';
+  const recentCmds = Array.isArray(comp.recentCommands) ? comp.recentCommands.slice(-12) : [];
+  const latestCmd = recentCmds.at(-1) || null;
+  const hasRunningCmd = Boolean(latestCmd?.status === 'running');
+  const hasBrowser = Boolean(frameSrc || st?.running || pendingTko || currentUrl);
+  const cmdTs = latestCmd?.timestamp ? Date.parse(latestCmd.timestamp) : 0;
+  const screenTs = comp.lastScreenAt ? Date.parse(comp.lastScreenAt) : 0;
+  const autoView = pendingTko
+    ? 'browser'
+    : recentCmds.length > 0 && (!hasBrowser || hasRunningCmd || cmdTs >= screenTs)
+      ? 'shell'
+      : 'browser';
+  const activeView = ui.compWinView === 'browser' || ui.compWinView === 'shell' ? ui.compWinView : autoView;
 
   const statusText = pendingTko
     ? 'Sign-in needed'
     : bot.status === 'working'
       ? bot.statusText || 'Working…'
       : st?.running
-        ? 'Live browser'
+        ? 'Active'
         : comp.mode === 'off'
           ? 'Off'
           : 'Ready';
 
+  const browserStageHtml = frameSrc || st?.running
+    ? `<div class="gb-cwin-app-frame">
+        <div class="gb-cwin-browser-bar">
+          <div class="gb-cwin-nav-btns">
+            <button type="button" class="gb-mini-btn" data-cwin-act="back" title="Back" aria-label="Back">←</button>
+            <button type="button" class="gb-mini-btn" data-cwin-act="forward" title="Forward" aria-label="Forward">→</button>
+            <button type="button" class="gb-mini-btn" data-cwin-act="reload" title="Reload" aria-label="Reload">${iconSvg('refresh', 12)}</button>
+          </div>
+          <form id="formCompWinUrl" class="gb-cwin-urlbar">
+            <label for="compWinUrlInput" class="visually-hidden">Address</label>
+            <input
+              type="text"
+              id="compWinUrlInput"
+              class="gb-cwin-url-input gb-mono"
+              value="${esc(currentUrl)}"
+              placeholder="Enter URL…"
+            />
+          </form>
+        </div>
+        ${
+          tabs.length > 1
+            ? `<div class="gb-cwin-tabs" role="tablist" aria-label="Browser tabs">
+                ${tabs
+                  .map(
+                    (t) => `<button type="button" class="gb-cwin-tab ${t.active ? 'active' : ''}" data-cwin-tab="${esc(t.id)}" role="tab" aria-selected="${Boolean(t.active)}">
+                      ${iconSvg('globe', 11)}
+                      <span>${esc((t.title || t.url || 'Tab').slice(0, 30))}</span>
+                    </button>`
+                  )
+                  .join('')}
+              </div>`
+            : ''
+        }
+        <div class="gb-cwin-canvas-wrap" id="compWinCanvasWrap">
+          ${
+            frameSrc
+              ? `<img id="compWinImg" src="${esc(frameSrc)}" alt="${esc(bot.name)} live screen" draggable="false" />`
+              : `<div class="gb-cwin-loading">Loading page…</div>`
+          }
+          <span class="gb-cwin-ripple" id="compWinRipple" hidden></span>
+        </div>
+      </div>`
+    : `<div class="gb-cwin-empty" id="compWinEmpty">
+        ${mascotSvg(bot.mascot, bot.color, 44)}
+        <h3>${esc(comp.mode === 'off' ? `${bot.name}'s Computer is off` : `${bot.name}'s Browser`)}</h3>
+        <p>${esc(
+          comp.mode === 'off'
+            ? 'Turn on Bot Computer in details when you want this Bot to browse or run shell commands.'
+            : 'No browser page is open yet.'
+        )}</p>
+        ${
+          comp.mode !== 'off'
+            ? `<button type="button" class="gb-btn gb-btn-primary gb-btn-sm" data-cwin-launch="https://duckduckgo.com">${iconSvg('globe', 13)}<span>Open Browser</span></button>`
+            : ''
+        }
+      </div>`;
+
+  const shellStageHtml = `
+    <div class="gb-cwin-term" aria-label="Shell output for ${esc(bot.name)}">
+      <div class="gb-cwin-term-bar">
+        <span class="gb-cwin-term-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span class="gb-cwin-term-title gb-mono">${esc(bot.name.toLowerCase().replace(/[^a-z0-9]+/g, '-'))} — shell</span>
+        ${hasRunningCmd ? `<span class="gb-cwin-term-live"><span class="gb-comp-live-dot"></span>Running</span>` : ''}
+      </div>
+      <div class="gb-cwin-term-body gb-mono" id="compWinTermBody">
+        ${
+          recentCmds.length
+            ? recentCmds
+                .map((c) => {
+                  const cwdLabel = c.cwd && c.cwd !== '~' ? `~/${c.cwd}` : '~';
+                  const running = c.status === 'running';
+                  const failed = !running && typeof c.exitCode === 'number' && c.exitCode !== 0;
+                  return `<div class="gb-term-entry ${running ? 'is-running' : ''} ${failed ? 'is-failed' : ''}">
+                    <div class="gb-term-cmd-line">
+                      <span class="gb-term-prompt">${esc(cwdLabel)} $</span>
+                      <span class="gb-term-cmd">${esc(c.command)}</span>
+                      ${
+                        running
+                          ? `<span class="gb-term-cursor" aria-hidden="true"></span>`
+                          : failed
+                            ? `<span class="gb-term-exit">exit ${esc(c.exitCode)}</span>`
+                            : ''
+                      }
+                    </div>
+                    ${c.stdout ? `<pre class="gb-term-out">${esc(c.stdout)}</pre>` : ''}
+                    ${c.stderr ? `<pre class="gb-term-err">${esc(c.stderr)}</pre>` : ''}
+                  </div>`;
+                })
+                .join('')
+            : `<div class="gb-term-empty">
+                <div class="gb-term-cmd-line"><span class="gb-term-prompt">~ $</span><span class="gb-term-cursor" aria-hidden="true"></span></div>
+                <div class="gb-term-muted">Shell commands run by ${esc(bot.name)} appear here.</div>
+              </div>`
+        }
+      </div>
+    </div>
+  `;
+
   body.innerHTML = `
     <header class="gb-cwin-head">
       <div class="gb-cwin-title-wrap">
-        ${mascotSvg(bot.mascot, bot.color, 24)}
-        <div>
-          <h2 id="dlgComputerTitle" class="gb-cwin-title">${esc(bot.name)}'s Computer</h2>
-          <div class="gb-cwin-sub">${esc(friendlyComputerMode(comp.mode || 'workspace'))} · ${esc(statusText)}</div>
-        </div>
+        ${mascotSvg(bot.mascot, bot.color, 22)}
+        <h2 id="dlgComputerTitle" class="gb-cwin-title">${esc(bot.name)}'s Computer</h2>
+        <span class="gb-cwin-status-dot ${pendingTko ? 'attention' : bot.status === 'working' || hasRunningCmd ? 'working' : ''}">${esc(statusText)}</span>
       </div>
 
-      <form id="formCompWinUrl" class="gb-cwin-urlbar">
-        <button type="button" class="gb-mini-btn" data-cwin-act="back" title="Back" aria-label="Back" ${comp.mode === 'off' ? 'disabled' : ''}>←</button>
-        <button type="button" class="gb-mini-btn" data-cwin-act="forward" title="Forward" aria-label="Forward" ${comp.mode === 'off' ? 'disabled' : ''}>→</button>
-        <button type="button" class="gb-mini-btn" data-cwin-act="reload" title="Reload" aria-label="Reload" ${comp.mode === 'off' ? 'disabled' : ''}>${iconSvg('refresh', 12)}</button>
-        <label for="compWinUrlInput" class="visually-hidden">Address or search query</label>
-        <input
-          type="text"
-          id="compWinUrlInput"
-          class="gb-cwin-url-input gb-mono"
-          value="${esc(currentUrl)}"
-          placeholder="Enter a URL or search query to open in ${esc(bot.name)}'s browser…"
-          ${comp.mode === 'off' ? 'disabled' : ''}
-        />
-        <button type="submit" class="gb-btn gb-btn-sm" ${comp.mode === 'off' ? 'disabled' : ''}>Go</button>
-      </form>
+      ${
+        comp.mode !== 'off'
+          ? `<div class="gb-cwin-switcher" role="tablist" aria-label="Computer view">
+              <button type="button" class="gb-cwin-switch-btn ${activeView === 'browser' ? 'active' : ''}" data-cwin-view="browser" role="tab" aria-selected="${activeView === 'browser'}">
+                ${iconSvg('globe', 12)}<span>Browser</span>
+              </button>
+              <button type="button" class="gb-cwin-switch-btn ${activeView === 'shell' ? 'active' : ''}" data-cwin-view="shell" role="tab" aria-selected="${activeView === 'shell'}">
+                ${iconSvg('terminal', 12)}<span>Shell</span>
+                ${hasRunningCmd ? `<span class="gb-comp-live-dot"></span>` : ''}
+              </button>
+            </div>`
+          : ''
+      }
 
       <div class="gb-cwin-actions">
         ${
@@ -1415,15 +1521,9 @@ function renderComputerWindow() {
             ? `<button type="button" class="gb-btn gb-btn-primary gb-btn-sm" data-resolve-tko="${esc(pendingTko.id)}" data-tko-status="completed">Done — Continue</button>`
             : ''
         }
-        ${liveConv && window.sidecar?.ui?.toggleConversation ? `<button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-open-conv="${esc(liveConv)}" title="Open this session in Antigravity Hub">Open in Hub</button>` : ''}
         ${
           !isStandalone
             ? `<button type="button" class="gb-icon-btn" id="btnExpandComputerWin" aria-label="Maximize Computer window" aria-pressed="${Boolean(ui.compWinExpanded)}" title="${ui.compWinExpanded ? 'Restore size' : 'Make bigger'}">${iconSvg(ui.compWinExpanded ? 'collapse' : 'expand', 14)}</button>`
-            : ''
-        }
-        ${
-          !isStandalone
-            ? `<button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnPopOutComputer" title="Pop out in a separate window">${iconSvg('external', 12)}<span>Pop out</span></button>`
             : ''
         }
         ${
@@ -1434,52 +1534,13 @@ function renderComputerWindow() {
       </div>
     </header>
 
-    ${
-      tabs.length > 1
-        ? `<div class="gb-cwin-tabs" role="tablist" aria-label="Browser tabs">
-            ${tabs
-              .map(
-                (t) => `<button type="button" class="gb-cwin-tab ${t.active ? 'active' : ''}" data-cwin-tab="${esc(t.id)}" role="tab" aria-selected="${Boolean(t.active)}">
-                  ${iconSvg('globe', 11)}
-                  <span>${esc((t.title || t.url || 'Tab').slice(0, 34))}</span>
-                </button>`
-              )
-              .join('')}
-            <button type="button" class="gb-mini-btn" data-cwin-act="new_tab" title="New tab" aria-label="New tab">${iconSvg('plus', 12)}</button>
-          </div>`
-        : ''
-    }
-
-    <div class="gb-cwin-stage" id="compWinStage" tabindex="0" aria-label="Interactive browser screen for ${esc(bot.name)}">
-      ${
-        frameSrc
-          ? `<div class="gb-cwin-canvas-wrap" id="compWinCanvasWrap">
-              <img id="compWinImg" src="${esc(frameSrc)}" alt="${esc(bot.name)} live screen" draggable="false" />
-              <span class="gb-cwin-ripple" id="compWinRipple" hidden></span>
-            </div>`
-          : `<div class="gb-cwin-empty" id="compWinEmpty">
-              ${mascotSvg(bot.mascot, bot.color, 52)}
-              <h3>${esc(comp.mode === 'off' ? `${bot.name}'s computer is set to Chat only` : `${bot.name}'s Browser & Computer`)}</h3>
-              <p>${esc(
-                comp.mode === 'off'
-                  ? 'Switch Works on to Bot Computer in the details panel when you want this Bot to browse websites or run scripts.'
-                  : `Ask ${bot.name} in chat to browse any website, or launch a browser session right here and click, scroll, or sign in directly.`
-              )}</p>
-              ${
-                comp.mode !== 'off'
-                  ? `<div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:4px">
-                      <button type="button" class="gb-btn gb-btn-primary" data-cwin-launch="https://duckduckgo.com">${iconSvg('globe', 13)}<span>Start Browser</span></button>
-                    </div>`
-                  : ''
-              }
-            </div>`
-      }
+    <div class="gb-cwin-stage" id="compWinStage" tabindex="0" aria-label="Bot Computer view for ${esc(bot.name)}">
+      ${activeView === 'shell' ? shellStageHtml : browserStageHtml}
     </div>
 
     ${
-      comp.mode !== 'off' && (frameSrc || st?.running)
+      pendingTko && activeView === 'browser'
         ? `<footer class="gb-cwin-foot">
-            <span class="gb-cwin-hint">${iconSvg('monitor', 12)}<span>Click or scroll on screen, or send text:</span></span>
             <form id="formCompWinType" class="gb-cwin-typebar">
               <label for="compWinTypeInput" class="visually-hidden">Type or paste text into page</label>
               <input
@@ -1487,13 +1548,18 @@ function renderComputerWindow() {
                 id="compWinTypeInput"
                 class="gb-input"
                 ${ui.compWinMaskInput ? 'autocomplete="current-password"' : ''}
-                placeholder="Type or paste into focused field…"
+                placeholder="Type into focused field…"
               />
-              <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnToggleMaskCompInput" title="Mask text">${ui.compWinMaskInput ? 'Show' : 'Mask'}</button>
+              <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnToggleMaskCompInput">${ui.compWinMaskInput ? 'Show' : 'Mask'}</button>
               <button type="submit" class="gb-btn gb-btn-primary gb-btn-sm">Send</button>
             </form>
           </footer>`
         : ''
     }
   `;
+
+  if (activeView === 'shell') {
+    const termBody = $('compWinTermBody');
+    if (termBody) termBody.scrollTop = termBody.scrollHeight;
+  }
 }

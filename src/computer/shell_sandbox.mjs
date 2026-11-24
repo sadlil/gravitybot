@@ -404,9 +404,20 @@ export async function runSandboxedBotCommand(
   const clampedTimeout = Math.min(Math.max(Number(timeoutMs) || DEFAULT_SHELL_TIMEOUT_MS, 1_000), MAX_SHELL_TIMEOUT_MS);
 
   if (isDryRun() && !forceReal) {
+    const dryStdout = `[dry-run sandbox] ${trimmedCmd}\n`;
     recordBotComputerTelemetry(resolvedBotId, {
       conversationId,
-      commands: [{ command: trimmedCmd, summary: 'Sandboxed shell (dry-run)' }]
+      commands: [
+        {
+          command: trimmedCmd,
+          summary: 'Sandboxed shell (dry-run)',
+          cwd: safeCwd.relPath || '~',
+          status: 'done',
+          exitCode: 0,
+          stdout: dryStdout,
+          stderr: ''
+        }
+      ]
     });
     return {
       ok: true,
@@ -419,7 +430,7 @@ export async function runSandboxedBotCommand(
       cwd: safeCwd.targetPath,
       botRoot,
       sharedRoot,
-      stdout: `[dry-run sandbox] ${trimmedCmd}\n`,
+      stdout: dryStdout,
       stderr: '',
       truncated: false,
       durationMs: 1
@@ -437,6 +448,17 @@ export async function runSandboxedBotCommand(
   });
 
   const startedAt = Date.now();
+  recordBotComputerTelemetry(resolvedBotId, {
+    conversationId,
+    commands: [
+      {
+        command: trimmedCmd,
+        summary: 'Running…',
+        cwd: safeCwd.relPath || '~',
+        status: 'running'
+      }
+    ]
+  });
 
   const execResult = await new Promise((resolvePromise, rejectPromise) => {
     const child = spawn(spec.file, spec.args, {
@@ -490,7 +512,17 @@ export async function runSandboxedBotCommand(
 
   recordBotComputerTelemetry(resolvedBotId, {
     conversationId,
-    commands: [{ command: trimmedCmd, summary: `Sandbox (${spec.backend}) exit ${execResult.exitCode}` }]
+    commands: [
+      {
+        command: trimmedCmd,
+        summary: `Sandbox (${spec.backend}) exit ${execResult.exitCode}`,
+        cwd: safeCwd.relPath || '~',
+        status: 'done',
+        exitCode: execResult.exitCode,
+        stdout: execResult.stdout,
+        stderr: execResult.stderr
+      }
+    ]
   });
 
   return {

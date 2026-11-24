@@ -1469,7 +1469,6 @@ function renderComputerWindow() {
                 comp.mode !== 'off'
                   ? `<div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:4px">
                       <button type="button" class="gb-btn gb-btn-primary" data-cwin-launch="https://duckduckgo.com">${iconSvg('globe', 13)}<span>Start Browser</span></button>
-                      ${comp.mode === 'host' && comp.hostConsentGrantedAt ? `<button type="button" class="gb-btn" id="btnCaptureHostScreen">Capture This Mac</button>` : ''}
                     </div>`
                   : ''
               }

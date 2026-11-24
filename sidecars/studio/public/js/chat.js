@@ -37,16 +37,15 @@ function getEffectiveModelForThread(cur = getSelected()) {
 
 const SIMPLE_COMPUTER_CHOICES = [
   { id: 'off', label: 'Off' },
-  { id: 'workspace', label: 'Bot Computer' },
-  { id: 'host', label: 'This Mac' }
+  { id: 'workspace', label: 'Bot Computer' }
 ];
 
 const COMPUTER_MODE_NAMES = {
   off: 'Off',
   browser: 'Bot Computer',
   workspace: 'Bot Computer',
-  host: 'This Mac',
-  container: 'Container / SSH'
+  host: 'Bot Computer',
+  container: 'Bot Computer'
 };
 
 function friendlyComputerMode(mode) {

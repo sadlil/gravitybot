@@ -260,6 +260,7 @@ export function normalizeState(state) {
     if (b.computerOverride === undefined || (b.computerOverride && !COMPUTER_MODES.includes(b.computerOverride))) {
       b.computerOverride = null;
     }
+    if (b.handoffConversationId === undefined) b.handoffConversationId = null;
     if (b.notifications === undefined) b.notifications = true;
     if (b.onboardingDismissed === undefined) {
       b.onboardingDismissed = Boolean(b.instructions) || (b.messages || []).some((m) => m.role === 'user');

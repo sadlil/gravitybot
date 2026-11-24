@@ -63,6 +63,7 @@ export const COMPUTER_MODE_DETAILS = [
 ];
 
 const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg']);
+const HIDDEN_DRIVE_DIRS = new Set(['browser-profile']);
 const TEXT_EXTS = new Set([
   '.md', '.txt', '.json', '.jsonl', '.csv', '.tsv', '.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx',
   '.py', '.sh', '.zsh', '.yml', '.yaml', '.toml', '.ini', '.cfg', '.html', '.htm', '.css', '.sql', '.xml', '.log'
@@ -294,6 +295,10 @@ export function resolveSafeDrivePath({ botId, scope = 'bot', relPath = '' }) {
   }
 
   const normalizedRel = candidate === realRoot ? '' : relative(realRoot, candidate).split(sep).join('/');
+  const topSegment = normalizedRel.split('/')[0] || '';
+  if (HIDDEN_DRIVE_DIRS.has(topSegment)) {
+    throw new Error('Browser profile directory is managed internally and hidden from Bot Drive.');
+  }
   return { rootDir: realRoot, targetPath: candidate, relPath: normalizedRel };
 }
 
@@ -329,7 +334,7 @@ function walkDriveSummary(rootDir, maxVisited = 250) {
       continue;
     }
     for (const ent of entries) {
-      if (ent.name.startsWith('.')) continue;
+      if (ent.name.startsWith('.') || HIDDEN_DRIVE_DIRS.has(ent.name)) continue;
       if (++visited > maxVisited) break;
       const full = join(dir, ent.name);
       try {
@@ -354,7 +359,7 @@ export function listComputerFiles({ botId, scope = 'bot', subpath = '' } = {}) {
 
   const entries = [];
   for (const name of readdirSync(targetPath)) {
-    if (name.startsWith('.')) continue;
+    if (name.startsWith('.') || HIDDEN_DRIVE_DIRS.has(name)) continue;
     const childAbs = join(targetPath, name);
     try {
       const st = lstatSync(childAbs);

@@ -167,7 +167,13 @@ function handleSessionStartOrPreInvocation(eventType, payload) {
     }
   }
 
-  if (lastInput.includes('[GravityBot Active Identity:')) return {};
+  if (
+    lastInput.includes('[GravityBot Active Identity:') ||
+    lastInput.includes('<volatile_context_update ') ||
+    lastInput.includes('<context_refresh ')
+  ) {
+    return {};
+  }
   if (!shouldInject && !shouldInjectDelta && !shouldInjectVolatile) return {};
 
   const systemContext = shouldInject

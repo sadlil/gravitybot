@@ -18,6 +18,10 @@ const SUBAGENT_DONE_IDLE_MS = 6 * 1000;
 const SUBAGENT_DELIVERY_GRACE_MS = 15 * 1000;
 const SUBAGENT_RETRY_GRACE_MS = 95 * 1000;
 const SUBAGENT_STEP_STALE_MS = 5 * 60 * 1000;
+const TASK_INTERIM_RELEASE_MS = 12 * 1000;
+const TASK_LOG_IDLE_MS = 10 * 1000;
+const TASK_NO_LOG_GRACE_MS = 15 * 1000;
+const TASK_MAX_HOLD_MS = 30 * 1000;
 const transcriptCache = new Map();
 const MAX_TRANSCRIPT_CACHE = 64;
 
@@ -382,6 +386,41 @@ function inspectSubagentState(subId, parentConversationId, parentMtimeMs, nowMs 
   return { active: idleMs < SUBAGENT_STEP_STALE_MS, silentReply: null };
 }
 
+function inspectBackgroundTaskState(taskId, parentConversationId, parentMtimeMs, nowMs = Date.now(), hasInterimReply = false) {
+  const parentIdleMs = parentMtimeMs ? Math.max(0, nowMs - parentMtimeMs) : 0;
+  // Once the model already emitted an interim status message and paused, release after a brief window
+  // so continuous chat messages are never held behind long-running shell commands; late task wakeups
+  // still auto-enroll via continuationSource / isAsyncFollowUp when they finish.
+  if (hasInterimReply && parentIdleMs >= TASK_INTERIM_RELEASE_MS) {
+    return { active: false };
+  }
+  if (parentIdleMs >= TASK_MAX_HOLD_MS) {
+    return { active: false };
+  }
+
+  const raw = String(taskId || '').trim();
+  const slug = raw.includes('/') ? raw.split('/').pop() : raw;
+  if (slug && parentConversationId) {
+    for (const brainDir of getCandidateBrainDirs()) {
+      const logPath = join(brainDir, parentConversationId, '.system_generated', 'tasks', `${slug}.log`);
+      if (existsSync(logPath)) {
+        try {
+          const st = statSync(logPath);
+          const taskIdleMs = Math.max(0, nowMs - st.mtimeMs);
+          if (taskIdleMs >= TASK_LOG_IDLE_MS && parentIdleMs >= TASK_LOG_IDLE_MS) {
+            return { active: false };
+          }
+          return { active: true };
+        } catch {
+          return { active: false };
+        }
+      }
+    }
+  }
+
+  return { active: parentIdleMs < TASK_NO_LOG_GRACE_MS };
+}
+
 function isFollowUpTurnStep(step, currentTurn) {
   if (!step) return null;
   if (step.type === 'USER_INPUT') return { split: true, asyncFollowUp: false };
@@ -479,6 +518,15 @@ export function parseTranscriptTurns(conversationId, options = {}) {
     if (followUp?.split) {
       if (current) {
         current.hasPendingSubagents = false;
+        if (
+          !current.sawFinalStep &&
+          current.lastModelStepIndex < 0 &&
+          current.steps.length === 0 &&
+          !current.finalReply &&
+          !current.interimReply
+        ) {
+          current.coalescedIntoTurnIndex = turns.length;
+        }
       }
       awaitingSubagentSpawns = 0;
       pendingNonDaemonTaskCall = false;
@@ -489,7 +537,10 @@ export function parseTranscriptTurns(conversationId, options = {}) {
         userStepIndex: idx,
         maxStepIndex: idx,
         lastModelStepIndex: -1,
+        lastStepType: step.type,
         isAsyncFollowUp: Boolean(followUp.asyncFollowUp),
+        isCoalescedEmpty: false,
+        coalescedIntoTurnIndex: null,
         startedAt: step.created_at || null,
         finishedAt: null,
         steps: [],
@@ -499,6 +550,7 @@ export function parseTranscriptTurns(conversationId, options = {}) {
         pendingSubagentIds: [],
         pendingTaskIds: [],
         silentSubagentOutputs: [],
+        retryingNotice: null,
         computerTelemetry: {
           currentUrl: null,
           screenshotPath: null,
@@ -523,6 +575,7 @@ export function parseTranscriptTurns(conversationId, options = {}) {
     }
     if (!current) continue;
     if (idx > current.maxStepIndex) current.maxStepIndex = idx;
+    current.lastStepType = step.type;
 
     if (step.type === 'GENERIC') {
       if (awaitingSubagentSpawns > 0) {
@@ -546,6 +599,15 @@ export function parseTranscriptTurns(conversationId, options = {}) {
 
     if (step.type === 'SYSTEM_MESSAGE') {
       const sysContent = String(step.content || '');
+      if (
+        /All your subagents and background tasks have been stopped/i.test(sysContent) ||
+        /Tool execution was canceled/i.test(sysContent)
+      ) {
+        awaitingSubagentSpawns = 0;
+        pendingNonDaemonTaskCall = false;
+        pendingSubagentIds.clear();
+        pendingTaskIds.clear();
+      }
       const isLowPriority =
         sysContent.includes('BROWSER_HOST_FACTS') || /priority=MESSAGE_PRIORITY_LOW\b/i.test(sysContent);
       if (!isLowPriority) {
@@ -620,12 +682,16 @@ export function parseTranscriptTurns(conversationId, options = {}) {
       if (errText) {
         current.lastError = errText;
         current.hadReplyAfterError = false;
+        if (/\(attempt\s+\d+\)|UNAVAILABLE|503|overloaded|rate.?limit/i.test(errText)) {
+          current.retryingNotice = 'Model busy — retrying…';
+        }
       }
       continue;
     }
 
     if (step.source === 'MODEL' && step.type === 'PLANNER_RESPONSE') {
       current.lastModelStepIndex = idx;
+      current.retryingNotice = null;
       awaitingSubagentSpawns = 0;
       pendingNonDaemonTaskCall = false;
       const toolCalls = Array.isArray(step.tool_calls) ? step.tool_calls : [];
@@ -729,6 +795,7 @@ export function parseTranscriptTurns(conversationId, options = {}) {
 
   if (current && !current.sawFinalStep) {
     const activeSubagentIds = [];
+    const activeTaskIds = [];
     const silentSubagentOutputs = [];
     const nowMs = Date.now();
     for (const subId of pendingSubagentIds) {
@@ -739,11 +806,24 @@ export function parseTranscriptTurns(conversationId, options = {}) {
         silentSubagentOutputs.push({ subagentId: subId, reply: status.silentReply });
       }
     }
+    for (const taskId of pendingTaskIds) {
+      const taskStatus = inspectBackgroundTaskState(
+        taskId,
+        conversationId,
+        fileMtimeMs,
+        nowMs,
+        Boolean(current.interimReply)
+      );
+      if (taskStatus.active) {
+        activeTaskIds.push(taskId);
+      }
+    }
     current.pendingSubagentIds = activeSubagentIds;
-    current.pendingTaskIds = [...pendingTaskIds];
+    current.pendingTaskIds = activeTaskIds;
     current.silentSubagentOutputs = silentSubagentOutputs;
     current.hasPendingSubagents =
-      awaitingSubagentSpawns > 0 || activeSubagentIds.length > 0 || pendingTaskIds.size > 0;
+      awaitingSubagentSpawns > 0 || activeSubagentIds.length > 0 || activeTaskIds.length > 0;
+    current.transcriptIdleMs = fileMtimeMs ? Math.max(0, nowMs - fileMtimeMs) : 0;
   }
 
   if (allowInterimFinalize && current && !current.sawFinalStep && !current.hasPendingSubagents) {
@@ -756,6 +836,20 @@ export function parseTranscriptTurns(conversationId, options = {}) {
       current.finalReply = fallbackReply;
       current.finalStepIndex = current.interimStepIndex ?? current.maxStepIndex;
       current.finishedAt = current.interimFinishedAt || null;
+    }
+  }
+
+  for (let i = turns.length - 2; i >= 0; i--) {
+    const t = turns[i];
+    if (typeof t.coalescedIntoTurnIndex === 'number' && !t.sawFinalStep) {
+      const next = turns[t.coalescedIntoTurnIndex];
+      if (next?.sawFinalStep) {
+        t.sawFinalStep = true;
+        t.isCoalescedEmpty = true;
+        t.finalReply = '';
+        t.finalStepIndex = t.maxStepIndex;
+        t.finishedAt = next.finishedAt;
+      }
     }
   }
 

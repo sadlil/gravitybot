@@ -1401,18 +1401,58 @@ kbd {
 .gb-receipt-detail { font-size: 12px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gb-receipt-actions { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
 
-/* Subtle centered peer handoff divider */
-.gb-handoff-pill {
-  align-self: center;
+/* Compact teammate handoff card with full message/reply preview */
+.gb-handoff-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-card);
+  max-width: min(100%, 580px);
+  font-size: 13px;
+}
+.gb-handoff-card.is-incoming {
+  border-left: 3px solid var(--accent, #6366f1);
+}
+.gb-handoff-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.gb-handoff-meta {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 12px;
+  color: var(--text-2);
+  font-size: 12px;
+  min-width: 0;
+}
+.gb-handoff-verb {
+  color: var(--text-3);
+}
+.gb-handoff-body {
+  color: var(--text-1);
+  font-size: 13px;
+  line-height: 1.48;
+  overflow-wrap: anywhere;
+}
+.gb-handoff-body p:last-child {
+  margin-bottom: 0;
+}
+.gb-handoff-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
   border-radius: 99px;
   border: none;
   background: transparent;
   color: var(--text-3);
-  font-size: 12.5px;
+  font-size: 12px;
+  flex-shrink: 0;
   transition: background 110ms ease, color 110ms ease;
 }
 .gb-handoff-pill:hover { background: var(--bg-hover); color: var(--text-2); }

@@ -980,3 +980,292 @@ test('subagent Stop hook, GravityBot Subagent Callback continuation, idle approv
   assert.equal(findBot(loadState(), bot.id).status, 'idle');
   assert.equal(findBot(loadState(), bot.id).computer.status, 'idle');
 });
+
+test('continuous messages release long background shell tasks cleanly, deliver late task callbacks, and coalesce rapid inputs without hanging', () => {
+  const { runHook } = awaitSyncHook();
+  const { result: bot } = upsertBot({ name: 'PulseContinuous', instructions: 'Run diagnostics and answer follow-ups.' });
+  const convId = '6e4d0429-aaaa-4a71-817f-44b71be9fc11';
+  const logsDir = join(env.brainDir, convId, '.system_generated', 'logs');
+  const tasksDir = join(env.brainDir, convId, '.system_generated', 'tasks');
+  mkdirSync(logsDir, { recursive: true });
+  mkdirSync(tasksDir, { recursive: true });
+  const transcriptFile = join(logsDir, 'transcript_full.jsonl');
+  const taskLogFile = join(tasksDir, 'task-2.log');
+  writeFileSync(taskLogFile, 'PING 1.1.1.1: 64 bytes...\n', 'utf-8');
+
+  const startIso = new Date(Date.now() - 20_000).toISOString();
+  const { result: act1 } = appendMessage(bot.id, {
+    role: 'activity',
+    fromBotId: bot.id,
+    text: '',
+    conversationId: convId,
+    activity: { state: 'working', startedAt: startIso, finishedAt: null, steps: [] }
+  });
+
+  mutateState((s) => {
+    const b = findBot(s, bot.id);
+    b.activeConversationId = convId;
+    b.status = 'working';
+    const binding = bindConversation(convId, { botId: bot.id, kind: 'direct', transcriptPath: transcriptFile }).result;
+    binding.turns = [
+      {
+        id: 'turn_bg_cmd_1',
+        expectedTurnIndex: 0,
+        afterStepIndex: -1,
+        activityMsgId: act1.id,
+        targetThreadId: bot.id,
+        targetType: 'bot',
+        botId: bot.id,
+        startedAt: startIso,
+        status: 'running',
+        syncedStepCount: 0
+      }
+    ];
+  });
+
+  const baseLines = [
+    JSON.stringify({ step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', content: 'Run longer diagnostic shells' }),
+    JSON.stringify({
+      step_index: 1,
+      source: 'MODEL',
+      type: 'PLANNER_RESPONSE',
+      status: 'DONE',
+      tool_calls: [{ name: 'run_command', args: { CommandLine: '"ping -c 5 1.1.1.1 && iostat -c 3 1"', toolSummary: '"Run diagnostics"' } }]
+    }),
+    JSON.stringify({
+      step_index: 2,
+      source: 'MODEL',
+      type: 'GENERIC',
+      status: 'RUNNING',
+      content: `Tool is running as a background task with task id: ${convId}/task-2`
+    }),
+    JSON.stringify({
+      step_index: 3,
+      source: 'MODEL',
+      type: 'PLANNER_RESPONSE',
+      status: 'DONE',
+      content: 'Running the longer diagnostic commands now — I will share the results once it finishes.'
+    })
+  ];
+  writeFileSync(transcriptFile, `${baseLines.join('\n')}\n`, 'utf-8');
+
+  // Immediately on Stop, task-2 is fresh so interim reply waits briefly
+  runHook('Stop', { conversationId: convId, transcriptPath: transcriptFile });
+  assert.equal(loadState().conversationBindings[convId].turns[0].status, 'running');
+  assert.ok(loadState().conversationBindings[convId].turns[0].awaitingAsyncAt);
+
+  // Once 13s elapse with no wakeup, interim reply releases so continuous messages are unblocked
+  const thirteenSecAgo = new Date(Date.now() - 13_000);
+  utimesSync(transcriptFile, thirteenSecAgo, thirteenSecAgo);
+  syncPendingTurns();
+  mutateState((s) => {
+    const t = s.conversationBindings[convId].turns[0];
+    if (t.stopSeenAt) t.stopSeenAt = new Date(Date.now() - 10_000).toISOString();
+  });
+  syncPendingTurns();
+
+  let pulseBot = findBot(loadState(), bot.id);
+  assert.equal(loadState().conversationBindings[convId].turns[0].status, 'done');
+  assert.equal(pulseBot.status, 'idle');
+  assert.match(pulseBot.messages.at(-1).text, /Running the longer diagnostic commands now/);
+
+  // User sends continuous message #2 and #3 back-to-back (coalesced into one model response)
+  const contIso1 = new Date().toISOString();
+  const contIso2 = new Date(Date.now() + 500).toISOString();
+  const { result: act2 } = appendMessage(bot.id, {
+    role: 'activity',
+    fromBotId: bot.id,
+    text: '',
+    conversationId: convId,
+    activity: { state: 'working', startedAt: contIso1, finishedAt: null, steps: [] }
+  });
+  const { result: act3 } = appendMessage(bot.id, {
+    role: 'activity',
+    fromBotId: bot.id,
+    text: '',
+    conversationId: convId,
+    activity: { state: 'working', startedAt: contIso2, finishedAt: null, steps: [] }
+  });
+  mutateState((s) => {
+    findBot(s, bot.id).status = 'working';
+    s.conversationBindings[convId].turns.push(
+      {
+        id: 'turn_cont_2',
+        expectedTurnIndex: 1,
+        afterStepIndex: 3,
+        activityMsgId: act2.id,
+        targetThreadId: bot.id,
+        targetType: 'bot',
+        botId: bot.id,
+        startedAt: contIso1,
+        status: 'running',
+        syncedStepCount: 0
+      },
+      {
+        id: 'turn_cont_3',
+        expectedTurnIndex: 2,
+        afterStepIndex: 3,
+        activityMsgId: act3.id,
+        targetThreadId: bot.id,
+        targetType: 'bot',
+        botId: bot.id,
+        startedAt: contIso2,
+        status: 'running',
+        syncedStepCount: 0
+      }
+    );
+  });
+
+  const contLines = [
+    ...baseLines,
+    JSON.stringify({
+      step_index: 4,
+      source: 'SYSTEM',
+      type: 'SYSTEM_MESSAGE',
+      content: '[Message] timestamp=2026-11-24T21:49:00Z sender=system priority=MESSAGE_PRIORITY_HIGH content=Quick check 1'
+    }),
+    JSON.stringify({
+      step_index: 5,
+      source: 'SYSTEM',
+      type: 'SYSTEM_MESSAGE',
+      content: '[Message] timestamp=2026-11-24T21:49:01Z sender=system priority=MESSAGE_PRIORITY_HIGH content=Quick check 2'
+    }),
+    JSON.stringify({
+      step_index: 6,
+      source: 'MODEL',
+      type: 'PLANNER_RESPONSE',
+      status: 'DONE',
+      content: 'Handled both quick checks cleanly.'
+    })
+  ];
+  writeFileSync(transcriptFile, `${contLines.join('\n')}\n`, 'utf-8');
+  syncPendingTurns();
+
+  pulseBot = findBot(loadState(), bot.id);
+  assert.equal(loadState().conversationBindings[convId].turns[1].status, 'done');
+  assert.equal(loadState().conversationBindings[convId].turns[2].status, 'done');
+  assert.equal(pulseBot.status, 'idle');
+  assert.equal(pulseBot.messages.find((m) => m.id === act2.id).activity.state, 'done');
+  assert.equal(pulseBot.messages.find((m) => m.id === act3.id).activity.state, 'done');
+  assert.equal(
+    pulseBot.messages.filter((m) => m.role === 'bot' && m.text === 'Handled both quick checks cleanly.').length,
+    1
+  );
+
+  // Later, background task-2 finishes and sends its async wakeup — auto-enrolled and delivered!
+  const lateTaskLines = [
+    ...contLines,
+    JSON.stringify({
+      step_index: 7,
+      source: 'SYSTEM',
+      type: 'SYSTEM_MESSAGE',
+      content: `[Message] timestamp=2026-11-24T21:49:30Z sender=${convId}/task-2 priority=MESSAGE_PRIORITY_HIGH content=Benchmark complete: 500k hashes in 0.41s`
+    }),
+    JSON.stringify({
+      step_index: 8,
+      source: 'MODEL',
+      type: 'PLANNER_RESPONSE',
+      status: 'DONE',
+      content: 'Diagnostic benchmark finished: **500k SHA-256 hashes in 0.41s**.'
+    })
+  ];
+  writeFileSync(transcriptFile, `${lateTaskLines.join('\n')}\n`, 'utf-8');
+  syncPendingTurns();
+
+  pulseBot = findBot(loadState(), bot.id);
+  assert.equal(pulseBot.status, 'idle');
+  assert.match(pulseBot.messages.at(-1).text, /500k SHA-256 hashes in 0\.41s/);
+});
+
+let cachedRunHook = null;
+const { runHook: importedRunHook } = await import('../src/hooks/lifecycle.mjs');
+cachedRunHook = importedRunHook;
+function awaitSyncHook() {
+  return { runHook: cachedRunHook };
+}
+
+test('bot-to-bot handoffs and delegated tasks propagate replies back to the calling Bot and render full handoff text in Studio UI', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { result: atlas } = upsertBot({ name: 'AtlasCoord', instructions: 'Coordinate teammates.' });
+  const { result: pixel } = upsertBot({ name: 'PixelWorker', instructions: 'Check system status and time.' });
+
+  // Give Pixel an existing direct user conversation to ensure handoffs do not clobber activeConversationId
+  mutateState((s) => {
+    findBot(s, pixel.id).activeConversationId = 'conv-user-direct-pixel';
+  });
+
+  // 1. Bot-to-bot handoff (expectReply: true) wakes Pixel AND propagates Pixel's reply back to wake AtlasCoord
+  const handoff = await handoffBetweenBots({
+    fromBotId: atlas.id,
+    toBotId: pixel.id,
+    message: 'Please check the current UTC time and reply back.',
+    expectReply: true
+  });
+  assert.equal(handoff.ok, true);
+  await wait(240);
+
+  let s1 = loadState();
+  let atlasAfterHandoff = findBot(s1, atlas.id);
+  let pixelAfterHandoff = findBot(s1, pixel.id);
+  assert.equal(pixelAfterHandoff.activeConversationId, 'conv-user-direct-pixel');
+  assert.ok(pixelAfterHandoff.handoffConversationId);
+  assert.equal(atlasAfterHandoff.status, 'idle');
+  assert.equal(pixelAfterHandoff.status, 'idle');
+  // Atlas has both the incoming handoff card AND a propagated role:'bot' reply in Atlas's chat
+  assert.ok(atlasAfterHandoff.messages.some((m) => m.role === 'handoff' && m.direction === 'incoming' && m.isReply === true));
+  assert.ok(
+    atlasAfterHandoff.messages.some((m) => m.role === 'bot' && m.fromBotId === atlas.id && /Teammate reply from PixelWorker|PixelWorker/i.test(m.text)),
+    'Calling Bot wakes up and posts propagated teammate reply in its own chat'
+  );
+
+  // 2. Bot-to-bot delegated task (bot_delegate_task) wakes AtlasCoord when PixelWorker completes the subthread
+  const beforeBotMsgCount = atlasAfterHandoff.messages.filter((m) => m.role === 'bot').length;
+  const delegated = await delegateTaskToSubthread({
+    botId: pixel.id,
+    fromBotId: atlas.id,
+    originThreadId: atlas.id,
+    title: 'Check UTC Clock',
+    prompt: 'Return exact UTC timestamp.'
+  });
+  assert.equal(delegated.ok, true);
+  await wait(240);
+
+  let s2 = loadState();
+  let atlasAfterDelegate = findBot(s2, atlas.id);
+  const taskCard = atlasAfterDelegate.messages.find((m) => m.id === delegated.linkMessage.id);
+  assert.equal(taskCard.taskStatus, 'completed');
+  assert.ok(taskCard.summary.length > 0);
+  assert.ok(
+    atlasAfterDelegate.messages.filter((m) => m.role === 'bot').length > beforeBotMsgCount,
+    'Delegating Bot automatically receives completion callback and posts to origin chat'
+  );
+
+  // 3. Studio chat.js renderHandoffCard renders full markdown text instead of hiding m.text
+  const chatSrc = readFileSync(join(process.cwd(), 'sidecars', 'studio', 'public', 'js', 'chat.js'), 'utf-8');
+  const buildHandoffRenderer = new Function(
+    'getBot',
+    'mascotSvg',
+    'esc',
+    'renderMd',
+    `${chatSrc}\nreturn renderHandoffCard;`
+  );
+  const renderHandoffCard = buildHandoffRenderer(
+    (id) => (id === pixel.id ? { id: pixel.id, name: 'PixelWorker', mascot: 'orb', color: '#10B981' } : null),
+    () => '<svg></svg>',
+    (v) => String(v ?? ''),
+    (md) => `<p>${md}</p>`
+  );
+  const renderedHtml = renderHandoffCard({
+    id: 'msg_h1',
+    role: 'handoff',
+    direction: 'incoming',
+    isReply: true,
+    fromBotId: pixel.id,
+    toBotId: atlas.id,
+    text: 'UTC is 2026-11-24 21:27:06'
+  });
+  assert.match(renderedHtml, /Reply from/);
+  assert.match(renderedHtml, /PixelWorker/);
+  assert.match(renderedHtml, /gb-handoff-body/);
+  assert.match(renderedHtml, /UTC is 2026-11-24 21:27:06/);
+});

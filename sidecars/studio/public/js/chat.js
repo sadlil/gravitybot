@@ -218,11 +218,6 @@ function renderChatHead() {
       statusEl.textContent = 'Working…';
       statusEl.classList.add('working');
       statusEl.hidden = false;
-      if (headWatchBtn && compMode !== 'off') {
-        headWatchBtn.dataset.watchComp = ownerBot.id;
-        headWatchBtn.innerHTML = `<span class="gb-comp-live-dot"></span><span>Computer</span>${iconSvg('expand', 10)}`;
-        headWatchBtn.hidden = false;
-      }
     }
   }
 
@@ -323,7 +318,7 @@ function renderComputerRunChip(bot, { activity = null, overrideMode = null, comp
   `;
 }
 
-function renderActivityRow(m) {
+function renderActivityRow(m, { allowCompChip = true } = {}) {
   const act = m.activity || {};
   const working = act.state === 'working';
   const failed = act.state === 'failed';
@@ -339,7 +334,8 @@ function renderActivityRow(m) {
   const threadOverride = cur && cur.type !== 'group' ? cur.item.computerOverride : null;
   const actBot = m.fromBotId ? getBot(m.fromBotId) : (cur?.bot || (cur?.type === 'bot' ? cur.item : null));
   const effMode = threadOverride || actBot?.computer?.mode || 'workspace';
-  const showCompViewport = Boolean(working && actBot && effMode !== 'off');
+  const isPureHandoffRelay = act.trigger === 'handoff_reply' && !steps.some((s) => s.kind === 'browser' || s.kind === 'command');
+  const showCompViewport = Boolean(allowCompChip && working && !isPureHandoffRelay && actBot && effMode !== 'off');
   return `
     <div class="gb-activity-card ${working ? 'is-working' : ''}">
       <button type="button" class="gb-act-head" data-toggle-act="${esc(m.id)}" aria-expanded="${open}">
@@ -554,30 +550,49 @@ function renderErrorEventCard(m) {
   `;
 }
 
-function renderHandoffCard(m) {
-  const from = getBot(m.fromBotId);
-  const to = getBot(m.toBotId);
-  const outgoing = m.direction === 'outgoing';
-  const peer = outgoing ? to : from;
-  const peerName = peer?.name || (outgoing ? m.toBotId : m.fromBotId) || 'Teammate';
-  const actionLabel = outgoing ? 'Message sent to' : 'Message received from';
+function renderHandoffPeerLink(peerId, fallbackName = 'Teammate') {
+  const peer = peerId ? getBot(peerId) : null;
+  const label = peer?.name || fallbackName || 'Teammate';
+  if (!peer) return `<span class="gb-handoff-bot-pill is-static">${esc(label)}</span>`;
+  return `<button type="button" class="gb-handoff-bot-link" data-jump-thread="${esc(peer.id)}">${mascotSvg(peer.mascot, peer.color, 15)}<span>${esc(label)}</span></button>`;
+}
+
+function renderHandoffSummaryLine(direction, items) {
+  const outgoing = direction === 'outgoing';
+  const verb = outgoing ? 'Message sent to' : 'Message received from';
+  const dirIcon = outgoing ? iconSvg('sendOut', 11) : iconSvg('inboxIn', 11);
+  const seen = new Set();
+  const peers = [];
+  for (const m of items) {
+    const peerId = outgoing ? m.toBotId : m.fromBotId;
+    const key = peerId || m.id;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    peers.push(renderHandoffPeerLink(peerId, peerId || 'Teammate'));
+  }
   return `
-    <div class="gb-handoff-card ${outgoing ? 'is-outgoing' : 'is-incoming'}" data-msg-id="${esc(m.id)}">
-      <div class="gb-handoff-head">
-        <span class="gb-handoff-meta">
-          ${peer ? mascotSvg(peer.mascot, peer.color, 15) : ''}
-          <span class="gb-handoff-verb">${esc(actionLabel)}</span>
-          <strong>${esc(peerName)}</strong>
-        </span>
-        ${
-          peer
-            ? `<button type="button" class="gb-handoff-pill" data-jump-thread="${esc(peer.id)}"><span>Open chat →</span></button>`
-            : ''
-        }
-      </div>
-      ${m.text ? `<div class="gb-handoff-body gb-md" dir="auto">${renderMd(m.text)}</div>` : ''}
+    <div class="gb-handoff-row ${outgoing ? 'is-outgoing' : 'is-incoming'}">
+      <span class="gb-handoff-label">
+        <span class="gb-handoff-dir-badge" aria-hidden="true">${dirIcon}</span>
+        <span class="gb-handoff-verb">${esc(verb)}</span>
+      </span>
+      <span class="gb-handoff-peers">${peers.join('')}</span>
     </div>
   `;
+}
+
+function renderHandoffCard(m) {
+  return renderHandoffGroup([m]);
+}
+
+function renderHandoffGroup(items) {
+  if (!items || !items.length) return '';
+  const outgoing = items.filter((m) => m.direction === 'outgoing');
+  const incoming = items.filter((m) => m.direction !== 'outgoing');
+  const rows = [];
+  if (outgoing.length) rows.push(renderHandoffSummaryLine('outgoing', outgoing));
+  if (incoming.length) rows.push(renderHandoffSummaryLine('incoming', incoming));
+  return `<div class="gb-handoff-card ${rows.length > 1 ? 'is-group' : ''}">${rows.join('')}</div>`;
 }
 
 function renderTaskLinkCard(m) {
@@ -722,11 +737,32 @@ function renderTranscript(forceScroll = false) {
   const isTextMsg = (m) => m && (m.role === 'user' || m.role === 'bot' || m.role === 'assistant');
   const senderKey = (m) => (m?.role === 'user' ? 'user' : `bot:${m?.fromBotId || ownerBot?.id || ''}`);
 
+  const isSilentHandoffDoneActivity = (msg, msgIdx) => {
+    if (!msg || msg.role !== 'activity') return false;
+    const st = msg.activity?.state;
+    if (st !== 'done') return false;
+    if (msg.activity?.trigger === 'handoff_reply' || msg.activity?.trigger === 'handoff') return true;
+    const prevMsg = msgIdx > 0 ? msgs[msgIdx - 1] : null;
+    if (prevMsg && prevMsg.role === 'handoff' && prevMsg.direction === 'incoming') return true;
+    return false;
+  };
+
+  // Only show the live Computer viewport chip once per Bot (on its latest working activity card)
+  const latestWorkingActByBot = new Map();
+  for (let i = 0; i < msgs.length; i++) {
+    const m = msgs[i];
+    if (m?.role === 'activity' && m.activity?.state === 'working') {
+      const bKey = m.fromBotId || ownerBot?.id || '_';
+      latestWorkingActByBot.set(bKey, m.id);
+    }
+  }
+
   let html = '';
   let lastDay = '';
 
   for (let idx = 0; idx < msgs.length; idx++) {
     const m = msgs[idx];
+    if (isSilentHandoffDoneActivity(m, idx)) continue;
     if (idx === dividerIdx) html += `<div class="gb-unread-divider"><span>New messages</span></div>`;
     const dk = m.timestamp ? new Date(m.timestamp).toDateString() : '';
     const newDay = Boolean(dk && dk !== lastDay);
@@ -735,13 +771,31 @@ function renderTranscript(forceScroll = false) {
       lastDay = dk;
     }
 
-    if (m.role === 'activity') { html += renderActivityRow(m); continue; }
+    if (m.role === 'activity') {
+      const bKey = m.fromBotId || ownerBot?.id || '_';
+      html += renderActivityRow(m, { allowCompChip: latestWorkingActByBot.get(bKey) === m.id });
+      continue;
+    }
     if (m.role === 'approval') { html += renderApprovalCard(m); continue; }
     if (m.role === 'takeover') { html += renderTakeoverCard(m); continue; }
     if (m.role === 'question') { html += renderQuestionCard(m); continue; }
     if (m.role === 'task_link') { html += renderTaskLinkCard(m); continue; }
     if (m.role === 'receipt') { html += renderReceiptCard(m); continue; }
-    if (m.role === 'handoff') { html += renderHandoffCard(m); continue; }
+    if (m.role === 'handoff') {
+      const batch = [m];
+      while (idx + 1 < msgs.length) {
+        const nxt = msgs[idx + 1];
+        if (!nxt || idx + 1 === dividerIdx) break;
+        if (isSilentHandoffDoneActivity(nxt, idx + 1)) { idx++; continue; }
+        if (nxt.role !== 'handoff') break;
+        const ndk = nxt.timestamp ? new Date(nxt.timestamp).toDateString() : '';
+        if (ndk && ndk !== lastDay) break;
+        batch.push(nxt);
+        idx++;
+      }
+      html += renderHandoffGroup(batch);
+      continue;
+    }
     if (m.role === 'event') {
       if (m.kind === 'error') {
         html += renderErrorEventCard(m);

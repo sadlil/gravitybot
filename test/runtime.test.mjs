@@ -1211,8 +1211,9 @@ test('bot-to-bot handoffs and delegated tasks propagate replies back to the call
   assert.ok(pixelAfterHandoff.handoffConversationId);
   assert.equal(atlasAfterHandoff.status, 'idle');
   assert.equal(pixelAfterHandoff.status, 'idle');
-  // Atlas has both the incoming handoff card AND a propagated role:'bot' reply in Atlas's chat
+  // Atlas has both the incoming handoff card AND a propagated role:'bot' reply in Atlas's chat (with no Done activity card)
   assert.ok(atlasAfterHandoff.messages.some((m) => m.role === 'handoff' && m.direction === 'incoming' && m.isReply === true));
+  assert.ok(!atlasAfterHandoff.messages.some((m) => m.role === 'activity'));
   assert.ok(
     atlasAfterHandoff.messages.some((m) => m.role === 'bot' && m.fromBotId === atlas.id && /Teammate reply from PixelWorker|PixelWorker/i.test(m.text)),
     'Calling Bot wakes up and posts propagated teammate reply in its own chat'
@@ -1240,22 +1241,29 @@ test('bot-to-bot handoffs and delegated tasks propagate replies back to the call
     'Delegating Bot automatically receives completion callback and posts to origin chat'
   );
 
-  // 3. Studio chat.js renderHandoffCard renders full markdown text instead of hiding m.text
+  // 3. Studio chat.js renderHandoffCard & renderHandoffGroup render centered summary with clickable Bot names
   const chatSrc = readFileSync(join(process.cwd(), 'sidecars', 'studio', 'public', 'js', 'chat.js'), 'utf-8');
   const buildHandoffRenderer = new Function(
     'getBot',
     'mascotSvg',
+    'iconSvg',
     'esc',
     'renderMd',
-    `${chatSrc}\nreturn renderHandoffCard;`
+    `${chatSrc}\nreturn { renderHandoffCard, renderHandoffGroup };`
   );
-  const renderHandoffCard = buildHandoffRenderer(
-    (id) => (id === pixel.id ? { id: pixel.id, name: 'PixelWorker', mascot: 'orb', color: '#10B981' } : null),
+  const { renderHandoffCard, renderHandoffGroup } = buildHandoffRenderer(
+    (id) =>
+      id === pixel.id
+        ? { id: pixel.id, name: 'PixelWorker', mascot: 'orb', color: '#10B981' }
+        : id === 'bot-vera'
+          ? { id: 'bot-vera', name: 'Vera', mascot: 'nova', color: '#3B82F6' }
+          : null,
+    () => '<svg></svg>',
     () => '<svg></svg>',
     (v) => String(v ?? ''),
     (md) => `<p>${md}</p>`
   );
-  const renderedIncoming = renderHandoffCard({
+  const incomingMsg = {
     id: 'msg_h1',
     role: 'handoff',
     direction: 'incoming',
@@ -1263,20 +1271,40 @@ test('bot-to-bot handoffs and delegated tasks propagate replies back to the call
     fromBotId: pixel.id,
     toBotId: atlas.id,
     text: 'UTC is 2026-11-24 21:27:06'
-  });
-  assert.match(renderedIncoming, /Message received from/);
-  assert.match(renderedIncoming, /PixelWorker/);
-  assert.match(renderedIncoming, /gb-handoff-body/);
-  assert.match(renderedIncoming, /UTC is 2026-11-24 21:27:06/);
-
-  const renderedOutgoing = renderHandoffCard({
+  };
+  const outgoingMsg = {
     id: 'msg_h2',
     role: 'handoff',
     direction: 'outgoing',
     fromBotId: atlas.id,
     toBotId: pixel.id,
     text: 'Please check UTC time'
-  });
+  };
+  const outgoingMsg2 = {
+    id: 'msg_h3',
+    role: 'handoff',
+    direction: 'outgoing',
+    fromBotId: atlas.id,
+    toBotId: 'bot-vera',
+    text: 'Check PRs'
+  };
+  const renderedIncoming = renderHandoffCard(incomingMsg);
+  assert.match(renderedIncoming, /Message received from/);
+  assert.match(renderedIncoming, /data-jump-thread="[^"]*pixel/i);
+  assert.doesNotMatch(renderedIncoming, /Open chat/);
+  assert.doesNotMatch(renderedIncoming, /UTC is 2026-11-24 21:27:06/);
+
+  const renderedOutgoing = renderHandoffCard(outgoingMsg);
   assert.match(renderedOutgoing, /Message sent to/);
   assert.match(renderedOutgoing, /PixelWorker/);
+  assert.doesNotMatch(renderedOutgoing, /Open chat/);
+  assert.doesNotMatch(renderedOutgoing, /Please check UTC time/);
+
+  const groupedHtml = renderHandoffGroup([outgoingMsg, outgoingMsg2, incomingMsg]);
+  assert.match(groupedHtml, /gb-handoff-card is-group/);
+  assert.match(groupedHtml, /Message sent to/);
+  assert.match(groupedHtml, /PixelWorker[\s\S]*Vera/);
+  assert.match(groupedHtml, /gb-handoff-dir-badge/);
+  assert.match(groupedHtml, /Message received from/);
+  assert.equal((groupedHtml.match(/gb-handoff-row/g) || []).length, 2);
 });

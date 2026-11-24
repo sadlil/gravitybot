@@ -2,7 +2,7 @@
 
 ## 1. MCP Tools (`gravitybot_mcp`)
 
-All 31 tools are registered via `mcp_config.json` over JSON-RPC 2.0 stdio:
+All 32 tools are registered via `mcp_config.json` over JSON-RPC 2.0 stdio:
 
 | Tool | Purpose |
 | :--- | :--- |
@@ -12,6 +12,7 @@ All 31 tools are registered via `mcp_config.json` over JSON-RPC 2.0 stdio:
 | `bot_delete` | Deletes a Bot and cleans up its routines, approvals, takeovers, and bindings (gated by Auto-Review). |
 | `bot_computer_configure` | Configures a Bot's `"Works on"` computer mode (`off`, `browser`, `workspace`, `host`, `container`), `allowedPaths`, or `containerTarget` with reversible Undo receipts (privilege escalations pause for Auto-Review). |
 | `bot_computer_files` | Lists, reads, writes, deletes, copies, or stages browser-upload files across a Bot's Private Drive (`scope: "bot"`) and the Shared Team Drive (`scope: "shared"`). |
+| `bot_computer_exec` | Executes a shell command inside the Bot's OS-sandboxed environment (macOS Seatbelt, Linux `bwrap`, or Windows restricted shell) confined to Bot Drive and Shared Team Drive. |
 | `bot_browser` | Drives the Bot's dedicated Chrome CDP browser (`open`, `snapshot`, `click`, `dblclick`, `type`, `press`, `scroll`, `back`, `forward`, `reload`, `tabs`, `new_tab`, `switch_tab`, `status`, `close`) headless without requiring an Antigravity Hub window, sharing the live viewport with Studio's Computer Window. |
 | `bot_section_upsert` / `bot_section_delete` | Creates, renames, sets shared instructions/lead Bot, collapses, or removes sidebar sections. |
 | `bot_memory_add` / `bot_memory_search` / `bot_memory_delete` | Manages per-Bot durable memories (`preference`, `rule`, `fact`, optional `topic` and `expiresAt`) and searches across all tiers using BM25 ranking. |

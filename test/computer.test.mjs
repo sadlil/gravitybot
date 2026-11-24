@@ -46,6 +46,75 @@ test('bundled Studio frontend JS compiles cleanly with Computer tab, Computer wi
   assert.match(bundled, /renderTakeoverCard/);
   assert.match(bundled, /openComputerWindow/);
   assert.match(bundled, /drawerCompMode/);
+  assert.match(bundled, /renderComputerRunChip/);
+  assert.match(bundled, /syncMiniComputerViewports/);
+  assert.match(bundled, /btnExpandComputerWin/);
+  assert.doesNotMatch(bundled, />Upcoming</);
+  assert.doesNotMatch(bundled, /Files &amp; links/);
+
+  // Verify live Computer chip renders compact button + mini viewport when running and hides when idle/off
+  const iconsSrc = readFileSync(join(process.cwd(), 'sidecars', 'studio', 'public', 'js', 'icons.js'), 'utf-8');
+  const mdSrc = readFileSync(join(process.cwd(), 'sidecars', 'studio', 'public', 'js', 'markdown.js'), 'utf-8');
+  const chatSrc = readFileSync(join(process.cwd(), 'sidecars', 'studio', 'public', 'js', 'chat.js'), 'utf-8');
+  const workingBot = {
+    id: 'bot-atlas',
+    name: 'Atlas',
+    status: 'working',
+    statusText: 'Checking docs',
+    computer: {
+      mode: 'workspace',
+      status: 'working',
+      currentUrl: 'https://www.example.com/pricing',
+      lastScreenPath: '/tmp/frame.jpg',
+      screenHistory: [],
+      recentCommands: []
+    },
+    messages: []
+  };
+  const evalChat = new Function(
+    'snapshot',
+    'ui',
+    'getSelected',
+    'getBot',
+    'getBots',
+    'getGroups',
+    'pendingApprovalsForBot',
+    'withTokenUrl',
+    `${iconsSrc}\n${mdSrc}\n${chatSrc}\nreturn { renderComputerRunChip, renderActivityRow };`
+  );
+  const { renderComputerRunChip, renderActivityRow } = evalChat(
+    { takeovers: [], approvals: [], skills: [] },
+    { expandedAct: new Set(), miniCompFrames: {} },
+    () => ({ type: 'bot', item: workingBot, bot: workingBot }),
+    (id) => (id === 'bot-atlas' ? workingBot : null),
+    () => [workingBot],
+    () => [],
+    () => [],
+    (u) => u
+  );
+  const chipHtml = renderComputerRunChip(workingBot, { compact: true });
+  assert.match(chipHtml, /<button[\s\S]*class="gb-comp-chip is-compact\s*"/);
+  assert.match(chipHtml, /data-watch-comp="bot-atlas"/);
+  assert.match(chipHtml, /class="gb-comp-chip-vp"/);
+  assert.match(chipHtml, /class="gb-comp-mini-img"[\s\S]*alt=""/);
+  assert.match(chipHtml, /example\.com\/pricing/);
+
+  const actWorkingHtml = renderActivityRow({
+    id: 'act-1',
+    role: 'activity',
+    fromBotId: 'bot-atlas',
+    activity: { state: 'working', steps: [{ id: 's1', kind: 'browser', label: 'Opened pricing' }] }
+  });
+  assert.match(actWorkingHtml, /class="gb-act-comp-slot"/);
+  assert.match(actWorkingHtml, /class="gb-comp-chip-vp"/);
+
+  const actDoneHtml = renderActivityRow({
+    id: 'act-2',
+    role: 'activity',
+    fromBotId: 'bot-atlas',
+    activity: { state: 'done', startedAt: '2026-11-24T20:00:00Z', finishedAt: '2026-11-24T20:00:04Z', steps: [] }
+  });
+  assert.doesNotMatch(actDoneHtml, /gb-act-comp-slot/);
 });
 
 test('Bot Drive & Shared Team Drive confine paths, copy across scopes, and stage browser uploads', () => {

@@ -416,3 +416,103 @@ test('Antigravity UI components render natively and self-referential GravityBot 
   const preview = stripMd('<plugin-card catalog-id="antigravity-plugins-official/plugin/gdocs"></plugin-card>\n[Open GravityBot Studio](sidecar://gravitybot/studio/)');
   assert.equal(preview, '[Plugin: Google Docs]');
 });
+
+test('Studio SSE broadcasts out-of-process state updates and chat busy helper releases finished activity threads', async () => {
+  const { writeFileSync } = await import('node:fs');
+  const token = 'test-sse-token';
+  const studio = createStudioServer({ port: 0, token });
+  const { port } = await studio.start(0);
+  const base = `http://127.0.0.1:${port}`;
+
+  try {
+    // Open SSE stream and capture emitted version events
+    const ac = new AbortController();
+    const res = await fetch(`${base}/api/events?token=${token}`, { signal: ac.signal });
+    assert.equal(res.status, 200);
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    // Read initial version event
+    const firstChunk = await reader.read();
+    buffer += decoder.decode(firstChunk.value, { stream: true });
+    assert.match(buffer, /event:\s*version/);
+
+    // Simulate an out-of-process Stop hook mutating gravitybot_state.json on disk directly
+    const statePath = join(env.dataDir, 'gravitybot_state.json');
+    const diskState = JSON.parse(readFileSync(statePath, 'utf-8'));
+    const bumpedVersion = (Number(diskState.version) || 1) + 50;
+    diskState.version = bumpedVersion;
+    writeFileSync(statePath, JSON.stringify(diskState, null, 2) + '\n', 'utf-8');
+
+    // External state watcher in server.mjs should push the new version over SSE within ~1.2s
+    const pushedNewVersion = await Promise.race([
+      (async () => {
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) return false;
+          buffer += decoder.decode(value, { stream: true });
+          if (buffer.includes(`"version":${bumpedVersion}`)) return true;
+        }
+      })(),
+      wait(2600).then(() => false)
+    ]);
+    ac.abort();
+    assert.equal(pushedNewVersion, true, 'SSE stream broadcasts out-of-process state version updates');
+
+    // Verify GET /api/bootstrap?sync=1 works cleanly
+    const syncSnap = await fetch(`${base}/api/bootstrap?sync=1`, {
+      headers: { 'X-Sidecar-Token': token }
+    }).then((r) => r.json());
+    assert.ok(syncSnap.version >= bumpedVersion);
+  } finally {
+    await studio.stop();
+  }
+
+  // Verify chat.js isThreadBusy releases a thread whose activity cards are all 'done'
+  const chatSrc = readFileSync(join(process.cwd(), 'sidecars', 'studio', 'public', 'js', 'chat.js'), 'utf-8');
+  const fn = new Function(
+    'snapshot',
+    'getSelected',
+    'getBot',
+    'getGroups',
+    'pendingApprovalsForBot',
+    `${chatSrc}\nreturn { isThreadBusy, isThreadWorkingNow };`
+  );
+  const finishedBot = {
+    id: 'bot-atlas',
+    status: 'working', // stale or background status
+    subthreads: [],
+    messages: [
+      { id: 'm1', role: 'user', text: 'Check Google' },
+      { id: 'm2', role: 'activity', activity: { state: 'done', steps: [] } },
+      { id: 'm3', role: 'bot', text: 'Done!' }
+    ]
+  };
+  const helpersFinished = fn(
+    { approvals: [] },
+    () => ({ type: 'bot', item: finishedBot, bot: finishedBot }),
+    () => finishedBot,
+    () => [],
+    () => []
+  );
+  assert.equal(helpersFinished.isThreadBusy(), false, 'Thread with completed activity cards is not treated as busy');
+
+  const workingBot = {
+    id: 'bot-atlas',
+    status: 'working',
+    subthreads: [],
+    messages: [
+      { id: 'm1', role: 'user', text: 'Check Google' },
+      { id: 'm2', role: 'activity', activity: { state: 'working', steps: [] } }
+    ]
+  };
+  const helpersWorking = fn(
+    { approvals: [] },
+    () => ({ type: 'bot', item: workingBot, bot: workingBot }),
+    () => workingBot,
+    () => [],
+    () => []
+  );
+  assert.equal(helpersWorking.isThreadBusy(), true, 'Thread with active working activity card is treated as busy');
+});

@@ -605,3 +605,121 @@ test('Hub-first browser subagent fallback stays in one turn and post-task cleanu
   assert.equal(existsSync(tempShotPath), false, 'Auto-captured browser preview screenshot is cleaned up');
   assert.equal(existsSync(deliverable.absPath), true, 'User deliverable in outputs/ stays untouched');
 });
+
+test('PreToolUse redirects non-Hub Studio browser subagent to bot_browser and Stop hook waits for pending subagents', async () => {
+  const { runHook } = await import('../src/hooks/lifecycle.mjs');
+  const bundled = bundleStudioJs();
+  assert.match(bundled, /compRadio_/);
+  assert.match(bundled, /btnHeadWatchComp/);
+
+  const { result: bot } = upsertBot({ name: 'AtlasGloves', instructions: 'Find shopping deals.' });
+  const studioConv = 'cccccccc-1111-2222-3333-444444444444';
+  const hubConv = 'dddddddd-1111-2222-3333-444444444444';
+  const subConv = 'eeeeeeee-1111-2222-3333-444444444444';
+  const convLogsDir = join(env.brainDir, studioConv, '.system_generated', 'logs');
+  mkdirSync(convLogsDir, { recursive: true });
+  const transcriptPath = join(convLogsDir, 'transcript.jsonl');
+
+  const auditBefore = loadState().auditLog.length;
+  const s0 = loadState();
+  s0.conversationBindings[studioConv] = {
+    botId: bot.id,
+    background: true,
+    hubAttached: false,
+    computerMode: 'workspace',
+    transcriptPath,
+    turns: [
+      {
+        id: 'turn_gloves_1',
+        expectedTurnIndex: 0,
+        targetThreadId: bot.id,
+        targetType: 'bot',
+        botId: bot.id,
+        status: 'running',
+        syncedStepCount: 0
+      }
+    ]
+  };
+  s0.conversationBindings[hubConv] = {
+    botId: bot.id,
+    background: false,
+    hubAttached: true,
+    computerMode: 'workspace',
+    turns: []
+  };
+  writeFileSync(join(env.dataDir, 'gravitybot_state.json'), JSON.stringify(s0, null, 2));
+
+  // 1. Studio binding redirects invoke_subagent(TypeName: "browser") immediately to bot_browser without polluting auditLog
+  const studioHookRes = runHook('PreToolUse', {
+    conversationId: studioConv,
+    toolCall: { name: 'invoke_subagent', args: { TypeName: 'browser', Prompt: 'Open Amazon and find winter gloves' } }
+  });
+  assert.equal(studioHookRes.decision, 'deny');
+  assert.match(studioHookRes.reason, /bot_browser/);
+  assert.equal(loadState().auditLog.length, auditBefore, 'Silent redirect does not log a security violation');
+
+  // 2. Hub-attached binding allows invoke_subagent(TypeName: "browser") natively
+  const hubHookRes = runHook('PreToolUse', {
+    conversationId: hubConv,
+    toolCall: { name: 'invoke_subagent', args: { TypeName: 'browser', Prompt: 'Open Amazon' } }
+  });
+  assert.equal(hubHookRes.decision, 'allow');
+
+  // 3. Mid-turn Stop hook while waiting on an async subagent does NOT drop the final reply
+  const partialLines = [
+    JSON.stringify({ step_index: 0, type: 'USER_INPUT', content: 'Research winter gloves' }),
+    JSON.stringify({
+      step_index: 1,
+      source: 'MODEL',
+      type: 'PLANNER_RESPONSE',
+      status: 'DONE',
+      tool_calls: [{ name: 'invoke_subagent', args: { TypeName: 'research', Role: 'Glove Researcher', Prompt: 'Compare gloves' } }]
+    }),
+    JSON.stringify({
+      step_index: 2,
+      source: 'MODEL',
+      type: 'GENERIC',
+      status: 'DONE',
+      content: `Created the following subagent:\n{\n  "conversationId": "${subConv}"\n}`
+    }),
+    JSON.stringify({
+      step_index: 3,
+      source: 'MODEL',
+      type: 'PLANNER_RESPONSE',
+      status: 'DONE',
+      content: 'Checking options now — I will share the top winter gloves shortly.'
+    })
+  ];
+  writeFileSync(transcriptPath, `${partialLines.join('\n')}\n`, 'utf-8');
+
+  runHook('Stop', { conversationId: studioConv, transcriptPath });
+  const midState = loadState();
+  const midTurn = midState.conversationBindings[studioConv].turns[0];
+  assert.equal(midTurn.status, 'running', 'Turn remains running while async subagent is still active');
+  assert.equal(midTurn.stopSeenAt, undefined, 'stopSeenAt is not stamped while subagent is pending');
+
+  // Now the subagent replies and the parent model writes the real final answer
+  const completeLines = [
+    ...partialLines,
+    JSON.stringify({
+      step_index: 4,
+      source: 'SYSTEM',
+      type: 'SYSTEM_MESSAGE',
+      content: `[Message] timestamp=2026-11-24T17:16:00Z sender=${subConv} priority=MESSAGE_PRIORITY_HIGH content=Top pick: Thermal Thinsulate Gloves (€9.02, 4.2 stars).`
+    }),
+    JSON.stringify({
+      step_index: 5,
+      source: 'MODEL',
+      type: 'PLANNER_RESPONSE',
+      status: 'DONE',
+      content: 'Here is the best match: **Thermal Thinsulate Winter Gloves** (€9.02, 4.2 ★).'
+    })
+  ];
+  writeFileSync(transcriptPath, `${completeLines.join('\n')}\n`, 'utf-8');
+
+  runHook('Stop', { conversationId: studioConv, transcriptPath });
+  const finalState = loadState();
+  assert.equal(finalState.conversationBindings[studioConv].turns[0].status, 'done');
+  const finalBot = finalState.bots.find((b) => b.id === bot.id);
+  assert.match(finalBot.messages.at(-1).text, /Thermal Thinsulate Winter Gloves/);
+});

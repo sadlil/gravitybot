@@ -91,7 +91,7 @@ Bots start clean with no cluttered setup wizards. Tell a Bot what you want in pl
 Built with **Google Sans** for interface clarity and **Fira Code** for code blocks and command targets, Studio organizes your workspace without visual noise:
 
 - **Pinned 2-Column Grid & Collapsible Sections:** Pin priority Bots or Group Rooms to the top, drag-and-drop teammates into custom sections (with shared section instructions and an optional Lead Bot), and collapse what you aren't using.
-- **Per-Bot Response Styles:** Bots default to `Auto` (`gemini-4-hydrogen-medium`), or you can switch between `Fast`, `Balanced`, `Deep`, `Pro`, `Light`, and `Ultra-light` per Bot or mid-conversation.
+- **Per-Bot Response Styles:** Bots use `Default` (`gemini-4-hydrogen-medium`), or you can switch between `Fast`, `Balanced`, `Deep`, `Pro`, `Light`, and `Ultra-light` per Bot or mid-conversation.
 - **Instant Search (`⌘K`) & Find-in-Chat (`⌘F`):** Jump across Bots, topic sub-threads, saved `/skills`, schedules, and full message history in a single keystroke.
 
 ![GravityBot Dark Mode workspace showing Vera Code & PR Reviewer and Bot Details drawer](docs/screenshots/bot-workspace-dark.png)
@@ -154,8 +154,8 @@ Open the **Schedules Hub (`⌘R`)** or ask any Bot in plain English to automate 
 
 Every Bot gets its own dedicated Computer and live Chrome browser in Studio—combining **explicit `"Works on"` placement**, **shared cross-Bot team storage**, and **one-click interactive takeover** without opening an Antigravity Hub window:
 
-- **Five `"Works on"` Placement Modes (Per-Bot + Per-Chat Override):** Choose **Chat only** (`off`), **Browser & Drive** (`browser`), **Bot Computer** (`workspace`, default), **This Mac** (`host`, gated by one-time consent and optional folder grants), or **Container / SSH** (`container` for `docker:`, `podman:`, or `ssh:` targets)—or override placement for a single chat from the `+` composer menu.
-- **Hub-First Browser + Automatic `bot_browser` Fallback & Cleanup:** Bots try Antigravity Hub's built-in `browser` subagent first whenever a Hub window is open, and fall back seamlessly in the same turn to their isolated Chrome CDP browser (`bot_browser`) when running without Hub. Click **Watch** while a task is active (or **Open & take control** on a Sign-in card) to view or interact live; once the task finishes, browser sessions, preview frames, and the Computer window clean up automatically.
+- **Simple 3-Choice Computer Model (`Off` · `Bot Computer` · `This Mac`):** Pick **Off** (chat & memory only), **Bot Computer** (default — dedicated browser, isolated workspace, and files), or **This Mac** (browser, files, and local folders under Auto-Review)—or override for a single chat from the `+` composer menu.
+- **Deterministic Bot Computer Browser (`bot_browser`) & Auto-Cleanup:** Studio sessions drive each Bot's dedicated Chrome CDP browser directly (enforced deterministically in `PreToolUse` so Studio chats never hit Antigravity Hub rejections, while conversations opened directly inside Antigravity Hub use Hub's built-in browser). Click **Watch** in the chat header or activity card while a task runs to view or take control live; once the task finishes, browser sessions, preview frames, and the Computer window clean up automatically.
 - **Private Bot Drive & Shared Team Drive:** Each Bot owns `${PLUGIN_DATA}/computer/bots/<bot-id>/` (`downloads/`, `scripts/`, `outputs/`) alongside `${PLUGIN_DATA}/computer/shared/` for seamless multi-Bot file handoffs.
 
 ### 8. Portable Team Playbooks (`.md`)
@@ -169,11 +169,11 @@ Export any single Bot, Section, or full roster from **Settings → Advanced → 
 Every subsystem in GravityBot was built from scratch in modular Node.js ESM (`src/`) to keep latency low, state durable, and runtime security strict:
 
 - **Zero External Runtime Dependencies:** No `node_modules` required in production—HTTP server, SSE broadcasting, JSON-RPC MCP stdio server, DST-safe cron parser, BM25 memory scorer, XML prompt compiler, and frontend asset bundler all run on standard Node.js built-ins.
-- **Atomic Cross-Process Persistence (`SCHEMA_VERSION = 7`):** State mutations acquire a lock directory (`gravitybot_state.json.lock`), normalize schemas, bump monotonic `state.version`, and swap via temp file + `renameSync` inside `${PLUGIN_DATA}`.
+- **Atomic Cross-Process Persistence (`SCHEMA_VERSION = 8`):** State mutations acquire a lock directory (`gravitybot_state.json.lock`), normalize schemas, bump monotonic `state.version`, and swap via temp file + `renameSync` inside `${PLUGIN_DATA}`.
 - **XML Prompt Compiler & Cache Warmth:** `src/store/prompts.mjs` partitions stable persona/boundary XML from volatile session context with day-granularity timestamps to keep prompt caches warm, while SHA-1 `personaDigest` tracking injects `[GravityBot Context Refresh]` deltas whenever a Bot is updated mid-conversation.
 - **Cached Transcript Hydration:** `src/runtime/transcript.mjs` parses compact `transcript.jsonl` first, hydrates only `truncated_fields` from `transcript_full.jsonl`, and caches results by `mtimeMs:size`.
 - **Loopback-Only Authenticated Studio Server:** `src/studio/server.mjs` binds exclusively to `127.0.0.1`, validates `X-Sidecar-Token` / `?token=` via `timingSafeEqual`, enforces loopback-only CORS, and restricts `/_sidecar/*` bridge calls to bound `gravitybot/studio` conversations.
-- **Automated Verification:** Covered by 41 unit and end-to-end tests across `test/*.test.mjs` (`store`, `memory`, `prompts`, `approvals`, `routines`, `packages`, `runtime`, `computer`, and `studio.e2e`).
+- **Automated Verification:** Covered by 42 unit and end-to-end tests across `test/*.test.mjs` (`store`, `memory`, `prompts`, `approvals`, `routines`, `packages`, `runtime`, `computer`, and `studio.e2e`).
 
 ---
 
@@ -201,7 +201,7 @@ Every subsystem in GravityBot was built from scratch in modular Node.js ESM (`sr
 <summary><strong>CLI Commands & Environment Variables</strong></summary>
 
 ```bash
-npm test              # Run all 41 unit and E2E tests
+npm test              # Run all 42 unit and E2E tests
 npm run status        # Print PLUGIN_DATA paths, studio project ID, and roster counts
 npm run sync-agents   # Sync Bot profiles into agents/bot-*.md
 ```
@@ -214,7 +214,7 @@ npm run sync-agents   # Sync Bot profiles into agents/bot-*.md
 | `GRAVITYBOT_AGENTS_DIR` | `<pluginRoot>/agents` | Output directory for synced `bot-*.md` profiles |
 | `GRAVITYBOT_BRAIN_DIR` | `~/.gemini/<product>/brain` | Override Antigravity conversation transcript root |
 | `GRAVITYBOT_PROJECT_ID` | Auto-resolved `gravitybot/studio` | Explicit Antigravity project ID lock |
-| `GRAVITYBOT_DEFAULT_MODEL` | `gemini-4-hydrogen-medium` | Default model when a Bot is set to `auto` |
+| `GRAVITYBOT_DEFAULT_MODEL` | `gemini-4-hydrogen-medium` | Default model when a Bot is set to `default` |
 | `GRAVITYBOT_APPROVAL_TTL_MS` | `1740000` (29m) | Expiration window for pending Auto-Review approval cards |
 | `GRAVITYBOT_APPROVAL_WAIT_MS` | `1740000` (29m) | Max synchronous hook wait time in `PreToolUse` |
 | `GRAVITYBOT_DRY_RUN` | `0` | Simulate Bot turns locally without invoking `agentapi` |

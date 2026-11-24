@@ -226,7 +226,7 @@ export function normalizeState(state) {
     if (!BOT_MASCOTS.includes(b.mascot)) b.mascot = BOT_MASCOTS[0];
     if (!b.color) b.color = BOT_COLORS[0];
     if (!b.sectionId || !validSectionIds.has(b.sectionId)) b.sectionId = null;
-    if (!b.model || (prevSchema < 3 && (b.model === 'flash' || b.model === 'default'))) b.model = 'auto';
+    if (!b.model || b.model === 'auto' || (prevSchema < 3 && b.model === 'flash')) b.model = 'default';
     if (!b.computer || typeof b.computer !== 'object') {
       b.computer = {
         mode: 'workspace',
@@ -288,8 +288,16 @@ export function normalizeState(state) {
     if (prevSchema < 2) b.messages = b.messages.map((m) => migrateMessage(m, b.id));
     if (b.lastReadMessageId === undefined) b.lastReadMessageId = null;
     if (!b.lastMessageAt) b.lastMessageAt = b.messages.at(-1)?.timestamp || b.updatedAt || ts;
-    if (prevSchema < 7) {
-      // Roll active conversation bindings once so existing Bots spawn fresh MCP processes with `bot_browser`
+    if (prevSchema < 8) {
+      if (b.computer?.mode === 'browser') b.computer.mode = 'workspace';
+      if (b.status !== 'working' && b.computer) {
+        b.computer.status = 'idle';
+        b.computer.currentUrl = null;
+        b.computer.lastScreenPath = null;
+        b.computer.lastScreenAt = null;
+        b.computer.screenHistory = [];
+      }
+      // Roll active conversation bindings once so Bots pick up the clean Bot Computer workflow prompt
       b.activeConversationId = null;
       for (const st of b.subthreads || []) st.activeConversationId = null;
     }

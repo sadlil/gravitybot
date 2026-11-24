@@ -1,6 +1,6 @@
 // GravityBot shared domain constants and defaults.
 
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 export const STUDIO_PROJECT_NAME = 'gravitybot/studio';
 export const UI_LINK = 'sidecar://gravitybot/studio/';
 
@@ -64,6 +64,7 @@ export const STARTER_BOT_NAMES = [
 
 export const DEFAULT_BOT_MODEL = 'gemini-4-hydrogen-medium';
 export const VALID_MODEL_TIERS = new Set([
+  'default',
   'auto',
   'gemini-4-hydrogen-medium',
   'gemini-4-hydrogen-high',

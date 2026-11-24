@@ -1,5 +1,7 @@
 // Antigravity lifecycle hook implementation (SessionStart, PreInvocation, PreToolUse, Stop).
 
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   bindConversationToBot,
   buildBotRunPrompt,
@@ -7,6 +9,7 @@ import {
   buildVolatileUpdatePrompt,
   computePromptDigests,
   findBot,
+  getCandidateBrainDirs,
   loadState,
   mutateState,
   nowIso,
@@ -15,15 +18,60 @@ import {
   resolveTimezone
 } from '../store/index.mjs';
 import { createApprovalCard, evaluateToolCall, waitForApprovalSync } from '../approvals/index.mjs';
+import { cleanupBotBrowserSession, trackBrowserCleanup } from '../computer/browser_engine.mjs';
 import { syncConversationTranscript } from '../runtime/executor.mjs';
 
-function detectMentionedBot(state, text) {
+function isSubagentTranscript(transcriptPath) {
+  if (!transcriptPath || !existsSync(transcriptPath)) return false;
+  try {
+    const firstLine = readFileSync(transcriptPath, 'utf-8').split(/\r?\n/).find(Boolean);
+    if (!firstLine) return false;
+    const step0 = JSON.parse(firstLine);
+    return (
+      step0?.type === 'SYSTEM_MESSAGE' &&
+      /\[Message\]\s+timestamp=[^\s]+\s+sender=[0-9a-f]{8}-[0-9a-f]{4}-/i.test(String(step0.content || ''))
+    );
+  } catch {
+    return false;
+  }
+}
+
+function findParentConversationForSubagent(convId, state) {
+  if (!convId) return null;
+  const lower = String(convId).trim().toLowerCase();
+  const brainDirs = getCandidateBrainDirs();
+  for (const parentConvId of Object.keys(state.conversationBindings || {})) {
+    if (!parentConvId || parentConvId.startsWith('dry_')) continue;
+    for (const root of brainDirs) {
+      if (
+        existsSync(join(root, parentConvId, '.system_generated', 'subagents', `${lower}.json`)) ||
+        existsSync(join(root, parentConvId, '.system_generated', 'subagents', `${convId}.json`))
+      ) {
+        return parentConvId;
+      }
+    }
+  }
+  return null;
+}
+
+function isChildSubagentInvocation({ convId, lastInput, transcriptPath, payload, state }) {
+  if (payload?.parentConversationId || Number(payload?.nestingDepth) > 0) return true;
+  if (/\[Message\]\s+timestamp=[^\s]+\s+sender=[0-9a-f]{8}-[0-9a-f]{4}-/i.test(String(lastInput || ''))) {
+    return true;
+  }
+  if (isSubagentTranscript(transcriptPath)) return true;
+  if (convId && findParentConversationForSubagent(convId, state)) return true;
+  return false;
+}
+
+function detectMentionedBot(state, text, { allowAtMention = true } = {}) {
   if (!text || typeof text !== 'string') return null;
   const tag = /\[GravityBot Active Identity:\s*([^\(\]]+)/i.exec(text);
   if (tag) {
     const tagged = findBot(state, tag[1].trim());
     if (tagged) return tagged;
   }
+  if (!allowAtMention) return null;
   const lower = text.toLowerCase();
   for (const bot of state.bots || []) {
     const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -40,7 +88,12 @@ function handleSessionStartOrPreInvocation(eventType, payload) {
   const lastInput = payload.lastUserInput || '';
   const transcriptPath = typeof payload.transcriptPath === 'string' && payload.transcriptPath.trim() ? payload.transcriptPath.trim() : null;
 
-  let bot = detectMentionedBot(state, lastInput);
+  const isExistingBinding = Boolean(convId && state.conversationBindings?.[convId]);
+  if (!isExistingBinding && isChildSubagentInvocation({ convId, lastInput, transcriptPath, payload, state })) {
+    return {};
+  }
+
+  let bot = detectMentionedBot(state, lastInput, { allowAtMention: true });
   let newlyBound = false;
 
   if (bot && convId) {
@@ -54,7 +107,7 @@ function handleSessionStartOrPreInvocation(eventType, payload) {
       });
       newlyBound = true;
     }
-  } else if (convId && state.conversationBindings?.[convId]) {
+  } else if (isExistingBinding) {
     bot = findBot(state, state.conversationBindings[convId].botId);
   }
 
@@ -105,6 +158,14 @@ function handleSessionStartOrPreInvocation(eventType, payload) {
       binding.turnsSinceFull = shouldInject || shouldInjectDelta ? 0 : prevTurns + 1;
     }
   });
+
+  if (eventType === 'PreInvocation' && isExistingBinding && convId) {
+    try {
+      syncConversationTranscript(convId);
+    } catch {
+      // ignore non-critical mid-turn sync errors
+    }
+  }
 
   if (lastInput.includes('[GravityBot Active Identity:')) return {};
   if (!shouldInject && !shouldInjectDelta && !shouldInjectVolatile) return {};
@@ -223,6 +284,7 @@ function handleStop(payload) {
   const state = loadState();
   const binding = convId ? state.conversationBindings?.[convId] : null;
   if (binding) {
+    let becameIdle = false;
     mutateState((s) => {
       const b = findBot(s, binding.botId);
       const waitingApproval = s.approvals.some((a) => a.botId === binding.botId && a.status === 'pending');
@@ -234,9 +296,39 @@ function handleStop(payload) {
         b.status = 'idle';
         b.statusText = '';
         if (b.computer) b.computer.status = 'idle';
+        becameIdle = true;
       }
       if (s.conversationBindings[convId]) s.conversationBindings[convId].lastActiveAt = nowIso();
     });
+    if (becameIdle) {
+      trackBrowserCleanup(cleanupBotBrowserSession(binding.botId).catch(() => {}));
+    }
+  } else if (convId) {
+    // Child subagent stopped — record completion and immediately re-sync waiting parent turns
+    const parentConvId = findParentConversationForSubagent(convId, state);
+    const runningParentIds = Object.entries(state.conversationBindings || {})
+      .filter(([, cb]) => (cb?.turns || []).some((t) => t.status === 'running'))
+      .map(([cid]) => cid);
+    if (parentConvId || runningParentIds.length > 0) {
+      mutateState((s) => {
+        if (!s.stoppedSubagents || typeof s.stoppedSubagents !== 'object') s.stoppedSubagents = {};
+        s.stoppedSubagents[convId.toLowerCase()] = { stoppedAt: nowIso(), error: stopError || '' };
+        const keys = Object.keys(s.stoppedSubagents);
+        if (keys.length > 80) {
+          for (const oldKey of keys.slice(0, keys.length - 80)) {
+            delete s.stoppedSubagents[oldKey];
+          }
+        }
+      });
+      const targets = parentConvId ? [parentConvId] : runningParentIds;
+      for (const pid of targets) {
+        try {
+          syncConversationTranscript(pid);
+        } catch {
+          // ignore parent sync errors
+        }
+      }
+    }
   }
   return { decision: 'stop' };
 }

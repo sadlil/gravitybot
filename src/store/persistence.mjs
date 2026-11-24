@@ -109,6 +109,7 @@ export function buildDefaultState() {
     questions: [],
     receipts: [],
     pendingDispatches: [],
+    stoppedSubagents: {},
     schedulerLastTickAt: null,
     conversationBindings: {},
     auditLog: []
@@ -353,6 +354,9 @@ export function normalizeState(state) {
   }
 
   if (!Array.isArray(state.pendingDispatches)) state.pendingDispatches = [];
+  if (!state.stoppedSubagents || typeof state.stoppedSubagents !== 'object' || Array.isArray(state.stoppedSubagents)) {
+    state.stoppedSubagents = {};
+  }
   state.schemaVersion = SCHEMA_VERSION;
   state.version = Number(state.version) || 1;
   state.updatedAt = state.updatedAt || ts;

@@ -44,7 +44,7 @@ import {
 import { expireOpenApprovals } from '../approvals/index.mjs';
 import { finishRunRecord, startRunRecord } from '../routines/service.mjs';
 import { syncAllBotAgents } from './agent_sync.mjs';
-import { cleanupBotBrowserSession } from '../computer/browser_engine.mjs';
+import { cleanupBotBrowserSession, trackBrowserCleanup } from '../computer/browser_engine.mjs';
 import { scheduleDryRunTurn } from './dry_run.mjs';
 import { parseTranscriptTurns } from './transcript.mjs';
 
@@ -522,7 +522,7 @@ function deliverCompletedTurn({
   });
 
   if (finishedBotId && !preserveComputerSession) {
-    cleanupBotBrowserSession(finishedBotId).catch(() => {});
+    trackBrowserCleanup(cleanupBotBrowserSession(finishedBotId).catch(() => {}));
   }
 
   for (const next of groupFollowups) {
@@ -537,7 +537,47 @@ function deliverCompletedTurn({
   }
 }
 
+function isBindingActiveForThread(state, conversationId, binding) {
+  if (!conversationId || conversationId.startsWith('dry_') || !binding) return false;
+  if (binding.kind === 'routine') return false;
+  if (binding.groupId) {
+    const g = findGroup(state, binding.groupId);
+    return Boolean(g && g.conversations?.[binding.botId] === conversationId);
+  }
+  if (binding.subthreadId) {
+    const st = findThread(state, binding.subthreadId);
+    return Boolean(st?.type === 'subthread' && st.thread.activeConversationId === conversationId);
+  }
+  const bot = findBot(state, binding.botId);
+  return Boolean(bot && bot.activeConversationId === conversationId);
+}
+
+function resolveBindingTarget(state, binding) {
+  if (binding.groupId) {
+    const g = findGroup(state, binding.groupId);
+    if (g) return { targetThreadId: g.id, targetType: 'group' };
+  }
+  if (binding.subthreadId) {
+    const st = findThread(state, binding.subthreadId);
+    if (st?.type === 'subthread') return { targetThreadId: st.thread.id, targetType: 'subthread' };
+  }
+  const b = findBot(state, binding.botId);
+  return b ? { targetThreadId: b.id, targetType: 'bot' } : null;
+}
+
 function matchParsedTurn(turn, parsedTurns, claimedFinalSteps, claimedUserSteps) {
+  if (typeof turn.continuationAfterStepIndex === 'number') {
+    const cont = parsedTurns.find((x) => x.userStepIndex === turn.matchedUserStepIndex);
+    if (
+      cont &&
+      cont.lastModelStepIndex > turn.continuationAfterStepIndex &&
+      (cont.finalStepIndex === null || !claimedFinalSteps.has(cont.finalStepIndex))
+    ) {
+      return cont;
+    }
+    return null;
+  }
+
   const hasAfter = typeof turn.afterStepIndex === 'number' && Number.isFinite(turn.afterStepIndex);
   const isUnclaimed = (p) => {
     if (!p) return false;
@@ -575,27 +615,144 @@ function matchParsedTurn(turn, parsedTurns, claimedFinalSteps, claimedUserSteps)
 
 export function syncConversationTranscript(conversationId, { stopped = false, stopError = '' } = {}) {
   if (!conversationId) return null;
-  const state = loadState();
-  const binding = state.conversationBindings[conversationId];
+  let state = loadState();
+  let binding = state.conversationBindings[conversationId];
   if (!binding) return null;
-  const runningTurns = (binding.turns || []).filter((t) => t.status === 'running');
-  if (runningTurns.length === 0) return null;
+  let runningTurns = (binding.turns || []).filter((t) => t.status === 'running');
+  const activeForThread = isBindingActiveForThread(state, conversationId, binding);
+  if (runningTurns.length === 0 && !activeForThread) return null;
 
-  const bypassCache = Boolean(stopped) || runningTurns.some((t) => Boolean(t.stopSeenAt));
+  const bypassCache =
+    Boolean(stopped) || runningTurns.some((t) => Boolean(t.stopSeenAt || t.awaitingAsyncAt));
   const parsedTurns = parseTranscriptTurns(conversationId, {
     transcriptPath: binding.transcriptPath,
     bypassCache,
-    allowInterimFinalize: Boolean(stopped)
+    allowInterimFinalize: Boolean(stopped),
+    stoppedSubagents: state.stoppedSubagents
   });
   const claimedFinalSteps = new Set();
   const claimedUserSteps = new Set();
+  let maxClaimedStep = -1;
   for (const t of binding.turns || []) {
     if (t.status === 'running') continue;
-    if (typeof t.deliveredStepIndex === 'number') claimedFinalSteps.add(t.deliveredStepIndex);
-    if (typeof t.matchedUserStepIndex === 'number') claimedUserSteps.add(t.matchedUserStepIndex);
+    if (typeof t.deliveredStepIndex === 'number') {
+      claimedFinalSteps.add(t.deliveredStepIndex);
+      if (t.deliveredStepIndex > maxClaimedStep) maxClaimedStep = t.deliveredStepIndex;
+    }
+    if (typeof t.matchedUserStepIndex === 'number') {
+      claimedUserSteps.add(t.matchedUserStepIndex);
+      if (t.matchedUserStepIndex > maxClaimedStep) maxClaimedStep = t.matchedUserStepIndex;
+    }
   }
 
+  // If an active conversation received an async subagent/task/timer follow-up after all prior turns finished
+  // (or continued past an interim reply step), enroll a follow-up turn so the reply propagates to Studio chat.
+  if (runningTurns.length === 0 && activeForThread && parsedTurns.length > 0) {
+    const lastTurn = (binding.turns || []).at(-1) || null;
+    let continuationSource = null;
+    let asyncFollowUpParsed = null;
+
+    if (
+      lastTurn &&
+      lastTurn.status === 'done' &&
+      !lastTurn.supersededByFollowUp &&
+      typeof lastTurn.matchedUserStepIndex === 'number' &&
+      typeof lastTurn.deliveredStepIndex === 'number'
+    ) {
+      const contCandidate = parsedTurns.find((x) => x.userStepIndex === lastTurn.matchedUserStepIndex);
+      if (
+        contCandidate &&
+        contCandidate.lastModelStepIndex > lastTurn.deliveredStepIndex &&
+        (contCandidate.finalStepIndex === null || !claimedFinalSteps.has(contCandidate.finalStepIndex))
+      ) {
+        continuationSource = { prevTurn: lastTurn, parsed: contCandidate };
+      }
+    }
+
+    if (!continuationSource) {
+      asyncFollowUpParsed =
+        parsedTurns.find(
+          (x) =>
+            x.isAsyncFollowUp &&
+            x.userStepIndex > maxClaimedStep &&
+            !claimedUserSteps.has(x.userStepIndex) &&
+            (x.lastModelStepIndex >= x.userStepIndex || x.steps.length > 0 || x.finalReply || x.sawFinalStep)
+        ) || null;
+    }
+
+    const followUpCandidate = continuationSource?.parsed || asyncFollowUpParsed;
+    const resolvedTarget = followUpCandidate ? resolveBindingTarget(state, binding) : null;
+    if (followUpCandidate && resolvedTarget) {
+      const followStartedAt = followUpCandidate.startedAt || nowIso();
+      const { result: actMsg } = appendMessage(resolvedTarget.targetThreadId, {
+        role: 'activity',
+        fromBotId: binding.botId,
+        text: '',
+        conversationId,
+        activity: { state: 'working', startedAt: followStartedAt, finishedAt: null, steps: [] }
+      });
+      const { result: wlEntry } = appendBotWorklog(binding.botId, {
+        type: 'task',
+        title: binding.title || `[Bot] ${findBot(state, binding.botId)?.name || binding.botId}`,
+        summary: 'Processing subagent / background follow-up…',
+        status: 'in_progress',
+        conversationId
+      });
+      const followTurnId = shortId('turn');
+      mutateState((s) => {
+        const b = s.conversationBindings?.[conversationId];
+        if (!b) return;
+        b.turns = Array.isArray(b.turns) ? b.turns : [];
+        if (continuationSource) {
+          const prev = b.turns.find((x) => x.id === continuationSource.prevTurn.id);
+          if (prev) prev.supersededByFollowUp = true;
+        }
+        b.turns.push({
+          id: followTurnId,
+          expectedTurnIndex: followUpCandidate.turnIndex,
+          afterStepIndex: continuationSource ? continuationSource.prevTurn.deliveredStepIndex : maxClaimedStep,
+          ...(continuationSource
+            ? {
+                matchedUserStepIndex: followUpCandidate.userStepIndex,
+                continuationAfterStepIndex: continuationSource.prevTurn.deliveredStepIndex,
+                stepOffset: continuationSource.prevTurn.syncedStepCount || 0
+              }
+            : {}),
+          activityMsgId: actMsg.id,
+          worklogId: wlEntry?.id || null,
+          targetThreadId: resolvedTarget.targetThreadId,
+          targetType: resolvedTarget.targetType,
+          originThreadId: continuationSource?.prevTurn?.originThreadId || null,
+          taskLinkMsgId: continuationSource?.prevTurn?.taskLinkMsgId || null,
+          botId: binding.botId,
+          replyToBotId: null,
+          routineId: null,
+          runId: null,
+          hopCount: continuationSource?.prevTurn?.hopCount || 0,
+          startedAt: followStartedAt,
+          status: 'running',
+          syncedStepCount: 0
+        });
+        if (b.turns.length > MAX_TURNS_PER_BINDING) {
+          b.turns = b.turns.slice(-MAX_TURNS_PER_BINDING);
+        }
+        const bot = findBot(s, binding.botId);
+        if (bot && bot.status !== 'waiting') {
+          bot.status = 'working';
+          bot.statusText = 'Working…';
+          if (bot.computer) bot.computer.status = 'working';
+        }
+      });
+      state = loadState();
+      binding = state.conversationBindings[conversationId];
+      runningTurns = (binding?.turns || []).filter((t) => t.status === 'running');
+    }
+  }
+
+  if (runningTurns.length === 0) return null;
+
   const completed = [];
+  const silentSubagentWakeups = [];
 
   for (const turn of runningTurns) {
     const parsed = matchParsedTurn(turn, parsedTurns, claimedFinalSteps, claimedUserSteps);
@@ -612,19 +769,21 @@ export function syncConversationTranscript(conversationId, { stopped = false, st
       continue;
     }
 
-    if (parsed.steps.length !== (turn.syncedStepCount || 0)) {
+    const visibleSteps = turn.stepOffset ? parsed.steps.slice(turn.stepOffset) : parsed.steps;
+
+    if (visibleSteps.length !== (turn.syncedStepCount || 0)) {
       mutateState((s) => {
         const b = s.conversationBindings[conversationId];
         const t = b?.turns?.find((x) => x.id === turn.id);
         if (!t || t.status !== 'running') return;
-        t.syncedStepCount = parsed.steps.length;
+        t.syncedStepCount = visibleSteps.length;
         const thread = findThread(s, t.targetThreadId)?.thread;
         const actMsg = thread?.messages.find((m) => m.id === t.activityMsgId);
-        if (actMsg?.activity) actMsg.activity.steps = parsed.steps;
+        if (actMsg?.activity) actMsg.activity.steps = visibleSteps;
         const bot = findBot(s, t.botId);
-        if (bot && bot.status !== 'waiting' && parsed.steps.length > 0) {
+        if (bot && bot.status !== 'waiting' && visibleSteps.length > 0) {
           bot.status = 'working';
-          bot.statusText = parsed.steps.at(-1).label;
+          bot.statusText = visibleSteps.at(-1).label;
           if (bot.computer) bot.computer.status = 'working';
         }
       });
@@ -663,7 +822,7 @@ export function syncConversationTranscript(conversationId, { stopped = false, st
         conversationId,
         turnId: turn.id,
         replyText: parsed.finalReply || '',
-        steps: parsed.steps,
+        steps: visibleSteps,
         libraryItems: parsed.libraryItems,
         deliveredStepIndex: parsed.finalStepIndex,
         matchedUserStepIndex: parsed.userStepIndex,
@@ -679,21 +838,80 @@ export function syncConversationTranscript(conversationId, { stopped = false, st
         });
       }
       completed.push({ conversationId, turnId: turn.id, status: 'done' });
-    } else if (stopped && (stopError || (parsed.lastError && !parsed.hadReplyAfterError))) {
+    } else if (stopped && (stopError || (parsed.lastError && !parsed.hadReplyAfterError && !parsed.hasPendingSubagents))) {
       deliverCompletedTurn({
         conversationId,
         turnId: turn.id,
-        steps: parsed.steps,
+        steps: visibleSteps,
         error: stopError || parsed.lastError,
         matchedUserStepIndex: parsed.userStepIndex
       });
       completed.push({ conversationId, turnId: turn.id, status: 'failed' });
-    } else if (stopped && !turn.stopSeenAt && !parsed.hasPendingSubagents) {
+    } else if (parsed.hasPendingSubagents) {
+      if (stopped || turn.stopSeenAt) {
+        mutateState((s) => {
+          const t = s.conversationBindings[conversationId]?.turns?.find((x) => x.id === turn.id);
+          if (!t || t.status !== 'running') return;
+          delete t.stopSeenAt;
+          if (stopped) {
+            t.awaitingAsyncAt = nowIso();
+            t.awaitingAsyncStepIndex = parsed.maxStepIndex;
+          }
+        });
+      }
+    } else {
+      if (typeof turn.awaitingAsyncStepIndex === 'number' && parsed.maxStepIndex > turn.awaitingAsyncStepIndex) {
+        mutateState((s) => {
+          const t = s.conversationBindings[conversationId]?.turns?.find((x) => x.id === turn.id);
+          if (!t || t.status !== 'running') return;
+          delete t.awaitingAsyncAt;
+          delete t.awaitingAsyncStepIndex;
+          delete t.stopSeenAt;
+        });
+      }
+      if (stopped && !turn.stopSeenAt) {
+        mutateState((s) => {
+          const t = s.conversationBindings[conversationId]?.turns?.find((x) => x.id === turn.id);
+          if (t && t.status === 'running' && !t.stopSeenAt) t.stopSeenAt = nowIso();
+        });
+      } else if (
+        !stopped &&
+        !turn.stopSeenAt &&
+        turn.awaitingAsyncAt &&
+        parsed.maxStepIndex <= (turn.awaitingAsyncStepIndex ?? Infinity)
+      ) {
+        if (parsed.silentSubagentOutputs?.length > 0 && !turn.forwardedSilentSubagents && canExecAgentApiLocally()) {
+          const summaryBody = parsed.silentSubagentOutputs
+            .map((x) => `[Subagent ${x.subagentId} completed its run with the following output:]\n${x.reply}`)
+            .join('\n\n');
+          mutateState((s) => {
+            const t = s.conversationBindings[conversationId]?.turns?.find((x) => x.id === turn.id);
+            if (!t || t.status !== 'running') return;
+            t.forwardedSilentSubagents = true;
+            delete t.awaitingAsyncAt;
+          });
+          silentSubagentWakeups.push({ conversationId, turnId: turn.id, text: summaryBody });
+        } else {
+          mutateState((s) => {
+            const t = s.conversationBindings[conversationId]?.turns?.find((x) => x.id === turn.id);
+            if (t && t.status === 'running' && !t.stopSeenAt) t.stopSeenAt = nowIso();
+          });
+        }
+      }
+    }
+  }
+
+  for (const wake of silentSubagentWakeups) {
+    execAgentApi([
+      'send-message',
+      wake.conversationId,
+      `[GravityBot Subagent Callback]\n${wake.text}\n\n[Summarize and answer the user's request directly based on the subagent result above.]`
+    ]).catch(() => {
       mutateState((s) => {
-        const t = s.conversationBindings[conversationId]?.turns?.find((x) => x.id === turn.id);
+        const t = s.conversationBindings[wake.conversationId]?.turns?.find((x) => x.id === wake.turnId);
         if (t && t.status === 'running' && !t.stopSeenAt) t.stopSeenAt = nowIso();
       });
-    }
+    });
   }
 
   return completed.length ? completed : null;
@@ -706,9 +924,23 @@ export function syncPendingTurns() {
   const now = Date.now();
   const results = [];
 
+  const activeConvIds = new Set();
+  for (const b of state.bots || []) {
+    if (b.activeConversationId) activeConvIds.add(b.activeConversationId);
+    for (const st of b.subthreads || []) {
+      if (st.activeConversationId) activeConvIds.add(st.activeConversationId);
+    }
+  }
+  for (const g of state.groups || []) {
+    for (const cid of Object.values(g.conversations || {})) {
+      if (cid) activeConvIds.add(cid);
+    }
+  }
+
   for (const [convId, binding] of Object.entries(state.conversationBindings || {})) {
+    if (convId.startsWith('dry_')) continue;
     const running = (binding.turns || []).filter((t) => t.status === 'running');
-    if (running.length === 0 || convId.startsWith('dry_')) continue;
+    if (running.length === 0 && !activeConvIds.has(convId)) continue;
 
     const synced = syncConversationTranscript(convId);
     if (synced) results.push(...synced);
@@ -727,6 +959,10 @@ export function syncPendingTurns() {
           results.push(...finalCheck);
           continue;
         }
+        // Re-check whether syncConversationTranscript cleared stopSeenAt because a subagent became active
+        const afterCheckTurn = loadState().conversationBindings?.[convId]?.turns?.find((x) => x.id === turn.id);
+        if (!afterCheckTurn || afterCheckTurn.status !== 'running' || !afterCheckTurn.stopSeenAt) continue;
+
         deliverCompletedTurn({
           conversationId: convId,
           turnId: turn.id,
@@ -744,17 +980,33 @@ export function syncPendingTurns() {
     }
   }
 
-  // Sweep any orphaned "working" activity cards that no longer have a running turn in conversationBindings
+  // Sweep any orphaned "working" activity cards or stale Bot "working" flags that no longer have a running turn
   const latest = loadState();
   const activeActivityIds = new Set();
+  const botsWithRunningWork = new Set();
   for (const b of Object.values(latest.conversationBindings || {})) {
-    for (const t of b.turns || []) {
+    const hasRunning = (b?.turns || []).some((t) => {
       if (t.status === 'running' && t.activityMsgId) activeActivityIds.add(t.activityMsgId);
+      return t.status === 'running';
+    });
+    if (hasRunning && b?.botId) {
+      botsWithRunningWork.add(b.botId);
+    } else if (b?.botId && b?.contextInjectedAt && now - Date.parse(b.contextInjectedAt) < ORPHAN_ACTIVITY_MS) {
+      botsWithRunningWork.add(b.botId);
     }
   }
   for (const d of latest.pendingDispatches || []) {
     if (d?.activityMsgId) activeActivityIds.add(d.activityMsgId);
+    if (d?.params?.botId) botsWithRunningWork.add(d.params.botId);
   }
+  const hasRecentWorkingActivity = (thread) =>
+    (thread?.messages || []).some(
+      (m) =>
+        m.role === 'activity' &&
+        m.activity?.state === 'working' &&
+        (activeActivityIds.has(m.id) || !m.activity.startedAt || now - Date.parse(m.activity.startedAt) < ORPHAN_ACTIVITY_MS)
+    );
+
   const orphanedBotIds = new Set();
   const hasOrphan = (thread) =>
     (thread?.messages || []).some(
@@ -766,13 +1018,25 @@ export function syncPendingTurns() {
         now - Date.parse(m.activity.startedAt) >= ORPHAN_ACTIVITY_MS
     );
 
+  const staleWorkingBots = (latest.bots || []).filter((b) => {
+    if (b.status !== 'working' && b.computer?.status !== 'working') return false;
+    if (botsWithRunningWork.has(b.id)) return false;
+    if (hasRecentWorkingActivity(b) || (b.subthreads || []).some(hasRecentWorkingActivity)) return false;
+    if ((latest.groups || []).some((g) => (g.messages || []).some((m) => m.fromBotId === b.id && m.role === 'activity' && m.activity?.state === 'working'))) {
+      return false;
+    }
+    return !b.updatedAt || now - Date.parse(b.updatedAt) >= ORPHAN_ACTIVITY_MS || Boolean(b.activeConversationId);
+  });
+
   const anyOrphan =
+    staleWorkingBots.length > 0 ||
     (latest.bots || []).some((b) => hasOrphan(b) || (b.subthreads || []).some(hasOrphan)) ||
     (latest.groups || []).some(hasOrphan);
 
   if (anyOrphan) {
     const ts = nowIso();
     mutateState((s) => {
+      for (const sb of staleWorkingBots) orphanedBotIds.add(sb.id);
       const fixThread = (thread, fallbackBotId = null) => {
         for (const m of thread?.messages || []) {
           if (

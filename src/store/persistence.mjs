@@ -1,7 +1,7 @@
 // Atomic JSON persistence, cross-process locking, and schema normalization.
 
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import {
   BOT_COLORS,
@@ -13,8 +13,8 @@ import {
 import { getStatePath } from '../core/paths.mjs';
 import { cleanReplyText, newWebhookKey, nowIso, shortId, toStringList } from '../core/utils.mjs';
 
-const LOCK_STALE_MS = 8000;
-const LOCK_WAIT_MS = 6000;
+const LOCK_STALE_MS = 10_000;
+const LOCK_WAIT_MS = 12_000;
 
 function sleepSync(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
@@ -131,25 +131,47 @@ export function writeJsonAtomic(filePath, data) {
   }
 }
 
+function tryReclaimStaleLock(lockDir) {
+  const trash = `${lockDir}.stale.${process.pid}.${Date.now()}.${randomBytes(3).toString('hex')}`;
+  try {
+    // Atomic rename ensures two contenders cannot delete each other's freshly acquired lock
+    renameSync(lockDir, trash);
+  } catch {
+    return;
+  }
+  try {
+    rmSync(trash, { recursive: true, force: true });
+  } catch {
+    // ignore cleanup errors
+  }
+}
+
 function acquireLock() {
   const lockDir = `${getStatePath()}.lock`;
+  const ownerToken = `${process.pid}:${Date.now()}:${randomBytes(4).toString('hex')}`;
   const started = Date.now();
   for (;;) {
     try {
       mkdirSync(lockDir);
-      return lockDir;
+      try {
+        writeFileSync(join(lockDir, 'owner'), ownerToken, { encoding: 'utf-8', mode: 0o600 });
+      } catch {
+        // best-effort owner marker
+      }
+      return { lockDir, ownerToken };
     } catch (err) {
       if (err.code !== 'EEXIST') throw err;
       try {
-        if (Date.now() - statSync(lockDir).mtimeMs > LOCK_STALE_MS) {
-          rmSync(lockDir, { recursive: true, force: true });
+        const mtimeMs = statSync(lockDir).mtimeMs;
+        if (Date.now() - mtimeMs > LOCK_STALE_MS) {
+          tryReclaimStaleLock(lockDir);
           continue;
         }
       } catch {
         continue;
       }
       if (Date.now() - started > LOCK_WAIT_MS) {
-        rmSync(lockDir, { recursive: true, force: true });
+        tryReclaimStaleLock(lockDir);
         continue;
       }
       sleepSync(10 + Math.floor(Math.random() * 15));
@@ -157,9 +179,17 @@ function acquireLock() {
   }
 }
 
-function releaseLock(lockDir) {
+function releaseLock(lock) {
+  if (!lock || !lock.lockDir) return;
   try {
-    rmSync(lockDir, { recursive: true, force: true });
+    const ownerFile = join(lock.lockDir, 'owner');
+    if (existsSync(ownerFile)) {
+      const currentOwner = readFileSync(ownerFile, 'utf-8').trim();
+      if (currentOwner && currentOwner !== lock.ownerToken) {
+        return;
+      }
+    }
+    rmSync(lock.lockDir, { recursive: true, force: true });
   } catch {
     // ignore
   }
@@ -433,7 +463,11 @@ export function mutateState(mutatorFn) {
     let state;
     try {
       state = readStateFile();
-    } catch {
+    } catch (err) {
+      const isCorruptJson = err instanceof SyntaxError || err?.message === 'Invalid state root';
+      if (!isCorruptJson) {
+        throw err;
+      }
       try {
         renameSync(getStatePath(), `${getStatePath()}.corrupt.${Date.now()}`);
       } catch {

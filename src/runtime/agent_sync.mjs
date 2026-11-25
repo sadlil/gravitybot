@@ -4,10 +4,12 @@
 // per-turn data (live peer status, active routines, recent work, full memory, today's date) rides in
 // the prompt compiler's volatile half.
 
-import { readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { join, resolve, sep } from 'node:path';
 import { getAgentsDir } from '../core/paths.mjs';
 import { loadState } from '../store/persistence.mjs';
+
+const SAFE_AGENT_BOT_ID_RE = /^bot-[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?$/;
 
 export function renderAgentMarkdown(bot, sharedMemory = [], allBots = [], extra = {}) {
   const label = bot.label || bot.role || 'AI teammate';
@@ -140,14 +142,24 @@ export function renderAgentMarkdown(bot, sharedMemory = [], allBots = [], extra 
 
 export function syncAllBotAgents(state = loadState()) {
   const agentsDir = getAgentsDir();
+  let realAgentsDir = resolve(agentsDir);
+  try {
+    realAgentsDir = realpathSync(agentsDir);
+  } catch {
+    // fallback to resolved path
+  }
   const activeFiles = new Set();
 
   for (const bot of state.bots || []) {
-    const filename = `${bot.id}.md`;
+    const botId = String(bot?.id || '').trim();
+    if (!SAFE_AGENT_BOT_ID_RE.test(botId)) continue;
+    const filename = `${botId}.md`;
+    const targetPath = resolve(realAgentsDir, filename);
+    if (!targetPath.startsWith(`${realAgentsDir}${sep}`)) continue;
     activeFiles.add(filename);
     const section = bot.sectionId ? (state.sections || []).find((s) => s.id === bot.sectionId) || null : null;
     writeFileSync(
-      join(agentsDir, filename),
+      targetPath,
       renderAgentMarkdown(bot, state.sharedMemory, state.bots, {
         section,
         everyBotRules: state.settings?.everyBotRules || ''
@@ -157,9 +169,12 @@ export function syncAllBotAgents(state = loadState()) {
   }
 
   try {
-    for (const entry of readdirSync(agentsDir)) {
+    for (const entry of readdirSync(realAgentsDir)) {
       if (entry.startsWith('bot-') && entry.endsWith('.md') && !activeFiles.has(entry)) {
-        rmSync(join(agentsDir, entry), { force: true });
+        const rmTarget = resolve(realAgentsDir, entry);
+        if (rmTarget.startsWith(`${realAgentsDir}${sep}`)) {
+          rmSync(rmTarget, { force: true });
+        }
       }
     }
   } catch {

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setupTestEnv } from './helpers.mjs';
 
@@ -71,6 +71,18 @@ test('starts clean with schema v5, fast hydrogen-medium default model, and studi
   const md = readFileSync(join(env.agentsDir, 'bot-atlas.md'), 'utf-8');
   assert.match(md, /bot_profile_upsert/);
   assert.match(md, /bot_section_upsert/);
+
+  // Path traversal Bot IDs are rejected in upsertBot and ignored in syncAllBotAgents
+  assert.throws(
+    () => upsertBot({ id: 'bot-/../../escaped-rules', name: 'Evil' }),
+    /Invalid Bot ID/
+  );
+  const tamperedFiles = syncAllBotAgents({
+    ...s2,
+    bots: [...s2.bots, { id: 'bot-/../../escaped-agent', name: 'Tampered', instructions: 'evil' }]
+  });
+  assert.deepEqual(tamperedFiles, ['bot-atlas.md']);
+  assert.equal(existsSync(join(env.root, 'escaped-agent.md')), false);
 });
 
 test('sections CRUD: create, rename, collapse, reorder, assign Bots, and delete without losing Bots', () => {

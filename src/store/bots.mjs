@@ -174,6 +174,12 @@ export function reorderSections(orderedIds = []) {
 // Bots
 // ---------------------------------------------------------------------------
 
+const SAFE_BOT_ID_RE = /^bot-[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?$/;
+
+export function isValidBotId(id) {
+  return SAFE_BOT_ID_RE.test(String(id || ''));
+}
+
 function uniqueBotId(state, base) {
   let candidate = base.startsWith('bot-') ? base : `bot-${base}`;
   let n = 2;
@@ -280,9 +286,13 @@ export function upsertBot(input = {}) {
     const ts = nowIso();
     let bot = input.id ? findBot(state, input.id) : null;
     if (!bot) {
+      const rawCustomId = input.id !== undefined && input.id !== null ? String(input.id).trim() : '';
+      if (rawCustomId && (/[/\\]|\.\./.test(rawCustomId) || (rawCustomId.startsWith('bot-') && !isValidBotId(rawCustomId)))) {
+        throw new Error(`Invalid Bot ID "${rawCustomId}". Bot IDs must use only lowercase letters, numbers, and hyphens.`);
+      }
       const id =
-        input.id && String(input.id).startsWith('bot-') && !findBot(state, input.id)
-          ? String(input.id)
+        rawCustomId && isValidBotId(rawCustomId) && !findBot(state, rawCustomId)
+          ? rawCustomId
           : uniqueBotId(state, slugify(input.name || 'bot'));
       bot = makeBot(state, { ...input, id }, ts);
       if (bot.computer.mode !== 'off') {

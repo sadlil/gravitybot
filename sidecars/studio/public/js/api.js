@@ -83,7 +83,11 @@ async function api(path, body = null) {
     const targetUrl = method === 'GET' ? withTokenUrl(path) : path;
     const res = await fetcher(targetUrl, opts);
     const data = await res.json().catch(() => ({}));
-    if (!res.ok || data.error) throw new Error(data.error || `Request failed (${res.status})`);
+    if (!res.ok || data.error) {
+      const err = new Error(data.error || `Request failed (${res.status})`);
+      err.status = res.status;
+      throw err;
+    }
     if (data.snapshot) applySnapshot(data.snapshot);
     return data;
   } finally {

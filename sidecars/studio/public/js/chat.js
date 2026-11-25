@@ -226,7 +226,7 @@ function renderChatHead() {
     }
   } else if (type === 'group') {
     const groupPendingApr = (snapshot?.approvals || []).some(
-      (a) => a.status === 'pending' && (a.threadId === item.id || (item.memberIds || []).includes(a.botId))
+      (a) => a.status === 'pending' && a.threadId === item.id
     );
     if (groupPendingApr) {
       statusEl.textContent = 'Needs your OK';
@@ -741,10 +741,17 @@ function renderTranscript(forceScroll = false) {
   const scrollEl = $('transcriptScroll');
   if (!forceScroll && innerEl) {
     const activeEl = document.activeElement;
-    if (activeEl && innerEl.contains(activeEl) && /^(INPUT|TEXTAREA|SELECT)$/.test(activeEl.tagName)) return;
+    if (activeEl && innerEl.contains(activeEl) && /^(INPUT|TEXTAREA|SELECT)$/.test(activeEl.tagName)) {
+      ui.pendingTranscriptRender = true;
+      return;
+    }
     const sel = window.getSelection ? window.getSelection() : null;
-    if (sel && !sel.isCollapsed && sel.anchorNode && innerEl.contains(sel.anchorNode)) return;
+    if (sel && !sel.isCollapsed && sel.anchorNode && innerEl.contains(sel.anchorNode)) {
+      ui.pendingTranscriptRender = true;
+      return;
+    }
   }
+  ui.pendingTranscriptRender = false;
   const nearBottom = forceScroll || scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight < 90;
   const { type, item } = cur;
   const ownerBot = cur.bot || (type === 'bot' ? item : null);
@@ -981,7 +988,7 @@ function isThreadBusy(cur = getSelected()) {
   if (!cur) return false;
   if (cur.type === 'group') {
     const groupApr = (snapshot?.approvals || []).some(
-      (a) => a.status === 'pending' && (a.threadId === cur.item.id || (cur.item.memberIds || []).includes(a.botId))
+      (a) => a.status === 'pending' && a.threadId === cur.item.id
     );
     return groupApr || isThreadWorkingNow(cur);
   }

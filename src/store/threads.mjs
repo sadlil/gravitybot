@@ -114,6 +114,9 @@ export function answerQuestionCard(questionId, answerText) {
   return mutateState((state) => {
     const q = (state.questions || []).find((x) => x.id === questionId);
     if (!q) throw new Error(`Question not found: ${questionId}`);
+    if (q.status === 'answered') {
+      return { ...q, alreadyAnswered: true };
+    }
     const ans = String(answerText || '').trim();
     if (!ans) throw new Error('Answer cannot be empty.');
     q.status = 'answered';

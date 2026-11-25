@@ -305,10 +305,13 @@ function renderMd(raw) {
     // Inline code first so nothing inside backticks is transformed
     let s = line.replace(/`([^`]+)`/g, (_m, c) => hold(`<code>${c}</code>`));
 
-    // Images: ![alt](https://... | file:///... | /abs/path)
+    // Images: render local artifact/drive images inline; render external http(s) images as clickable links to prevent tracking-pixel beacons
     s = s.replace(/!\[([^\]]*)\]\(((?:https?:\/\/|file:\/\/\/|\/)[^\s)]+)\)/g, (_m, alt, rawUrl) => {
       const url = rawUrl.replace(/&amp;/g, '&');
-      const imgSrc = /^https?:\/\//i.test(url) ? url : buildArtifactEmbedUrl(url);
+      if (/^https?:\/\//i.test(url)) {
+        return hold(`<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${alt || esc(url)}</a>`);
+      }
+      const imgSrc = buildArtifactEmbedUrl(url);
       return hold(`<figure class="gb-md-figure"><img class="gb-md-img" src="${esc(imgSrc)}" alt="${alt}" loading="lazy" />${alt ? `<figcaption class="gb-md-figcaption">${alt}</figcaption>` : ''}</figure>`);
     });
 

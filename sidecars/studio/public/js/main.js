@@ -1917,12 +1917,12 @@ function bindEvents() {
     }
   });
 
-  // Auto-resize inline <agent-embed> iframes
+  // Auto-resize inline <agent-embed> iframes (verify message comes from that exact iframe)
   window.addEventListener('message', (ev) => {
     if (ev.data?.type !== 'gb-embed-resize' || !ev.data.embedId) return;
     const h = Math.max(60, Math.min(520, Number(ev.data.height) || 220));
     const frame = document.querySelector(`iframe.gb-agent-embed[data-embed-id="${CSS.escape(String(ev.data.embedId))}"]`);
-    if (frame) frame.style.height = `${h}px`;
+    if (frame && ev.source === frame.contentWindow) frame.style.height = `${h}px`;
   });
 
   mediaDark?.addEventListener?.('change', applyTheme);

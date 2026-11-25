@@ -37,7 +37,7 @@ const { syncConversationTranscript } = await import('../src/runtime/executor.mjs
 const { bundleStudioJs } = await import('../src/studio/assets.mjs');
 const { createStudioServer } = await import('../src/studio/server.mjs');
 const { buildMcpTools } = await import('../src/mcp/tools.mjs');
-const { findChromeBinary, runBotBrowserAction } = await import('../src/computer/browser_engine.mjs');
+const { findChromeBinary, isBlockedIpAddress, runBotBrowserAction, validateBrowserUrl } = await import('../src/computer/browser_engine.mjs');
 
 test('bundled Studio frontend JS compiles cleanly with Computer tab, Computer window, and Takeover UI', () => {
   const bundled = bundleStudioJs();
@@ -616,8 +616,35 @@ test(
     const appPort = appServer.address().port;
     const appUrl = `http://127.0.0.1:${appPort}/basket`;
 
+    // SSRF & Chrome CDP hardening checks
+    const browserEngineSrc = readFileSync(join(process.cwd(), 'src', 'computer', 'browser_engine.mjs'), 'utf-8');
+    assert.doesNotMatch(browserEngineSrc, /--remote-allow-origins=\*/, 'Chrome CDP must never expose --remote-allow-origins=*');
+    for (const blockedUrl of [
+      'http://127.0.0.1:8080/',
+      'http://localhost:3000/',
+      'http://[::1]:8080/',
+      'http://0.0.0.0/',
+      'http://169.254.169.254/latest/meta-data/',
+      'http://2852039166/latest/meta-data/',
+      'http://[::ffff:169.254.169.254]/',
+      'http://[fd00:ec2::254]/latest/meta-data/',
+      'http://10.0.0.1/',
+      'http://172.16.0.1/',
+      'http://192.168.1.1/',
+      'http://100.100.100.200/',
+      'http://metadata.google.internal/',
+      'file:///etc/passwd'
+    ]) {
+      assert.throws(() => validateBrowserUrl(blockedUrl), `Expected SSRF URL to be blocked: ${blockedUrl}`);
+    }
+    assert.equal(isBlockedIpAddress('8.8.8.8'), false);
+    assert.equal(isBlockedIpAddress('169.254.169.254'), true);
+
     try {
-      const opened = await runBotBrowserAction({ botId: navBot.id, action: 'open', url: appUrl }, { forceRealChrome: true });
+      const opened = await runBotBrowserAction(
+        { botId: navBot.id, action: 'open', url: appUrl },
+        { forceRealChrome: true, allowLoopback: true }
+      );
       assert.equal(opened.title, 'GravityBot Basket');
       assert.ok(opened.screenshotPath && existsSync(opened.screenshotPath));
       const jpgHeader = readFileSync(opened.screenshotPath).subarray(0, 3).toString('hex');

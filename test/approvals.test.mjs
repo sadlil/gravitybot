@@ -80,6 +80,24 @@ test('Auto-Review policy evaluates safe tools, anti-jobs, custom rules, and appr
   assert.equal(evaluateToolCall({ state: loadState(), bot, binding: roBinding, toolCall: { name: 'write_file', args: { Path: 'notes.md' } } }).verdict, 'deny');
   assert.equal(evaluateToolCall({ state: loadState(), bot, binding: roBinding, toolCall: { name: 'run_command', args: { CommandLine: 'npm test' } } }).verdict, 'deny');
   assert.equal(evaluateToolCall({ state: loadState(), bot, binding: roBinding, toolCall: { name: 'mcp_gb_bot_profile_upsert', args: { id: bot.id, label: 'Hack' } } }).verdict, 'deny');
+
+  // Shell chaining / command substitution bypasses MUST be blocked in read-only, container, and deploy checks
+  assert.equal(
+    evaluateToolCall({ state: loadState(), bot, binding: roBinding, toolCall: { name: 'run_command', args: { CommandLine: 'echo ok && rm -rf /tmp/x' } } }).verdict,
+    'deny'
+  );
+  assert.equal(
+    evaluateToolCall({ state: loadState(), bot, binding: roBinding, toolCall: { name: 'run_command', args: { CommandLine: 'ls; touch evil.txt' } } }).verdict,
+    'deny'
+  );
+  assert.equal(
+    evaluateToolCall({ state: loadState(), bot, binding: roBinding, toolCall: { name: 'run_command', args: { CommandLine: 'cat $(whoami)' } } }).verdict,
+    'deny'
+  );
+  assert.equal(
+    evaluateToolCall({ state: loadState(), bot, toolCall: { name: 'run_command', args: { CommandLine: 'echo ok && npm publish' } } }).verdict,
+    'ask'
+  );
 });
 
 test('fail-safe hook runner allows unbound conversations and pauses bound background conversations for approval', async () => {

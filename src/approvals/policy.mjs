@@ -1,8 +1,9 @@
 // Pure Auto-Review risk evaluation policy for GravityBot tool calls.
 
-import { resolve, sep } from 'node:path';
+import { existsSync, lstatSync, realpathSync } from 'node:fs';
+import { dirname, resolve, sep } from 'node:path';
 import { COMPUTER_MODE_LABELS } from '../core/constants.mjs';
-import { getCandidateBrainDirs, getComputerRootDir } from '../core/paths.mjs';
+import { getBotComputerDir, getCandidateBrainDirs, getSharedComputerDir } from '../core/paths.mjs';
 
 const INTERNAL_SAFE_TOOLS = new Set([
   'bot_roster_list',
@@ -38,10 +39,18 @@ const COMPUTER_PRIVILEGE_RANK = {
   host: 4
 };
 
+function safeRealpathIfExists(p) {
+  try {
+    return existsSync(p) ? realpathSync(p) : resolve(p);
+  } catch {
+    return resolve(p);
+  }
+}
+
 function isPathInsideAny(rawPath, allowedDirs = []) {
   if (!rawPath || typeof rawPath !== 'string') return false;
   let cleaned = rawPath.trim();
-  if (!cleaned) return false;
+  if (!cleaned || cleaned.includes('\0')) return false;
   if (cleaned.startsWith('file://')) {
     try {
       cleaned = decodeURIComponent(new URL(cleaned).pathname);
@@ -50,29 +59,85 @@ function isPathInsideAny(rawPath, allowedDirs = []) {
     }
   }
   const abs = resolve(cleaned);
+  if (abs.split(sep).includes('browser-profile')) return false;
+
+  // Check for dangling or escaping symlinks along the path
+  let cur = abs;
+  for (;;) {
+    try {
+      const st = lstatSync(cur);
+      if (st.isSymbolicLink()) {
+        // Symlink must resolve strictly inside an allowed root; dangling symlinks are always rejected
+        if (!existsSync(cur)) return false;
+        const linkReal = realpathSync(cur);
+        const linkOk = allowedDirs.some((dir) => {
+          if (!dir) return false;
+          const root = safeRealpathIfExists(dir);
+          return linkReal === root || linkReal.startsWith(`${root}${sep}`);
+        });
+        if (!linkOk) return false;
+        break;
+      }
+      const realCur = realpathSync(cur);
+      const curOk = allowedDirs.some((dir) => {
+        if (!dir) return false;
+        const root = safeRealpathIfExists(dir);
+        return realCur === root || realCur.startsWith(`${root}${sep}`);
+      });
+      if (!curOk) return false;
+      break;
+    } catch (err) {
+      if (err && err.code === 'ENOENT') {
+        const parent = dirname(cur);
+        if (parent === cur) return false;
+        cur = parent;
+        continue;
+      }
+      return false;
+    }
+  }
+
   return allowedDirs.some((dir) => {
     if (!dir) return false;
-    const root = resolve(dir);
-    return abs === root || abs.startsWith(`${root}${sep}`);
+    const resolvedDir = resolve(dir);
+    const realDir = safeRealpathIfExists(dir);
+    return (
+      abs === resolvedDir ||
+      abs.startsWith(`${resolvedDir}${sep}`) ||
+      abs === realDir ||
+      abs.startsWith(`${realDir}${sep}`)
+    );
   });
+}
+
+const SHELL_CONTROL_OPS_RE = /[;&|`><\r\n]|\$\(|\$\{|<\(|>\(/;
+
+function hasShellControlOperators(commandLine) {
+  return SHELL_CONTROL_OPS_RE.test(String(commandLine || ''));
+}
+
+function isStrictReadOnlyShell(commandLine) {
+  const cmd = String(commandLine || '').trim();
+  if (!cmd || hasShellControlOperators(cmd)) return false;
+  return READ_ONLY_SHELL_RE.test(cmd);
 }
 
 function matchesContainerTargetCommand(commandLine, containerTarget) {
   const cmd = String(commandLine || '').trim();
   const rawTarget = String(containerTarget || '').trim();
-  if (!cmd || !rawTarget) return false;
+  if (!cmd || !rawTarget || hasShellControlOperators(cmd)) return false;
   const [driverRaw, nameRaw] = rawTarget.includes(':') ? rawTarget.split(':', 2) : ['docker', rawTarget];
   const driver = driverRaw.trim().toLowerCase();
   const targetName = (nameRaw || '').trim();
   if (!targetName) return false;
   const esc = targetName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   if (driver === 'ssh') {
-    return new RegExp(`^\\s*(?:ssh|scp|rsync)\\b[\\s\\S]*\\b${esc}\\b`, 'i').test(cmd);
+    return new RegExp(`^\\s*ssh\\b[^;&|\`><\\r\\n]*\\b${esc}\\b`, 'i').test(cmd);
   }
   if (driver === 'podman') {
-    return new RegExp(`^\\s*podman\\s+(?:exec|cp|ps|inspect|logs)\\b[\\s\\S]*\\b${esc}\\b`, 'i').test(cmd);
+    return new RegExp(`^\\s*podman\\s+(?:exec|ps|inspect|logs)\\b[^;&|\`><\\r\\n]*\\b${esc}\\b`, 'i').test(cmd);
   }
-  return new RegExp(`^\\s*docker\\s+(?:exec|cp|ps|inspect|logs)\\b[\\s\\S]*\\b${esc}\\b`, 'i').test(cmd);
+  return new RegExp(`^\\s*docker\\s+(?:exec|ps|inspect|logs)\\b[^;&|\`><\\r\\n]*\\b${esc}\\b`, 'i').test(cmd);
 }
 
 const READ_ONLY_SHELL_RE = /^\s*(ls|cat|head|tail|wc|pwd|which|echo|grep|rg|git\s+(status|log|diff|show|branch))\b/i;
@@ -125,7 +190,7 @@ const BUILTIN_RISKY_CHECKS = [
     id: 'builtin-publish-deploy',
     test: (tool, target) =>
       isShellTool(tool) &&
-      !READ_ONLY_SHELL_RE.test(target) &&
+      !isStrictReadOnlyShell(target) &&
       /\b(npm\s+publish|pnpm\s+publish|yarn\s+publish|docker\s+push|terraform\s+apply|kubectl\s+(apply|delete)|helm\s+(install|upgrade|uninstall)|(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?deploy|(?:vercel|netlify|fly|wrangler|firebase)\s+deploy|\bdeploy\b)/i.test(
         target
       ),
@@ -250,6 +315,19 @@ export function evaluateToolCall({ state, bot, toolCall, binding = null }) {
   const botCompMode = bot?.computer?.mode || 'workspace';
   const effectiveCompMode = botCompMode === 'off' ? 'off' : binding?.computerMode || botCompMode;
 
+  // Always evaluate "Never do" anti-jobs before read-only fast paths so read_only can never bypass anti-jobs
+  for (const antiJob of bot.antiJobs || []) {
+    const paren = /\(([^)]+)\)/.exec(antiJob);
+    if (paren) {
+      const tokens = paren[1].split(/[,;]/).map((s) => s.trim()).filter(Boolean);
+      if (tokens.some((tok) => matchesPattern(combined, tok))) {
+        return { verdict: 'deny', toolName, target, reason: `Blocked by ${bot.name}'s "Never do" rule: ${antiJob}` };
+      }
+    } else if (matchesPattern(combined, antiJob)) {
+      return { verdict: 'deny', toolName, target, reason: `Blocked by ${bot.name}'s "Never do" rule: ${antiJob}` };
+    }
+  }
+
   // Enforce strict read-only confinement on check-in routines
   if (binding?.routineAccess === 'read_only') {
     const readSafeMcp = new Set(['bot_roster_list', 'bot_memory_search', 'bot_approval_list']);
@@ -268,7 +346,7 @@ export function evaluateToolCall({ state, bot, toolCall, binding = null }) {
         reason: `${bot.name} works in its sandboxed Bot Computer (not the host shell). Do NOT call \`run_command\`—immediately call \`bot_computer_exec\` (\`botId: "${bot.id}"\`, \`command: "..."\`) in this same turn instead.`
       };
     }
-    if (isShellTool(toolName) && READ_ONLY_SHELL_RE.test(target)) {
+    if (isShellTool(toolName) && isStrictReadOnlyShell(target) && !args.allowNetwork) {
       return { verdict: 'allow', toolName, target };
     }
     return {
@@ -394,7 +472,8 @@ export function evaluateToolCall({ state, bot, toolCall, binding = null }) {
   // Enforce Bot Computer placement boundaries ("Works on": off | browser | workspace | host | container)
   const subagentType = toolName === 'invoke_subagent' ? String(args.TypeName || args.typeName || '').trim().toLowerCase() : '';
   const isFileWrite = toolName === 'write_file' || toolName === 'edit_file';
-  const safeSandboxRoots = [getComputerRootDir(), ...getCandidateBrainDirs()];
+  const botDriveDirs = bot?.id ? [getBotComputerDir(bot.id), getSharedComputerDir()] : [getSharedComputerDir()];
+  const safeSandboxRoots = [...botDriveDirs, ...getCandidateBrainDirs()];
 
   if (
     toolName === 'invoke_subagent' &&
@@ -459,11 +538,10 @@ export function evaluateToolCall({ state, bot, toolCall, binding = null }) {
       };
     }
     const rawFilePath = isFileWrite ? String(args.Path || args.path || '').trim() : '';
-    const isAbsoluteOutside =
-      rawFilePath &&
-      (rawFilePath.startsWith('/') || rawFilePath.startsWith('file://') || /^[a-zA-Z]:[\\/]/.test(rawFilePath)) &&
-      !isPathInsideAny(rawFilePath, [...safeSandboxRoots, process.cwd(), ...(bot?.computer?.allowedPaths || [])]);
-    if (isAbsoluteOutside) {
+    const isOutsideSandbox =
+      Boolean(rawFilePath) &&
+      !isPathInsideAny(rawFilePath, [...safeSandboxRoots, ...(bot?.computer?.allowedPaths || [])]);
+    if (isOutsideSandbox) {
       return {
         verdict: 'ask',
         toolName,
@@ -474,6 +552,19 @@ export function evaluateToolCall({ state, bot, toolCall, binding = null }) {
         ruleId: null,
         canAlwaysAllow: true,
         suggestedPattern: rawFilePath
+      };
+    }
+    if (toolName === 'bot_computer_exec' && args.allowNetwork === true) {
+      return {
+        verdict: 'ask',
+        toolName,
+        target,
+        title: `Allow outbound network in ${bot.name}'s Bot Computer`,
+        reason: `${bot.name} requested outbound network access from its sandboxed shell.`,
+        warnings: ['This shares your data outside this chat'],
+        ruleId: null,
+        canAlwaysAllow: true,
+        suggestedPattern: 'bot_computer_exec allowNetwork'
       };
     }
   } else if (effectiveCompMode === 'host') {
@@ -516,7 +607,7 @@ export function evaluateToolCall({ state, bot, toolCall, binding = null }) {
           reason: `No Container / SSH target is configured for ${bot.name}. Add a Docker, Podman, or SSH target in the Computer tab, or switch Works on back to Bot Computer.`
         };
       }
-      if (!READ_ONLY_SHELL_RE.test(target) && !matchesContainerTargetCommand(target, cTarget)) {
+      if (!isStrictReadOnlyShell(target) && !matchesContainerTargetCommand(target, cTarget)) {
         return {
           verdict: 'ask',
           toolName,

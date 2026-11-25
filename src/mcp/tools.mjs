@@ -52,6 +52,42 @@ import { runSandboxedBotCommand } from '../computer/shell_sandbox.mjs';
 import { decorateRoutine, deleteRoutine, setRoutineEnabled, upsertRoutine } from '../routines/service.mjs';
 import { delegateTaskToSubthread, findMentionedBots, handoffBetweenBots, launchBotTurn, runRoutineNow } from '../runtime/executor.mjs';
 
+function resolveCallerContext(state, meta = {}) {
+  const convId = meta?.authenticatedConversationId || meta?.conversationId || '';
+  if (!convId) return { conversationId: '', binding: null, callerBot: null };
+  const binding = state.conversationBindings?.[convId] || null;
+  const callerBot = binding?.botId ? findBot(state, binding.botId) : null;
+  return { conversationId: convId, binding, callerBot };
+}
+
+const PROFILE_UPSERT_ALLOWED_KEYS = [
+  'id',
+  'name',
+  'mascot',
+  'color',
+  'label',
+  'role',
+  'sectionId',
+  'pinned',
+  'model',
+  'instructions',
+  'antiJobs',
+  'approvalBoundaries',
+  'notifications',
+  'skills',
+  'tools'
+];
+
+function sanitizeProfileUpsertArgs(args = {}) {
+  const safe = {};
+  for (const key of PROFILE_UPSERT_ALLOWED_KEYS) {
+    if (Object.prototype.hasOwnProperty.call(args, key) && args[key] !== undefined) {
+      safe[key] = args[key];
+    }
+  }
+  return safe;
+}
+
 export function buildMcpTools() {
   return [
     {
@@ -145,8 +181,9 @@ export function buildMcpTools() {
       },
       handler: async (args) => {
         if (!args.id && !args.name) throw new Error('Provide either id (to update) or name (to create).');
+        const safeArgs = sanitizeProfileUpsertArgs(args);
         const beforeState = loadState();
-        const existing = args.id ? findBot(beforeState, args.id) : null;
+        const existing = safeArgs.id ? findBot(beforeState, safeArgs.id) : null;
         const prevFields = existing
           ? {
               name: existing.name,
@@ -159,7 +196,7 @@ export function buildMcpTools() {
               model: existing.model
             }
           : null;
-        const { state, result: bot } = upsertBot(args);
+        const { state, result: bot } = upsertBot(safeArgs);
         if (prevFields) {
           recordConfigReceipt({
             botId: bot.id,
@@ -336,32 +373,49 @@ export function buildMcpTools() {
         required: ['botId']
       },
       handler: async (args, meta) => {
+        const state = loadState();
+        const targetBot = findBot(state, args.botId);
+        if (!targetBot) throw new Error(`Bot not found: ${args.botId}`);
+        if (targetBot.computer?.mode === 'off') {
+          throw new Error(`${targetBot.name}'s computer is turned off (Chat only).`);
+        }
         const act = args.action || 'list';
         const scope = args.scope === 'shared' ? 'shared' : 'bot';
+        const { binding, callerBot } = resolveCallerContext(state, meta);
+        if (callerBot && scope !== 'shared' && targetBot.id !== callerBot.id) {
+          throw new Error(`${callerBot.name} cannot access ${targetBot.name}'s private Bot Drive.`);
+        }
+        if (binding?.routineAccess === 'read_only' && act !== 'list' && act !== 'read') {
+          throw new Error('Blocked by read-only check-in confinement on this routine.');
+        }
         if (act === 'list') {
-          return listComputerFiles({ botId: args.botId, scope, subpath: args.path || '' });
+          return listComputerFiles({ botId: targetBot.id, scope, subpath: args.path || '' });
         }
         if (act === 'read') {
-          return readComputerFile({ botId: args.botId, scope, relPath: args.path });
+          return readComputerFile({ botId: targetBot.id, scope, relPath: args.path });
         }
         if (act === 'write') {
-          return writeComputerFile({ botId: args.botId, scope, relPath: args.path, content: args.content ?? '' });
+          return writeComputerFile({ botId: targetBot.id, scope, relPath: args.path, content: args.content ?? '' });
         }
         if (act === 'delete') {
-          return deleteComputerFile({ botId: args.botId, scope, relPath: args.path });
+          return deleteComputerFile({ botId: targetBot.id, scope, relPath: args.path });
         }
         if (act === 'copy') {
+          const toScope = args.toScope || (scope === 'bot' ? 'shared' : 'bot');
+          if (callerBot && toScope !== 'shared' && targetBot.id !== callerBot.id) {
+            throw new Error(`${callerBot.name} cannot write into ${targetBot.name}'s private Bot Drive.`);
+          }
           return copyComputerFile({
-            botId: args.botId,
+            botId: targetBot.id,
             fromScope: scope,
             fromPath: args.path,
-            toScope: args.toScope || (scope === 'bot' ? 'shared' : 'bot'),
+            toScope,
             toPath: args.toPath || ''
           });
         }
         if (act === 'stage_browser') {
           return stageComputerFileForBrowser({
-            botId: args.botId,
+            botId: targetBot.id,
             scope,
             relPath: args.path,
             conversationId: meta?.conversationId || null,
@@ -400,16 +454,25 @@ export function buildMcpTools() {
       handler: async (args, meta) => {
         const state = loadState();
         const bot = findBot(state, args.botId);
-        if (bot?.computer?.mode === 'off') {
+        if (!bot) throw new Error(`Bot not found: ${args.botId}`);
+        if (bot.computer?.mode === 'off') {
           throw new Error(`${bot.name}'s computer is turned off (Chat only).`);
         }
+        if (bot.computer?.mode === 'browser') {
+          throw new Error(`${bot.name} is set to Browser & Drive mode (shell commands are off).`);
+        }
+        const { binding, callerBot } = resolveCallerContext(state, meta);
+        if (callerBot && bot.id !== callerBot.id) {
+          throw new Error(`${callerBot.name} cannot execute commands on ${bot.name}'s Bot Computer.`);
+        }
         return runSandboxedBotCommand({
-          botId: args.botId,
+          botId: bot.id,
           command: args.command,
           cwd: args.cwd || '',
           scope: args.scope === 'shared' ? 'shared' : 'bot',
           timeoutMs: args.timeoutMs,
           allowNetwork: Boolean(args.allowNetwork),
+          readOnly: binding?.routineAccess === 'read_only',
           conversationId: meta?.conversationId || null
         });
       }
@@ -443,8 +506,25 @@ export function buildMcpTools() {
         required: ['botId', 'action']
       },
       handler: async (args, meta) => {
+        const state = loadState();
+        const bot = findBot(state, args.botId);
+        if (!bot) throw new Error(`Bot not found: ${args.botId}`);
+        if (bot.computer?.mode === 'off') {
+          throw new Error(`${bot.name}'s computer is turned off (Chat only).`);
+        }
+        const { binding, callerBot } = resolveCallerContext(state, meta);
+        if (callerBot && bot.id !== callerBot.id) {
+          throw new Error(`${callerBot.name} cannot control ${bot.name}'s browser session.`);
+        }
+        if (
+          binding?.routineAccess === 'read_only' &&
+          !['open', 'snapshot', 'scroll', 'tabs', 'close'].includes(String(args.action || '').toLowerCase())
+        ) {
+          throw new Error('Blocked by read-only check-in confinement on this routine.');
+        }
         const res = await executeBotBrowserViaStudioOrLocal({
           ...args,
+          botId: bot.id,
           conversationId: meta?.conversationId || null
         });
         const formattedElements = Array.isArray(res.elements)
@@ -572,8 +652,17 @@ export function buildMcpTools() {
         const state = loadState();
         const bot = findBot(state, args.botId);
         if (!bot) throw new Error(`Bot not found: ${args.botId}`);
-        const convId = args.conversationId || meta.conversationId || '';
-        if (convId) bindConversationToBot(convId, bot.id, { title: args.taskSummary || `[Bot] ${bot.name}`, trigger: 'mcp_activate', background: false });
+        const convId = meta?.authenticatedConversationId || args.conversationId || meta?.conversationId || '';
+        if (convId) {
+          const existingBinding = state.conversationBindings?.[convId] || null;
+          if (
+            existingBinding &&
+            (existingBinding.botId !== bot.id || existingBinding.background === true || existingBinding.routineAccess === 'read_only')
+          ) {
+            throw new Error('Cannot rebind an active Bot session to another Bot or relax background/read-only boundaries.');
+          }
+          bindConversationToBot(convId, bot.id, { title: args.taskSummary || `[Bot] ${bot.name}`, trigger: 'mcp_activate', background: false });
+        }
         const section = bot.sectionId ? (state.sections || []).find((s) => s.id === bot.sectionId) || null : null;
         return {
           activeBot: { id: bot.id, name: bot.name, handle: bot.handle, label: bot.label, model: resolveModel(bot) },
@@ -858,7 +947,8 @@ export function buildMcpTools() {
       },
       handler: async (args) => {
         const { state, result: routine } = setRoutineEnabled(args.routineId, args.enabled);
-        return { status: routine.enabled ? 'resumed' : 'paused', routine: decorateRoutine(routine, state.settings, state.bots) };
+        const { webhookKey: _secret, ...safeRoutine } = decorateRoutine(routine, state.settings, state.bots);
+        return { status: routine.enabled ? 'resumed' : 'paused', routine: safeRoutine };
       }
     },
     {

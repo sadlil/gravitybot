@@ -1,6 +1,6 @@
 // Environment, filesystem paths, model selection, and Antigravity project scoping.
 
-import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -78,8 +78,13 @@ function migrateLegacyStateIfNeeded(targetDataDir) {
   const legacyState = join(resolvedLegacyRoot, 'data', 'gravitybot_state.json');
   if (legacyState === targetState || !existsSync(legacyState)) return;
   try {
-    mkdirSync(targetDataDir, { recursive: true });
+    mkdirSync(targetDataDir, { recursive: true, mode: 0o700 });
     copyFileSync(legacyState, targetState);
+    try {
+      chmodSync(targetState, 0o600);
+    } catch {
+      // ignore on platforms without POSIX chmod
+    }
   } catch {
     // ignore best-effort migration failure
   }

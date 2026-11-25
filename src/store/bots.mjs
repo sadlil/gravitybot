@@ -14,7 +14,7 @@ import {
 import { getBotComputerDir, getSharedComputerDir } from '../core/paths.mjs';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { colorFromSeed, nowIso, shortId, slugify, toStringList } from '../core/utils.mjs';
+import { colorFromSeed, newWebhookKey, nowIso, shortId, slugify, toStringList } from '../core/utils.mjs';
 import { loadState, makeMessage, mutateState } from './persistence.mjs';
 
 // ---------------------------------------------------------------------------
@@ -444,6 +444,7 @@ export function cloneBot(sourceBotId, { newName, newRole } = {}) {
         ...r,
         id: shortId('routine'),
         botId: bot.id,
+        webhookKey: newWebhookKey(),
         enabled: false,
         history: [],
         runCount: 0,

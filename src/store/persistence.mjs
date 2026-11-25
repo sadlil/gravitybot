@@ -117,10 +117,10 @@ export function buildDefaultState() {
 }
 
 export function writeJsonAtomic(filePath, data) {
-  mkdirSync(dirname(filePath), { recursive: true });
+  mkdirSync(dirname(filePath), { recursive: true, mode: 0o700 });
   const tmp = `${filePath}.tmp.${process.pid}.${Date.now()}.${randomBytes(3).toString('hex')}`;
   try {
-    writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n', 'utf-8');
+    writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n', { encoding: 'utf-8', mode: 0o600 });
     renameSync(tmp, filePath);
   } finally {
     try {

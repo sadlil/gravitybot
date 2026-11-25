@@ -5,16 +5,20 @@ import { loadState } from '../store/persistence.mjs';
 import { syncAllBotAgents } from '../runtime/agent_sync.mjs';
 import { buildMcpTools } from './tools.mjs';
 
-function extractConversationId(params) {
-  const args = params?.arguments && typeof params.arguments === 'object' ? params.arguments : {};
+function extractAuthenticatedConversationId(params) {
   const meta = params?._meta && typeof params._meta === 'object' ? params._meta : {};
   return (
-    args.conversationId ||
-    args.conversation_id ||
     meta['antigravity.google/conversation_id'] ||
     process.env.ANTIGRAVITY_CONVERSATION_ID ||
     undefined
   );
+}
+
+function extractConversationId(params) {
+  const authenticated = extractAuthenticatedConversationId(params);
+  if (authenticated) return authenticated;
+  const args = params?.arguments && typeof params.arguments === 'object' ? params.arguments : {};
+  return args.conversationId || args.conversation_id || undefined;
 }
 
 export function createMcpDispatcher() {
@@ -48,7 +52,11 @@ export function createMcpDispatcher() {
       const tool = toolMap.get(params?.name);
       if (!tool) return { jsonrpc: '2.0', id, error: { code: -32601, message: `Unknown GravityBot tool: ${params?.name}` } };
       try {
-        const result = await tool.handler(params?.arguments || {}, { conversationId: extractConversationId(params) });
+        const authenticatedConversationId = extractAuthenticatedConversationId(params);
+        const result = await tool.handler(params?.arguments || {}, {
+          conversationId: extractConversationId(params),
+          authenticatedConversationId
+        });
         return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] } };
       } catch (err) {
         return {

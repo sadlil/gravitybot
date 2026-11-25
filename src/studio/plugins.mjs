@@ -6,8 +6,8 @@ import { join } from 'node:path';
 import { humanizeSlug } from '../core/utils.mjs';
 import { isDryRun } from '../core/paths.mjs';
 
-const SAFE_CATALOG_RE = /^[a-zA-Z0-9._-]+(?:\/[a-zA-Z0-9._-]+){0,2}$/;
-const SAFE_PLUGIN_NAME_RE = /^[a-zA-Z0-9._-]+$/;
+const SAFE_SEGMENT_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/;
+const SAFE_PLUGIN_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/;
 
 const KNOWN_PLUGIN_NAMES = {
   gdocs: 'Google Docs',
@@ -46,8 +46,10 @@ const dryRunInstalledPlugins = new Map();
 
 export function parseCatalogId(rawId) {
   const catalogId = String(rawId || '').trim();
-  if (!catalogId || !SAFE_CATALOG_RE.test(catalogId)) return null;
+  if (!catalogId || catalogId.includes('..')) return null;
   const parts = catalogId.split('/');
+  if (parts.length < 1 || parts.length > 3) return null;
+  if (!parts.every((p) => SAFE_SEGMENT_RE.test(p) && !p.includes('..'))) return null;
   let marketplace = '';
   let kind = 'plugin';
   let name = catalogId;
@@ -191,7 +193,7 @@ export function installPluginFromCatalog(catalogId) {
 
 export function enableInstalledPlugin(name) {
   const cleanName = String(name || '').trim();
-  if (!cleanName || !SAFE_PLUGIN_NAME_RE.test(cleanName)) throw new Error('Invalid plugin name');
+  if (!cleanName || cleanName.includes('..') || !SAFE_PLUGIN_NAME_RE.test(cleanName)) throw new Error('Invalid plugin name');
 
   if (isDryRun()) {
     const existing = dryRunInstalledPlugins.get(cleanName) || {

@@ -284,6 +284,20 @@ test('Studio HTTP API E2E: sections, pinned highlights, editing, chat onboarding
     assert.equal(instPlug.info.displayName, 'Google Docs');
     assert.ok(instPlug.snapshot.installedPlugins.some((p) => p.name === 'gdocs' && p.enabled));
 
+    // Plugin install/enable reject leading-dash flags and path traversal segments
+    const badPlugFlag = await post('/api/plugins/install', { catalogId: '--help' });
+    assert.equal(badPlugFlag.status, 400);
+    const badPlugTrav = await post('/api/plugins/install', { catalogId: 'official/plugin/..evil' });
+    assert.equal(badPlugTrav.status, 400);
+    const badEnableFlag = await post('/api/plugins/enable', { name: '-v' });
+    assert.equal(badEnableFlag.status, 400);
+
+    // Sidecar get-conversation-metadata rejects leading-dash IDs and unbound conversations
+    const badMetaFlag = await post('/_sidecar/get-conversation-metadata', { conversationId: '--help' });
+    assert.equal(badMetaFlag.status, 400);
+    const unboundMeta = await post('/_sidecar/get-conversation-metadata', { conversationId: 'conv-not-owned-by-gravitybot' });
+    assert.equal(unboundMeta.status, 404);
+
     const forbiddenEmbed = await fetch(`${base}/api/artifact-embed?path=${encodeURIComponent('/etc/hosts')}`, {
       headers: { 'X-Sidecar-Token': token }
     });

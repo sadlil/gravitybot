@@ -1,164 +1,137 @@
 # GravityBot User Guide
 
-This guide walks through everyday workflows in GravityBot Studio—from hatching your first teammate to running Group Rooms, writing reusable `/skills`, tuning Auto-Review rules, and automating schedules.
+A practical handbook for everyday workflows in GravityBot Studio—from hatching your first teammate to running Group Rooms, using Bot Computers, managing memory and `/skills`, and keeping actions safe.
 
 ---
 
-## 1. Creating & Training a Bot
+## 1. Creating & Training Your First Bot
 
-GravityBot starts with an empty roster so you never have to clean up unwanted demo bots. You can add teammates in three ways:
+GravityBot starts clean with zero pre-created Bots. Add teammates however feels most natural:
 
-### Option A: Start from a Template (including Dr Eggbot)
+### Start from a Template (or Dr Eggbot)
 
-Click **Bot Templates** at the bottom of the Studio sidebar to browse 9 starter archetypes:
+Click **Bot Templates** at the bottom of the left sidebar to choose from 9 ready-made teammates:
 
-- **Dr Eggbot** (*Bot Maker & Auditor*) — Paste rough notes, a job description, or a workflow idea, and Dr Eggbot pitches 3 catchy names, defines standing instructions and guardrails, and audits your existing roster for overlap or safety gaps.
-- **Atlas** (*Chief of Staff*) — Project coordination, task triage, and weekday morning priority briefs.
-- **Vera** (*Code & PR Reviewer*) — Diff audits, regression checks, and test-coverage reviews.
-- **Sentinel** (*Security & Risk Auditor*) — Auth boundaries, secret hygiene, and injection checks.
-- **Pixel** (*Test & QA Verifier*) — Bug reproduction and deterministic unit/E2E tests.
+- **Dr Eggbot** (*Bot Maker & Auditor*) — Paste rough notes, a role idea, or a checklist, and Dr Eggbot suggests names, builds standing instructions and guardrails, and audits your existing roster for overlap or missing safety boundaries.
+- **Atlas** (*Chief of Staff*) — Priorities, coordination, and weekday morning briefs.
+- **Vera** (*Code & PR Reviewer*) — Diff reviews, regressions, edge cases, and test coverage.
+- **Sentinel** (*Security & Risk Auditor*) — Auth boundaries, secret hygiene, and risk audits.
+- **Pixel** (*Test & QA Verifier*) — Bug reproduction and deterministic test verification.
 - **Orion** (*Research & Architecture*), **Quill** (*Docs & Release Notes*), **Pulse** (*Incident & Triage*), and **Miso** (*Workflow & Follow-ups*).
 
-Starter routines attached to templates arrive **paused** so nothing runs automatically until you switch them on.
+Any starter schedules bundled with a template arrive **paused** so nothing runs until you switch it on.
 
-### Option B: Create a Custom Bot (`⌘N`)
+### Create a Custom Bot (`⌘N`)
 
-1. Press `⌘N` (or click **+** in the sidebar header).
-2. Enter a name and optional role label (e.g., *Chief of Staff*).
-3. Pick one of 11 Gemini-inspired avatar shapes (`gemini`, `twin`, `nova`, `bloom`, `hex`, `orb`, `shield`, `spark`, `prism`, `crown`, `egg`) and an accent color.
-4. Leave details blank or add a short note—either way, you can shape the Bot directly in chat.
+1. Press `⌘N` (or click **+** at the top of the sidebar).
+2. Name your Bot and add an optional role label (e.g., *Design Partner*).
+3. Pick one of 11 icon shapes and 12 accent colors.
+4. Add optional instructions—or leave it blank and tell your Bot what you need directly in chat.
 
-### Option C: Configure Through Conversation
+### Shape Teammates Through Conversation
 
-Inside a Bot's chat, plain-English messages configure it directly and post a reversible **Config Receipt** card with an **Undo** button:
+Just talk to a Bot like a colleague. Whenever it updates its own profile, memory, safety rules, or schedule, it posts a compact **Config Receipt** card with a one-click **Undo** button:
 
-| What you say | What GravityBot updates |
+| What you say in chat | What happens |
 | :--- | :--- |
-| *"Focus on backend Go services and code reviews."* | Sets role label, standing instructions, and pinned role memory |
-| *"Remember that we use pnpm and Vitest in this repo."* | Saves a private Bot memory (or Section/Shared memory when scoped) |
-| *"Never force-push to main."* | Adds a hard `"Never do"` (`antiJobs`) block |
-| *"Always ask me before running migrations."* | Adds an `"Ask first"` boundary / custom Auto-Review rule |
-| *"Every weekday at 9am check open PRs."* | Creates a recurring cron routine |
-| *"Check back on this deploy in 30 minutes."* | Schedules a one-shot delayed follow-up |
+| *"Focus on frontend accessibility and CSS reviews."* | Sets the Bot's role and standing instructions |
+| *"Remember that I prefer short bullet summaries."* | Saves a private preference to the Bot's memory |
+| *"Never force-push to main."* | Adds a permanent `"Never do"` guardrail |
+| *"Always ask me before deploying to staging."* | Adds an `"Ask first"` approval rule |
+| *"Every weekday at 9am summarize open PRs."* | Creates a recurring weekday schedule |
+| *"Check back on this release in 30 minutes."* | Schedules a one-shot delayed follow-up |
+
+You can also invoke any of your synced teammates from regular Antigravity chats outside Studio.
 
 ---
 
-## 2. Organizing Your Roster
+## 2. Organizing Your Studio
 
-### Pinned Highlights & Drag-and-Drop Sections
-
-- **Pinning:** Right-click any Bot or Group Room (or open its Details drawer with `⌘⇧I`) and toggle **Pinned** to keep it in the 2-column grid at the top of the sidebar.
-- **Sections:** Create collapsible sections (e.g., *Engineering*, *Product & Ops*, *Personal*) with optional **Shared context** and a **Lead Bot**. Every Bot inside a section automatically inherits that shared context.
-- **Manual Ordering:** Drag and drop Bots between sections or reorder them manually inside a section—GravityBot preserves your exact sidebar order.
-- **Hide / Unread:** Right-click any thread to mark unread, duplicate, reset conversation context, or hide it cleanly under **Hidden** in the sidebar footer.
-
-### Topic Sub-Threads (`⌘T`)
-
-When you want to investigate a specific issue without cluttering a Bot's main thread, press `⌘T` (or click **+ → New topic**) to open a dedicated topic sub-thread. Bots can also spawn background task sub-threads via `bot_delegate_task`, posting a linked status card back to the origin chat.
+- **Pin Priority Chats:** Right-click any Bot or Group Room (or open its Details drawer with `⌘⇧I`) and turn on **Pinned** to highlight it in the 2-column grid at the top of the sidebar.
+- **Collapsible Sections:** Group teammates under custom sections (like *Engineering*, *Product & Ops*, or *Personal*) with optional **Shared context** and a **Lead Bot**. Every Bot in a section inherits its shared notes.
+- **Manual Drag-and-Drop Order:** Drag Bots into sections or reorder them freely—Studio remembers your exact layout.
+- **Hide & Unread Controls:** Right-click any Bot to rename it, mark unread, duplicate it with a fresh chat, reset its conversation, or move it under **Hidden** in the sidebar footer.
+- **Topics (`⌘T`):** Start a focused topic sub-thread under any Bot (`⌘T` or composer **+ → New topic**) to keep side investigations separate from the main thread.
+- **Themes & Layout:** Choose **Follow System**, **Light**, or **Dark** under **Settings → General**, resize the right Details drawer by dragging its divider, or toggle the left sidebar with `⌘B`.
 
 ---
 
-## 3. Working in Group Rooms (`⇧⌘N`)
+## 3. Chat Ergonomics & Native Antigravity Cards
 
-Group Rooms let 2 to 6 Bots collaborate inside a single conversation:
-
-1. Press `⇧⌘N` and select 2 to 6 teammates.
-2. Open **Group details** (`⌘⇧I`) to pick **Who replies**:
-   - **Best match** — Routes un-mentioned messages to the Bot whose role fits best, falling back to the room's **Lead**.
-   - **Lead only** — Only the designated Lead Bot answers unless another Bot is explicitly `@mentioned`.
-   - **@Mentions** — Bots reply only when tagged with `@Name` (or type `@everyone` from the mention picker to wake all active Bots in parallel).
-   - **Everyone** — Every active member responds in parallel.
-3. **Peer Handoffs & Pausing:** Bots can `@mention` each other (waking mentioned teammates and chaining up to 4 hops per turn), and you can click **Pause / Resume** next to any member in Group Details to mute them temporarily without removing them from the room.
+- **Response Styles:** Bots default to **Default** (balanced speed and quality). Switch per Bot in the Details drawer—or enable **Settings → Advanced → Advanced mode** to switch per message right from the composer (**Default**, **Fast**, **Balanced**, **Deep**, **Pro**, **Light**, **Ultra-light**).
+- **Queueing While a Bot Works:** Keep typing and sending follow-ups while a Bot is busy. Queued messages sit neatly above the composer with **Send now** and remove controls.
+- **Auto-Saved Drafts:** Unfinished messages, quote-replies, and chosen `/skills` save automatically per thread (previewed as `Draft: …` in the sidebar).
+- **Quote-Replies, Reactions & Send Key:** Hover any message to quote-reply or add an emoji reaction. If you prefer `Enter` to insert newlines, enable **Send with `⌘↵`** in **Settings → General**.
+- **Interactive Antigravity Cards:** Bot messages natively render clickable file chips, `#BotName` jump links, interactive carousels, callout alerts, checklists, Mermaid/code blocks, embedded interactive widgets, and Marketplace **Plugin Cards** with one-click **Add**, **Enable**, or **Sign in** buttons.
+- **Search Anywhere:** Press `⌘K` to jump across Bots, topics, skills, schedules, and messages, or `⌘F` to search inside the current chat.
 
 ---
 
-## 4. Three-Tier Memory & Reusable `/skills`
+## 4. Collaborating in Group Rooms (`⇧⌘N`)
 
-### Memory Tiers & Dream Review
-
-Open the **Memory** tab in a Bot's Details drawer (`⌘⇧I`):
-
-- **Remembered:** Confirmed private memories (`preference`, `rule`, `fact`). Pin critical rules so they stay prioritized, or add notes with optional topic slugs and `until YYYY-MM-DD` expiries.
-- **Noticed (Dream Consolidation):** When GravityBot distills candidate preferences from your conversations, it holds them in **Noticed** until you click **Remember** or **Skip**—unreviewed candidates are never injected into prompts.
-- **Shared in Section & Workspace Knowledge:** Section memories (`person`, `decision`, `convention`, `resource`, `term`) apply to every Bot in that section; **Settings → Knowledge** stores facts and standing guidelines shared across every Bot in your workspace.
-- **Secret Scrubbing:** Credentials, API keys, and tokens are automatically redacted and never stored in Bot memory.
-
-### Authoring & Running `/skills`
-
-Ask any Bot to turn a repeatable checklist into a reusable skill, or inspect saved skills in `${PLUGIN_DATA}/skills/<slug>/SKILL.md`:
-
-- Toggle any skill on or off for a specific Bot under **Bot Details → Library → Skills**.
-- Run a skill immediately from **Library → Run**, from the composer **+** menu, or by typing `/<slug>` in chat.
-
-### Advanced Mode Inspector
-
-Enable **Settings → Advanced → Advanced mode** to unlock:
-- A per-message **Response style** selector right inside the chat composer (`Default`, `Fast`, `Balanced`, `Deep`, `Pro`, `Light`, `Ultra-light`).
-- The **Prompt size** gauge in **Library** showing compiled KB, estimated tokens, and the stable vs. volatile XML cache ratio.
-- **Previous versions** rollback buttons whenever you want to restore an earlier Bot profile.
+1. Press `⇧⌘N` and select 2 to 6 Bots.
+2. Click the room header (or press `⌘⇧I`) to open **Group details** and choose **Who replies**:
+   - **Everyone** *(default)* — All active Bots in the room respond together in parallel.
+   - **Best match** — Routes un-mentioned messages to the teammate whose role fits best, falling back to the **Lead**.
+   - **Lead only** — Only the Lead Bot replies unless another teammate is `@mentioned`.
+   - **@Mentions** — Bots reply only when tagged with `@Name` (or `@everyone` from the mention picker to wake all active Bots at once).
+3. **Teammate Handoffs & Pausing:** Bots can hand off tasks to each other (displayed as clean directional pills like `Message sent to …` / `Message received from …`), and you can click **Pause / Resume** next to any member in Group Details to mute them temporarily without removing them.
 
 ---
 
-## 5. Safety, Auto-Review & Question Cards
+## 5. Using Bot Computers (Browser, Shell & Drive)
 
-Open **Settings → Safety** (`⌘,`) to configure how GravityBot guards tool execution:
+Open any Bot's Details drawer (`⌘⇧I`) and switch to the **Computer** tab:
 
-- **Ask before risky actions:** Pauses commands like `git push`, `git reset --hard`, `gh pr merge`, deploys, and external POST/email sends with an inline card (**Allow once**, **Always allow**, **Don't allow**).
-- **Critical built-in checks:** Destructive deletes (`rm -rf`), force pushes (`git push --force`), credential/SSH file edits (`.env`, `id_rsa`, `credentials.json`), and SQL `DROP`/`TRUNCATE` always require per-action approval (`Always allow` is disabled).
-- **Hard `"Never do"` (`antiJobs`):** Configured per Bot; blocked immediately with zero bypasses.
-- **Custom Safety Rules:** Add workspace-wide or per-Bot `Ask` or `Allow` rules in plain English, and inspect recent decisions in **Recent safety checks**.
-
----
-
-## 6. Schedules, Read-Only Watchdogs & Webhooks
-
-Press `⌘R` to open the **Schedules Hub** and switch between **All** and the **Next 7 days** schedule timeline.
-
-### Safe Unattended Check-Ins
-
-When creating recurring monitoring routines, two options keep noise and risk near zero:
-- **Read-only (`accessMode: "read_only"`):** Confines the Bot to reading files, web search, and read-only shell checks (`ls`, `cat`, `git status/log/diff`).
-- **Quiet when idle (`quietWhenIdle: true`):** Suppresses chat notifications whenever the Bot replies `NOTHING NEW`.
-
-### Webhook Triggers
-
-For CI pipelines or local scripts, create a `webhook` routine and trigger it with its per-routine `Bearer` key:
-
-```bash
-curl -X POST "http://127.0.0.1:<studio-port>/api/webhook/<routineId>" \
-  -H "Authorization: Bearer gbw_<your_webhook_key>" \
-  -H "Content-Type: application/json" \
-  -d '{"event": "build_failed", "branch": "main"}'
-```
-
-- Rotate a webhook key anytime from the routine's detail dialog (**Rotate**).
-- Incoming JSON payloads are automatically fenced inside `<untrusted_webhook_payload>` tags before reaching the Bot.
+- **Off vs. Bot Computer:** Pick **Off** for chat-and-memory-only teammates, or **Bot Computer** (default) to give the Bot its own dedicated browser, isolated shell workspace, and file storage. You can also override Computer mode for a single thread from the composer **+** menu.
+- **Watching Live (`Browser` & `Shell`):** Whenever a Bot actively uses its computer, a live preview chip and **Watch** button appear in chat. Click **Watch** (or **Open** in the Computer tab) to launch the Computer Window and switch between:
+  - **Browser:** Watch pages load live, navigate with Back/Forward/Reload or the address bar, switch tabs, and click or type directly inside the page.
+  - **Shell:** Watch commands and terminal output run inside an OS-confined sandbox restricted strictly to the Bot's workspace.
+- **Sign-in & Payment Takeover:** If a Bot reaches a login or payment screen, Studio pauses with a **Sign-in / Payment Takeover** card and shows a masked input bar at the bottom of the Computer Window. Sign in directly and click **Done — Continue** so the Bot can pick up right where it paused. When the task finishes, browser sessions and temporary preview frames clean up automatically.
+- **Private & Shared Drive:** Switch between the Bot's private drive and **Shared** to upload inputs (**+ Add**, up to 10 MB per file), preview text or images inline, share outputs with all other Bots (**Share**), or download files.
 
 ---
 
-## 7. Bot Computers, Live Browser, Takeovers & Sandboxed Shell
+## 6. Three-Tier Memory, `/skills` & Library
 
-Open the **Computer** tab in any Bot's Details drawer (`⌘⇧I`) to manage where it works and inspect its files:
+### Memory Tab
 
-- **Off vs. Bot Computer:** Choose **Off** for chat-and-memory-only teammates, or **Bot Computer** (default) for a dedicated headless Chrome CDP browser, OS-sandboxed workspace shell (`macOS sandbox-exec`, `Linux bwrap`, or `Windows restricted shell`), Private Bot Drive, and Shared Team Drive. You can also override Computer mode for a single thread from the composer **+** menu.
-- **Interactive Computer Window (`Browser` & `Shell`):** Click **Open** in the Computer tab—or **Watch** in the chat header / live mini viewport while a task runs (or open `/computer?botId=<id>` in its own pop-out window)—to watch or interact with the Bot's live browser (URL bar, tabs, direct click/scroll/type forwarding) or inspect live **Shell** terminal output (`~ $ command`, stdout/stderr, exit status).
-- **Sign-in & Payment Takeover:** Whenever a Bot hits an OAuth/SSO login wall or payment checkout, Studio pauses with a **Sign-in / Payment Takeover** card and reveals a masked password/text bar at the bottom of the Computer Window. Complete sign-in directly and click **Done — Continue** to resume the Bot.
-- **Private & Shared Drive:** Switch between the Bot's private drive and **Shared** to upload inputs (**+ Add**, up to 10 MB per file), preview text/images inline, share deliverables across teammates (**Share**), or download outputs. Browser profiles remain hidden from Drive listings, and temporary preview frames clean up automatically when tasks finish.
+- **Noticed:** Candidate preferences your Bot picked up from conversation wait here until you click **Remember** or **Skip**.
+- **Remembered:** Confirmed private notes. Pin important rules so they stay top-of-mind, or add new notes directly.
+- **Shared in Section & Workspace Knowledge:** Add section-wide notes right in the Memory tab, or open **Settings → Knowledge** for facts and standing guidelines shared across every Bot.
+- **Organize Memory:** Expand **Organize memory** to discover preferences, tidy duplicates, or **Undo** recent memory changes. Credentials and secrets are automatically redacted and never stored.
 
----
+### Library Tab & Reusable `/skills`
 
-## 8. Rich Chat, Queues, Drafts & Native Antigravity Cards
-
-- **Queueing & Auto-Saved Drafts:** Send follow-up messages while a Bot is still working—Studio queues them below the composer with **Send now** and remove buttons, and automatically preserves unfinished drafts per thread (shown as `Draft: …` in the sidebar).
-- **Quote Replies, Reactions & Send Key:** Hover any message to quote-reply or react with emoji. Toggle **Send with `⌘↵`** under **Settings → General** if you prefer `Enter` to insert newlines.
-- **Native Antigravity Cards & Links:** Studio natively renders `<plugin-card>` Marketplace plugin cards (with one-click **Add / Enable / Sign in**), `<agent-embed>` interactive HTML widgets, clickable `file://` line links, `conversation://` links, `sidecar://` plugin pills, `#BotName` thread quick-jumps, carousels, Alerts, task lists, and Mermaid/code blocks.
-- **Synced Antigravity Subagents:** Every Bot profile syncs automatically into `agents/bot-*.md` (or on demand via `npm run sync-agents`), so you can also invoke your teammates from regular Antigravity chats outside Studio.
+- **Files:** Files your Bot creates or edits in chat appear under **Library** for quick access and pinning.
+- **Skills:** Ask any Bot to save a multi-step checklist as a reusable skill. Toggle skills per Bot in **Library**, click **Run**, choose them from the composer **+** menu, or type `/<skill-name>` in chat.
+- **Advanced Mode (`Settings → Advanced`):** Reveals the **Prompt size** gauge (KB, estimated tokens, and stable vs. dynamic balance) and **Previous versions** rollback right inside **Library**.
 
 ---
 
-## 9. Sharing, Remote Config & Backing Up Teams
+## 7. Safety, Auto-Review & Question Cards
 
-- **Export a Team Playbook (`.md`):** Open **Settings → Advanced → Share or import team (.md)** (or click **Share** in a Bot's Details drawer) to export a single Bot, a Section, or your entire roster as a readable Markdown file with an embedded `gravitybot-package` manifest. Conversations, private memories, and webhook keys are never included.
-- **Import a Playbook:** Paste or upload a `.md` playbook in the same dialog to preview the Bots, groups, skills, and paused starter routines before importing.
-- **Custom Host / Port (`studio.config.mjs`):** Studio binds to `127.0.0.1` by default. Set `GRAVITYBOT_HOST`, `GRAVITYBOT_PORT`, `GRAVITYBOT_TOKEN`, and `GRAVITYBOT_ALLOWED_ORIGINS` (or edit `studio.config.mjs`) if you need a fixed port or authenticated LAN/reverse-proxy access (non-loopback hosts refuse to start without a token).
-- **Backing up `${PLUGIN_DATA}`:** Run `npm run status` to print your exact `dataDir` (`gravitybot_state.json`), `skillsDir`, and Bot Computer directories. Backing up `${PLUGIN_DATA}` preserves all Bots, memories, rules, skills, drives, and schedules across plugin updates or machine transfers.
+Open **Settings → Safety** (`⌘,`) to review and tune guardrails:
+
+- **Ask before risky actions:** Pauses actions like pushing commits, resetting git state, merging PRs, deploying, or sending external data with an inline **Allow once / Always allow / Don't allow** card.
+- **Always-ask critical protections:** Destructive file deletes (`rm -rf`), force pushes, credential/SSH edits (`.env`, keys), and database drops always require per-action approval.
+- **Custom Safety Rules:** Add plain-English **Ask** or **Allow** rules (workspace-wide or per Bot), and review **Recent safety checks** anytime.
+- **Question Cards:** When a Bot needs a quick choice, click an option button directly on its inline Question Card or type a custom reply.
+
+---
+
+## 8. Schedules, Follow-Ups & Webhooks
+
+Press `⌘R` to open the **Schedules Hub**:
+
+- Switch between **All** schedules and the **Upcoming** 7-day timeline, toggle schedules on/off, click **+ New schedule**, or open any routine to test-run or edit it.
+- Use **Read-only** mode for monitoring routines that should only inspect, and **Quiet when idle** so check-ins stay silent when there is nothing new to report.
+- For webhook-triggered routines, copy the routine's endpoint and Bearer key from its detail dialog—and click **Rotate** anytime to issue a fresh key.
+
+---
+
+## 9. Sharing & Backing Up Teams
+
+- **Export a Team Playbook (`.md`):** Open **Settings → Advanced → Share or import team (.md)** (or click **Share** in a Bot's Details drawer) to export a single Bot, a Section, or your entire team as a readable Markdown playbook. Private chats, personal memories, and webhook keys are stripped automatically.
+- **Import a Playbook:** Paste or upload a `.md` playbook in the same dialog to preview the teammates, groups, skills, and paused starter schedules before adding them.
+- **Check Local Storage:** Run `npm run status` in the plugin folder anytime to see where your local team data, skills, and Bot Drives are stored for backups.

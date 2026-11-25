@@ -67,3 +67,36 @@ All Studio UI routes require `X-Sidecar-Token: <token>` (or `?token=<token>`):
 - **Memory, Library & Safety:** `GET /api/memories/search`, `POST /api/approvals/decide`, `POST /api/memories/upsert`, `POST /api/memories/confirm`, `POST /api/memories/revert`, `POST /api/memories/tidy`, `POST /api/bots/dream`, `POST /api/bots/dismiss-idea`, `POST /api/memories/delete`, `POST /api/section-memory/upsert`, `POST /api/section-memory/delete`, `POST /api/shared-memory/upsert`, `POST /api/shared-memory/delete`, `POST /api/library/pin`, `POST /api/settings/update`, `POST /api/rules/upsert`, `POST /api/rules/delete`
 - **Routines:** `GET /api/routines/timeline`, `POST /api/routines/upsert`, `POST /api/routines/toggle`, `POST /api/routines/test`, `POST /api/routines/rotate-key`, `POST /api/routines/delete`
 - **Antigravity Plugins:** `GET /api/plugins/list`, `POST /api/plugins/install`, `POST /api/plugins/enable`
+
+## 4. Developer CLI, Dry-Run & Environment Overrides
+
+```bash
+npm test              # Run unit and end-to-end tests
+npm run status        # Print resolved PLUGIN_DATA paths, project ID, and roster counts
+npm run sync-agents   # Sync Bot profiles into agents/bot-*.md
+
+# Isolated local preview without Antigravity
+GRAVITYBOT_DRY_RUN=1 GRAVITYBOT_DATA_DIR=/tmp/gb-preview ANTIGRAVITY_SIDECAR_WEB_PORT=4517 node sidecars/studio/server.mjs
+```
+
+| Variable | Default | Purpose |
+| :--- | :--- | :--- |
+| `PLUGIN_DATA` | `~/.gemini/<product>/plugin_data/gravitybot` | Persistent directory for `gravitybot_state.json`, `skills/`, and `computer/` |
+| `GRAVITYBOT_DATA_DIR` | `${PLUGIN_DATA}` | Override state directory for tests or isolated previews |
+| `GRAVITYBOT_SKILLS_DIR` | `${GRAVITYBOT_DATA_DIR}/skills` | Override directory for user-taught `SKILL.md` files |
+| `GRAVITYBOT_COMPUTER_DIR` | `${GRAVITYBOT_DATA_DIR}/computer` | Override root directory for Bot Drives and Shared Team Drive |
+| `GRAVITYBOT_AGENTS_DIR` | `<pluginRoot>/agents` | Output directory for synced `bot-*.md` profiles |
+| `GRAVITYBOT_BRAIN_DIR` | `~/.gemini/<product>/brain` | Override Antigravity conversation transcript root |
+| `GRAVITYBOT_PROJECT_ID` | Auto-resolved `gravitybot/studio` | Explicit Antigravity project ID lock |
+| `GRAVITYBOT_HOST` | `127.0.0.1` | Studio HTTP listen host (`studio.config.mjs`; non-loopback requires a token) |
+| `GRAVITYBOT_PORT` | `0` (ephemeral) | Studio HTTP listen port (falls back from `ANTIGRAVITY_SIDECAR_WEB_PORT`) |
+| `GRAVITYBOT_TOKEN` | `""` | Explicit Studio auth token (also reads `ANTIGRAVITY_SIDECAR_*_TOKEN`) |
+| `GRAVITYBOT_ALLOWED_ORIGINS` | `""` | Comma-separated extra CORS origins allowed alongside loopback |
+| `GRAVITYBOT_CHROME_PATH` | Auto-detected Chrome/Chromium/Edge | Explicit browser binary path for `bot_browser` CDP engine |
+| `GRAVITYBOT_SANDBOX_EXEC_PATH` | `/usr/bin/sandbox-exec` (macOS) | Override Seatbelt sandbox binary path for `bot_computer_exec` |
+| `GRAVITYBOT_BWRAP_PATH` | `/usr/bin/bwrap` (Linux) | Override bubblewrap binary path for `bot_computer_exec` |
+| `GRAVITYBOT_WIN_SANDBOX_EXE` | PowerShell / `cmd.exe` (Windows) | Override sandboxed shell wrapper executable on Windows |
+| `GRAVITYBOT_DEFAULT_MODEL` | `gemini-4-hydrogen-medium` | Default model when a Bot is set to `default` |
+| `GRAVITYBOT_APPROVAL_TTL_MS` | `1740000` (29m) | Expiration window for pending Auto-Review approval cards |
+| `GRAVITYBOT_APPROVAL_WAIT_MS` | `1740000` (29m) | Max synchronous hook wait time in `PreToolUse` |
+| `GRAVITYBOT_DRY_RUN` | `0` | Simulate Bot turns locally without invoking `agentapi` |

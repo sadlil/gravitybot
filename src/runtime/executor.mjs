@@ -55,9 +55,28 @@ const STALE_TURN_MS = 10 * 60 * 1000;
 const STOP_GRACE_MS = 4 * 1000;
 const ORPHAN_ACTIVITY_MS = 15 * 1000;
 const REUSED_WAKE_TIMEOUT_MS = 15 * 1000;
+const INGESTED_SILENT_WAKE_TIMEOUT_MS = 25 * 1000;
+const NEW_CONV_WAKE_TIMEOUT_MS = 30 * 1000;
 const TERMINAL_ERROR_IDLE_MS = 25 * 1000;
+const RETRY_ERROR_IDLE_MS = 95 * 1000;
 
 const pendingTurnLaunches = new Set();
+const lastTelemetrySigByTurn = new Map();
+const MAX_TELEMETRY_SIG_CACHE = 200;
+
+const agentApiHealth = {
+  consecutiveFailures: 0,
+  lastError: null,
+  lastSuccessAt: null,
+  lastFailureAt: null
+};
+
+export function getAgentApiHealth() {
+  return {
+    ok: agentApiHealth.consecutiveFailures < 3,
+    ...agentApiHealth
+  };
+}
 
 function trackPendingTurnLaunch(promise) {
   if (!promise || typeof promise.then !== 'function') return promise;
@@ -175,13 +194,20 @@ export function execAgentApi(args, { timeoutMs = 15000 } = {}) {
 
     execFile(file, finalArgs, { encoding: 'utf-8', env, timeout: timeoutMs }, (err, stdout, stderr) => {
       if (err) {
+        const formattedErr = formatAgentApiError(err, stdout, stderr);
+        agentApiHealth.consecutiveFailures += 1;
+        agentApiHealth.lastError = formattedErr;
+        agentApiHealth.lastFailureAt = nowIso();
         resolvePromise({
           ok: false,
-          error: formatAgentApiError(err, stdout, stderr),
+          error: formattedErr,
           stderr: stderr ? String(stderr).trim().slice(0, 400) : undefined
         });
         return;
       }
+      agentApiHealth.consecutiveFailures = 0;
+      agentApiHealth.lastError = null;
+      agentApiHealth.lastSuccessAt = nowIso();
       const trimmed = String(stdout || '').trim();
       try {
         resolvePromise({ ok: true, data: trimmed ? JSON.parse(trimmed) : {}, raw: trimmed });
@@ -932,12 +958,15 @@ export function syncConversationTranscript(conversationId, { stopped = false, st
 
     const visibleSteps = turn.stepOffset ? parsed.steps.slice(turn.stepOffset) : parsed.steps;
 
-    if (visibleSteps.length !== (turn.syncedStepCount || 0) || parsed.retryingNotice) {
+    const retryChanged = (parsed.retryingNotice || null) !== (turn.lastRetryingNotice || null);
+    if (visibleSteps.length !== (turn.syncedStepCount || 0) || retryChanged) {
       mutateState((s) => {
         const b = s.conversationBindings[conversationId];
         const t = b?.turns?.find((x) => x.id === turn.id);
         if (!t || t.status !== 'running') return;
         t.syncedStepCount = visibleSteps.length;
+        t.lastRetryingNotice = parsed.retryingNotice || null;
+        t.lastActivityAt = nowIso();
         const thread = findThread(s, t.targetThreadId)?.thread;
         const actMsg = thread?.messages.find((m) => m.id === t.activityMsgId);
         if (actMsg?.activity) actMsg.activity.steps = visibleSteps;
@@ -970,14 +999,29 @@ export function syncConversationTranscript(conversationId, { stopped = false, st
         ct.blockedOrigins.length > 0 ||
         ct.commands.length > 0;
       if (hasTelemetry) {
-        recordBotComputerTelemetry(turn.botId, {
-          conversationId,
-          currentUrl: ct.currentUrl || undefined,
-          screenshotPath: ct.screenshotPath,
-          visitedOrigins: ct.visitedOrigins,
-          blockedOrigins: ct.blockedOrigins,
-          commands: ct.commands
-        });
+        const telKey = `${conversationId}:${turn.id}`;
+        const telSig = JSON.stringify([
+          ct.currentUrl || '',
+          ct.screenshotPath || '',
+          ct.visitedOrigins,
+          ct.blockedOrigins,
+          ct.commands
+        ]);
+        if (lastTelemetrySigByTurn.get(telKey) !== telSig) {
+          if (lastTelemetrySigByTurn.size >= MAX_TELEMETRY_SIG_CACHE) {
+            const oldestKey = lastTelemetrySigByTurn.keys().next().value;
+            if (oldestKey) lastTelemetrySigByTurn.delete(oldestKey);
+          }
+          lastTelemetrySigByTurn.set(telKey, telSig);
+          recordBotComputerTelemetry(turn.botId, {
+            conversationId,
+            currentUrl: ct.currentUrl || undefined,
+            screenshotPath: ct.screenshotPath,
+            visitedOrigins: ct.visitedOrigins,
+            blockedOrigins: ct.blockedOrigins,
+            commands: ct.commands
+          });
+        }
       }
     }
 
@@ -1010,8 +1054,7 @@ export function syncConversationTranscript(conversationId, { stopped = false, st
         parsed.lastError &&
         !parsed.hadReplyAfterError &&
         !parsed.hasPendingSubagents &&
-        !parsed.retryingNotice &&
-        (parsed.transcriptIdleMs || 0) >= TERMINAL_ERROR_IDLE_MS)
+        (parsed.transcriptIdleMs || 0) >= (parsed.retryingNotice ? RETRY_ERROR_IDLE_MS : TERMINAL_ERROR_IDLE_MS))
     ) {
       deliverCompletedTurn({
         conversationId,
@@ -1076,17 +1119,26 @@ export function syncConversationTranscript(conversationId, { stopped = false, st
   }
 
   for (const wake of silentSubagentWakeups) {
-    execAgentApi([
-      'send-message',
-      '--',
-      wake.conversationId,
-      `[GravityBot Subagent Callback]\n${wake.text}\n\n[Summarize and answer the user's request directly based on the subagent result above.]`
-    ]).catch(() => {
+    const markWakeFallback = () => {
       mutateState((s) => {
         const t = s.conversationBindings[wake.conversationId]?.turns?.find((x) => x.id === wake.turnId);
         if (t && t.status === 'running' && !t.stopSeenAt) t.stopSeenAt = nowIso();
       });
-    });
+    };
+    trackPendingTurnLaunch(
+      execAgentApi([
+        'send-message',
+        '--',
+        wake.conversationId,
+        `[GravityBot Subagent Callback]\n${wake.text}\n\n[Summarize and answer the user's request directly based on the subagent result above.]`
+      ])
+        .then((res) => {
+          if (!res?.ok || res?.data?.error) markWakeFallback();
+        })
+        .catch(() => {
+          markWakeFallback();
+        })
+    );
   }
 
   return completed.length ? completed : null;
@@ -1149,7 +1201,11 @@ export function syncPendingTurns() {
         continue;
       }
 
-      if (!turn.stopSeenAt && turn.startedAt && now - Date.parse(turn.startedAt) > STALE_TURN_MS) {
+      const activityAnchorMs = Math.max(
+        turn.lastActivityAt ? Date.parse(turn.lastActivityAt) || 0 : 0,
+        turn.startedAt ? Date.parse(turn.startedAt) || 0 : 0
+      );
+      if (!turn.stopSeenAt && activityAnchorMs > 0 && now - activityAnchorMs > STALE_TURN_MS) {
         deliverCompletedTurn({ conversationId: convId, turnId: turn.id, error: 'Timed out waiting for a reply.' });
         results.push({ conversationId: convId, turnId: turn.id, status: 'failed' });
       }
@@ -1264,7 +1320,8 @@ export async function launchBotTurn({
   reuseThread = true,
   trigger = 'chat',
   hubConversationId = null,
-  existingActivityMsgId = null
+  existingActivityMsgId = null,
+  alreadyRecovered = false
 }) {
   let state = loadState();
   syncAllBotAgents(state);
@@ -1539,17 +1596,27 @@ export async function launchBotTurn({
       for (const pt of (existingBinding?.turns || []).filter(
         (t) => t.status === 'running' && (t.stopSeenAt || t.awaitingAsyncAt)
       )) {
-        const interimParsed = parseTranscriptTurns(existingId, {
+        const allParsed = parseTranscriptTurns(existingId, {
           transcriptPath: existingBinding?.transcriptPath,
           bypassCache: true,
           allowInterimFinalize: true,
           stoppedSubagents: state.stoppedSubagents
-        }).find((x) => x.userStepIndex === pt.matchedUserStepIndex);
+        });
+        const interimParsed =
+          (typeof pt.matchedUserStepIndex === 'number'
+            ? allParsed.find((x) => x.userStepIndex === pt.matchedUserStepIndex)
+            : null) ||
+          (typeof pt.afterStepIndex === 'number'
+            ? allParsed.find((x) => x.userStepIndex > pt.afterStepIndex)
+            : null) ||
+          allParsed.at(-1) ||
+          null;
+        const interimSteps = pt.stepOffset && interimParsed?.steps ? interimParsed.steps.slice(pt.stepOffset) : interimParsed?.steps;
         deliverCompletedTurn({
           conversationId: existingId,
           turnId: pt.id,
           replyText: interimParsed?.interimReply || interimParsed?.finalReply || '',
-          steps: interimParsed?.steps,
+          steps: interimSteps,
           deliveredStepIndex: interimParsed?.interimStepIndex ?? interimParsed?.maxStepIndex ?? null,
           matchedUserStepIndex: pt.matchedUserStepIndex ?? interimParsed?.userStepIndex ?? null,
           quietComplete: !(interimParsed?.interimReply || interimParsed?.finalReply)
@@ -1655,6 +1722,12 @@ export async function launchBotTurn({
   });
   mutateState((s) => {
     const b = findBot(s, bot.id);
+    if (b) {
+      b.status = 'working';
+      b.statusText = 'Working…';
+      if (b.computer) b.computer.status = 'working';
+      b.updatedAt = startedAt;
+    }
     if (subthread) {
       const st = findThread(s, subthread.id)?.thread;
       if (st) st.activeConversationId = conversationId;
@@ -1703,6 +1776,7 @@ export async function launchBotTurn({
       expectedTurnIndex,
       afterStepIndex,
       reusedThread,
+      ...(alreadyRecovered ? { recoveredAt: startedAt } : {}),
       rawPrompt: String(prompt || ''),
       skillSlug: skillSlug || null,
       activityMsgId: activityMsg.id,
@@ -1719,6 +1793,7 @@ export async function launchBotTurn({
       hopCount,
       trigger,
       startedAt,
+      lastActivityAt: startedAt,
       status: 'running',
       syncedStepCount: 0
     });
@@ -1766,21 +1841,57 @@ export async function recoverUnresponsiveTurns() {
       });
       const latestStepIdx = getLatestStepIndex(parsedTurns);
 
-      // Only recover the oldest running turn if it reused an existing conversation, Antigravity never
-      // ingested its send-message into the transcript at all, and REUSED_WAKE_TIMEOUT_MS elapsed.
+      // Recover the oldest running turn when Antigravity fails to wake an idle conversation:
+      // 1) Reused thread never ingested send-message at all after REUSED_WAKE_TIMEOUT_MS
+      // 2) Reused thread ingested SYSTEM_MESSAGE but produced zero model/tool steps after INGESTED_SILENT_WAKE_TIMEOUT_MS
+      // 3) Brand-new conversation never created a transcript at all after NEW_CONV_WAKE_TIMEOUT_MS (retried once)
       const stuck = running[0];
       if (
         !stuck ||
-        !stuck.reusedThread ||
         stuck.recoveredAt ||
         !stuck.rawPrompt ||
         stuck.stopSeenAt ||
         stuck.awaitingAsyncAt ||
-        typeof stuck.afterStepIndex !== 'number' ||
-        latestStepIdx > stuck.afterStepIndex ||
-        !stuck.startedAt ||
-        now - Date.parse(stuck.startedAt) < REUSED_WAKE_TIMEOUT_MS
+        !stuck.startedAt
       ) {
+        continue;
+      }
+      const elapsedMs = now - Date.parse(stuck.startedAt);
+      let shouldRecover = false;
+      if (stuck.reusedThread) {
+        const neverIngested =
+          typeof stuck.afterStepIndex === 'number' &&
+          latestStepIdx <= stuck.afterStepIndex &&
+          elapsedMs >= REUSED_WAKE_TIMEOUT_MS;
+        let ingestedButSilent = false;
+        if (!neverIngested && elapsedMs >= INGESTED_SILENT_WAKE_TIMEOUT_MS) {
+          const claimedFinal = new Set();
+          const claimedUser = new Set();
+          for (const t of binding.turns || []) {
+            if (t.status === 'running') continue;
+            if (typeof t.deliveredStepIndex === 'number') claimedFinal.add(t.deliveredStepIndex);
+            if (typeof t.matchedUserStepIndex === 'number') claimedUser.add(t.matchedUserStepIndex);
+          }
+          const matched = matchParsedTurn(stuck, parsedTurns, claimedFinal, claimedUser);
+          if (!matched) {
+            ingestedButSilent = true;
+          } else if (
+            !matched.sawFinalStep &&
+            !matched.lastError &&
+            !matched.hasPendingSubagents &&
+            !matched.finalReply &&
+            !matched.interimReply &&
+            (matched.steps || []).length === 0 &&
+            (matched.lastModelStepIndex ?? -1) <= matched.userStepIndex
+          ) {
+            ingestedButSilent = true;
+          }
+        }
+        shouldRecover = neverIngested || ingestedButSilent;
+      } else if (!stuck.routineId && parsedTurns.length === 0 && elapsedMs >= NEW_CONV_WAKE_TIMEOUT_MS) {
+        shouldRecover = true;
+      }
+      if (!shouldRecover) {
         continue;
       }
 
@@ -1818,7 +1929,8 @@ export async function recoverUnresponsiveTurns() {
         hopCount: stuck.hopCount || 0,
         reuseThread: false,
         trigger: binding.trigger || 'chat',
-        existingActivityMsgId: stuck.activityMsgId || null
+        existingActivityMsgId: stuck.activityMsgId || null,
+        alreadyRecovered: true
       });
       recovered.push(relaunched);
     }
@@ -2060,6 +2172,12 @@ export function cancelThreadTurns(threadId) {
             actMsg.activity.finishedAt = ts;
           }
         }
+        if (turn.routineId && turn.runId) {
+          finishRunRecord(state, turn.routineId, turn.runId, {
+            status: 'failed',
+            error: 'Stopped by user.'
+          });
+        }
         updateBotWorklog(turn.botId, turn.worklogId, {
           status: 'blocked',
           summary: 'Stopped by user.',
@@ -2246,22 +2364,35 @@ export async function runRoutineNow(routineId, { trigger = 'manual', payload = n
     ? `${routine.prompt}\n\n[Completion goal: ${routine.doneWhen}]`
     : routine.prompt;
 
-  const launch = await launchBotTurn({
-    botId: bot.id,
-    prompt: promptWithDoneGoal,
-    title: `[Routine] ${bot.name}: ${routine.name}`,
-    skillSlug: routine.skillSlug || undefined,
-    routineName: routine.name,
-    routineId: routine.id,
-    runId: run?.id || null,
-    routineAccess: routine.accessMode || 'standard',
-    doneWhen: routine.doneWhen || '',
-    quietWhenIdle: Boolean(routine.quietWhenIdle),
-    previousRunSummary: routine.continuity !== false ? routine.lastOutputSummary || '' : '',
-    webhookPayload: payload,
-    reuseThread: false,
-    trigger: `routine:${trigger}`
-  });
+  let launch;
+  try {
+    launch = await launchBotTurn({
+      botId: bot.id,
+      prompt: promptWithDoneGoal,
+      title: `[Routine] ${bot.name}: ${routine.name}`,
+      skillSlug: routine.skillSlug || undefined,
+      routineName: routine.name,
+      routineId: routine.id,
+      runId: run?.id || null,
+      routineAccess: routine.accessMode || 'standard',
+      doneWhen: routine.doneWhen || '',
+      quietWhenIdle: Boolean(routine.quietWhenIdle),
+      previousRunSummary: routine.continuity !== false ? routine.lastOutputSummary || '' : '',
+      webhookPayload: payload,
+      reuseThread: false,
+      trigger: `routine:${trigger}`
+    });
+  } catch (err) {
+    if (run) {
+      mutateState((s) => {
+        finishRunRecord(s, routine.id, run.id, {
+          status: 'failed',
+          error: err instanceof Error ? err.message : String(err)
+        });
+      });
+    }
+    throw err;
+  }
 
   if (launch.conversationId && run) {
     mutateState((s) => {

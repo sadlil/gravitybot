@@ -134,6 +134,14 @@ export function decideApproval(approvalId, decision) {
     approval.decision = norm;
     approval.decidedAt = ts;
 
+    // Refresh running turn activity so approving a card after >10m does not immediately time out
+    const convBinding = approval.conversationId ? state.conversationBindings?.[approval.conversationId] : null;
+    if (convBinding && Array.isArray(convBinding.turns)) {
+      for (const t of convBinding.turns) {
+        if (t && t.status === 'running') t.lastActivityAt = ts;
+      }
+    }
+
     const bot = findBot(state, approval.botId);
     if (bot) {
       if (norm !== 'deny' && approval.grantsHostConsent && bot.computer) {

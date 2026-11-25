@@ -84,6 +84,12 @@ import {
   sendChatMessage
 } from '../runtime/executor.mjs';
 import { enableInstalledPlugin, installPluginFromCatalog, listInstalledPlugins } from './plugins.mjs';
+import {
+  discoverAntigravityConnectors,
+  invalidateConnectorsCache,
+  sanitizeConnectorsForUi,
+  toggleAntigravityConnector
+} from '../core/connectors.mjs';
 
 export function createStudioRoutes({ bootId, buildSnapshot, syncPending }) {
   return new Map([
@@ -643,6 +649,7 @@ export function createStudioRoutes({ bootId, buildSnapshot, syncPending }) {
       'POST:/api/plugins/install',
       async ({ body }) => {
         const res = installPluginFromCatalog(body.catalogId || body.id);
+        invalidateConnectorsCache();
         return { ok: true, ...res, snapshot: buildSnapshot() };
       }
     ],
@@ -650,7 +657,29 @@ export function createStudioRoutes({ bootId, buildSnapshot, syncPending }) {
       'POST:/api/plugins/enable',
       async ({ body }) => {
         const res = enableInstalledPlugin(body.name || body.pluginName);
+        invalidateConnectorsCache();
         return { ok: true, ...res, snapshot: buildSnapshot() };
+      }
+    ],
+
+    // Antigravity Connectors (OAuth CLI plugins + MCP servers shared with all Bots)
+    [
+      'GET:/api/connectors/list',
+      async () => ({
+        ok: true,
+        connectors: sanitizeConnectorsForUi(discoverAntigravityConnectors({ force: true }))
+      })
+    ],
+    [
+      'POST:/api/connectors/toggle',
+      async ({ body }) => {
+        const res = toggleAntigravityConnector({
+          id: body.id || '',
+          kind: body.kind || '',
+          name: body.name || '',
+          enabled: body.enabled
+        });
+        return { ok: true, connectors: res.connectors, snapshot: buildSnapshot() };
       }
     ],
 

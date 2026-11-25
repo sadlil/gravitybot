@@ -63,7 +63,8 @@ const ui = {
   mentionIdx: 0,
   paletteItems: [],
   paletteIdx: 0,
-  sidebarOrder: []
+  sidebarOrder: [],
+  connectorsLoading: false
 };
 
 const mediaDark = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
@@ -276,6 +277,11 @@ function renderAll(forceScroll = false) {
   applyTheme();
   syncShell();
   renderSidebar(forceScroll);
+  renderConnectorsBadge();
+  const connMenu = $('connectorsMenu');
+  if (connMenu && (connMenu.matches?.(':popover-open') || connMenu.classList.contains('is-open'))) {
+    renderConnectorsMenu();
+  }
   if (getBots().length === 0 && getGroups().length === 0) {
     renderEmptyWelcome();
     return;
@@ -347,6 +353,7 @@ function closePopovers() {
   hidePopoverEl($('chatMoreMenu'));
   hidePopoverEl($('composerToolsMenu'));
   hidePopoverEl($('modelMenu'));
+  hidePopoverEl($('connectorsMenu'));
   hidePopoverEl($('contextMenu'));
   if ($('mentionPicker')) $('mentionPicker').hidden = true;
   ui.mentionItems = [];
@@ -497,6 +504,17 @@ function bindEvents() {
   bindAnchoredPopover('btnChatMore', 'chatMoreMenu', { alignRight: true });
   bindAnchoredPopover('btnComposerTools', 'composerToolsMenu', { openUp: true });
   bindAnchoredPopover('btnModelPick', 'modelMenu', { alignRight: true, openUp: true });
+  bindAnchoredPopover('btnOpenConnectors', 'connectorsMenu', { openUp: true });
+  $('connectorsMenu')?.addEventListener('toggle', (e) => {
+    if (e.newState === 'open') {
+      renderConnectorsMenu();
+      refreshConnectors({ silent: true });
+    }
+  });
+  $('btnOpenConnectors')?.addEventListener('click', () => {
+    renderConnectorsMenu();
+    if (!('popover' in HTMLElement.prototype)) refreshConnectors({ silent: true });
+  });
   bindDrawerResizer();
 
   document.addEventListener('click', (e) => {
@@ -867,6 +885,31 @@ function bindEvents() {
         .catch((err) => {
           pEnable.disabled = false;
           pEnable.textContent = 'Enable';
+          showToast(err.message);
+        });
+      return;
+    }
+    if (t.closest('#btnRefreshConnectors')) {
+      refreshConnectors();
+      return;
+    }
+    const connEnable = t.closest('[data-conn-enable]');
+    if (connEnable) {
+      const name = connEnable.dataset.connEnable;
+      const id = connEnable.dataset.connId || '';
+      const kind = connEnable.dataset.connKind || '';
+      connEnable.disabled = true;
+      connEnable.textContent = 'Enabling…';
+      api('/api/connectors/toggle', { id, kind, name, enabled: true })
+        .then((res) => {
+          if (snapshot && Array.isArray(res?.connectors)) snapshot.connectors = res.connectors;
+          renderConnectorsBadge();
+          renderConnectorsMenu();
+          showToast(`Enabled ${name}`);
+        })
+        .catch((err) => {
+          connEnable.disabled = false;
+          connEnable.textContent = 'Enable';
           showToast(err.message);
         });
       return;

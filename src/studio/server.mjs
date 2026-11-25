@@ -9,6 +9,7 @@ import {
   BOT_MASCOTS,
   BOT_TEMPLATES,
   COMPUTER_MODE_DETAILS,
+  discoverAntigravityConnectors,
   findBot,
   getCandidateBrainDirs,
   getComputerRootDir,
@@ -26,6 +27,7 @@ import {
   resolveSafeDrivePath,
   resolveStudioProjectId,
   resolveTimezone,
+  sanitizeConnectorsForUi,
   STUDIO_PROJECT_NAME,
   suggestOnboardingOptions,
   writeJsonAtomic
@@ -130,6 +132,7 @@ export function buildBootstrapSnapshot({ forceSync = false } = {}) {
     auditLog: (state.auditLog || []).slice(0, 40),
     skills: listSkillsOnDisk(state),
     installedPlugins: listInstalledPlugins(),
+    connectors: sanitizeConnectorsForUi(discoverAntigravityConnectors()),
     computerModes: COMPUTER_MODE_DETAILS,
     sharedComputerDir: getSharedComputerDir(),
     templates: BOT_TEMPLATES,

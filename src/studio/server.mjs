@@ -665,7 +665,10 @@ html,body{margin:0;padding:0;background:transparent;color:var(--foreground);font
           } catch {
             // ignore best-effort runtime file write
           }
-          console.log(`[gravitybot studio] listening on http://${targetHost}:${actualPort}${isDryRun() ? ' (DRY RUN)' : ''}`);
+          const urlHint = !explicitToken
+            ? `http://${targetHost}:${actualPort}/?token=${resolvedToken}`
+            : `http://${targetHost}:${actualPort}`;
+          console.log(`[gravitybot studio] listening on ${urlHint}${isDryRun() ? ' (DRY RUN)' : ''}`);
           resolvePromise({ server, port: actualPort, host: targetHost, token: resolvedToken });
         });
       });

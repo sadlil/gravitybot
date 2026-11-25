@@ -257,7 +257,7 @@ export function extractEffectiveToolName(toolCall = {}) {
     const args = toolCall.args || toolCall.arguments || {};
     return String(args.ToolName || args.toolName || name);
   }
-  return name.replace(/^mcp_[^_]+_/, '');
+  return name.replace(/^mcp_(?:gravitybot_gravitybot_mcp|gravitybot_mcp|[^_]+)_/, '');
 }
 
 function matchesAllowRule(toolName, target, rule) {

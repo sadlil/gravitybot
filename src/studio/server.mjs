@@ -22,6 +22,7 @@ import {
   pickNextBotIdentity,
   readComputerFileBuffer,
   readStateVersion,
+  resolveAllowedScreenPath,
   resolveSafeDrivePath,
   resolveStudioProjectId,
   resolveTimezone,
@@ -543,16 +544,24 @@ html,body{margin:0;padding:0;background:transparent;color:var(--foreground);font
           }
         }
         if (session.lastFrameBuffer) {
-          res.writeHead(200, { 'Content-Type': session.lastFrameMime || 'image/jpeg', 'Cache-Control': 'no-store' });
+          res.writeHead(200, {
+            'Content-Type': session.lastFrameMime || 'image/jpeg',
+            'Cache-Control': 'no-store',
+            'Content-Security-Policy': "default-src 'none'; script-src 'none'; object-src 'none'; style-src 'unsafe-inline'; sandbox;"
+          });
           res.end(session.lastFrameBuffer);
           return;
         }
-        const diskPath = bot.computer?.lastScreenPath;
-        if (diskPath && existsSync(diskPath)) {
-          const ext = extname(diskPath).toLowerCase();
+        const safeDiskPath = resolveAllowedScreenPath(bot.id, bot.computer?.lastScreenPath);
+        if (safeDiskPath) {
+          const ext = extname(safeDiskPath).toLowerCase();
           const mime = ext === '.png' ? 'image/png' : ext === '.svg' ? 'image/svg+xml; charset=utf-8' : 'image/jpeg';
-          res.writeHead(200, { 'Content-Type': mime, 'Cache-Control': 'no-store' });
-          res.end(readFileSync(diskPath));
+          res.writeHead(200, {
+            'Content-Type': mime,
+            'Cache-Control': 'no-store',
+            'Content-Security-Policy': "default-src 'none'; script-src 'none'; object-src 'none'; style-src 'unsafe-inline'; sandbox;"
+          });
+          res.end(readFileSync(safeDiskPath));
           return;
         }
         res.writeHead(204);

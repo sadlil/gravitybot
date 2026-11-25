@@ -545,8 +545,29 @@ test('Studio Computer HTTP routes, dry-run Sign-in Takeover flow, and MCP comput
 
     const liveFrameRes = await fetch(`${base}/api/computer/live-frame?botId=${encodeURIComponent(bot.id)}&token=comp-token`);
     assert.equal(liveFrameRes.status, 200);
+    assert.match(liveFrameRes.headers.get('content-security-policy') || '', /script-src 'none'/);
     const frameBytes = Buffer.from(await liveFrameRes.arrayBuffer());
     assert.ok(frameBytes.length > 64);
+
+    // Tampered lastScreenPath outside Bot Drive / brain must NOT be served by /api/computer/live-frame
+    const outsideImg = join(env.root, 'outside-secret.png');
+    writeFileSync(outsideImg, Buffer.from('89504e470d0a1a0a', 'hex'));
+    const { mutateState: mutateForTest, captureHostScreenPreview: capPreview } = await import('../src/store/index.mjs');
+    const { stopAllBotBrowsers: stopForTest } = await import('../src/computer/browser_engine.mjs');
+    await stopForTest();
+    const { result: xssBot } = upsertBot({ name: 'Bot<script>alert(1)</script>' });
+    configureBotComputer(xssBot.id, { mode: 'host', grantHostConsent: true });
+    const drySvg = await capPreview(xssBot.id);
+    const drySvgText = readFileSync(drySvg.path, 'utf-8');
+    assert.doesNotMatch(drySvgText, /<script>/, 'Dry-run SVG preview must XML-escape bot name');
+    assert.match(drySvgText, /&lt;script&gt;/);
+
+    mutateForTest((s) => {
+      const b = s.bots.find((x) => x.id === xssBot.id);
+      if (b) b.computer.lastScreenPath = outsideImg;
+    });
+    const blockedFrame = await fetch(`${base}/api/computer/live-frame?botId=${encodeURIComponent(xssBot.id)}&token=comp-token`);
+    assert.equal(blockedFrame.status, 204, 'live-frame must refuse paths outside Bot Drive and brain dirs');
   } finally {
     await studio.stop();
   }

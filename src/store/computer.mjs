@@ -29,6 +29,7 @@ import {
 } from '../core/constants.mjs';
 import {
   getBotComputerDir,
+  getCandidateBrainDirs,
   getComputerRootDir,
   getConversationBrowserSandboxDirs,
   getSharedComputerDir,
@@ -662,6 +663,44 @@ export function flushStagedFilesToConversation(botId, conversationId) {
   return synced;
 }
 
+function escapeXml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export function resolveAllowedScreenPath(botId, rawPath) {
+  if (!rawPath || typeof rawPath !== 'string') return null;
+  const trimmed = rawPath.trim();
+  if (!trimmed || trimmed.includes('\0') || !existsSync(trimmed)) return null;
+  let realTarget;
+  try {
+    realTarget = realpathSync(trimmed);
+    const st = lstatSync(realTarget);
+    if (!st.isFile()) return null;
+  } catch {
+    return null;
+  }
+  const ext = extname(realTarget).toLowerCase();
+  if (!IMAGE_EXTS.has(ext)) return null;
+  if (realTarget.split(sep).includes('browser-profile')) return null;
+
+  const allowedRoots = [botId ? getBotComputerDir(botId) : null, ...getCandidateBrainDirs()]
+    .filter(Boolean)
+    .map((dir) => {
+      try {
+        return existsSync(dir) ? realpathSync(dir) : resolve(dir);
+      } catch {
+        return resolve(dir);
+      }
+    });
+  const ok = allowedRoots.some((root) => realTarget === root || realTarget.startsWith(`${root}${sep}`));
+  return ok ? realTarget : null;
+}
+
 // ---------------------------------------------------------------------------
 // Live Screen Telemetry & Takeover / Sign-in Needed Cards
 // ---------------------------------------------------------------------------
@@ -709,11 +748,12 @@ export function recordBotComputerTelemetry(
       }
     }
 
-    if (screenshotPath && existsSync(screenshotPath)) {
+    const safeShot = resolveAllowedScreenPath(bot.id, screenshotPath);
+    if (safeShot) {
       const absShot = resolve(screenshotPath);
       bot.computer.lastScreenPath = absShot;
       bot.computer.lastScreenAt = ts;
-      const already = bot.computer.screenHistory.find((f) => f.path === absShot);
+      const already = bot.computer.screenHistory.find((f) => f.path === absShot || f.path === safeShot);
       if (!already) {
         bot.computer.screenHistory.push({
           id: shortId('frm'),
@@ -802,8 +842,9 @@ export function createTakeoverCard({
         tk.kind === normKind &&
         (tk.origin || '') === cleanOrigin
     );
+    const safeShot = resolveAllowedScreenPath(bot.id, screenshotPath);
     if (existing) {
-      if (screenshotPath && existsSync(screenshotPath)) existing.screenshotPath = resolve(screenshotPath);
+      if (safeShot) existing.screenshotPath = safeShot;
       return existing;
     }
 
@@ -831,7 +872,7 @@ export function createTakeoverCard({
               ? 'Bots never enter payment details. Complete checkout in the browser, then resume.'
               : 'Bots never handle passwords, MFA, or CAPTCHAs. Finish in the browser, then click Continue.')
         ).slice(0, 320),
-      screenshotPath: screenshotPath && existsSync(screenshotPath) ? resolve(screenshotPath) : bot.computer.lastScreenPath || null,
+      screenshotPath: safeShot || resolveAllowedScreenPath(bot.id, bot.computer.lastScreenPath) || null,
       status: 'pending',
       createdAt: ts,
       resolvedAt: null
@@ -949,9 +990,9 @@ export function captureHostScreenPreview(botId) {
   <rect width="800" height="480" rx="18" fill="#111827"/>
   <rect x="24" y="24" width="752" height="36" rx="10" fill="#1f2937"/>
   <circle cx="46" cy="42" r="6" fill="#ef4444"/><circle cx="66" cy="42" r="6" fill="#f59e0b"/><circle cx="86" cy="42" r="6" fill="#10b981"/>
-  <text x="116" y="47" fill="#e5e7eb" font-family="system-ui, sans-serif" font-size="14">${bot.name} · Desktop Preview (Dry Run)</text>
+  <text x="116" y="47" fill="#e5e7eb" font-family="system-ui, sans-serif" font-size="14">${escapeXml(bot.name)} · Desktop Preview (Dry Run)</text>
   <rect x="24" y="80" width="752" height="376" rx="12" fill="#0f172a" stroke="#334155"/>
-  <text x="400" y="268" text-anchor="middle" fill="#94a3b8" font-family="monospace" font-size="16">${botRoot}</text>
+  <text x="400" y="268" text-anchor="middle" fill="#94a3b8" font-family="monospace" font-size="16">${escapeXml(botRoot)}</text>
 </svg>`;
     writeFileSync(svgPath, svg, 'utf-8');
     recordBotComputerTelemetry(bot.id, { screenshotPath: svgPath, screenLabel: 'This Mac preview' });

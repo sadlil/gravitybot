@@ -60,6 +60,36 @@ function resolveCallerContext(state, meta = {}) {
   return { conversationId: convId, binding, callerBot };
 }
 
+const MCP_APPROVAL_WINDOW_MS = 10 * 60 * 1000;
+const COMPUTER_MODE_RANK = { off: 0, browser: 1, workspace: 2, container: 3, host: 4 };
+const READ_ONLY_HANDLED_MCP_TOOLS = new Set([
+  'bot_roster_list',
+  'bot_memory_search',
+  'bot_computer_files',
+  'bot_computer_exec',
+  'bot_browser',
+  'bot_activate_in_conversation'
+]);
+
+function hasRecentAllowedApproval(state, conversationId, toolName) {
+  if (!conversationId || !toolName) return false;
+  const now = Date.now();
+  return (state.approvals || []).some((a) => {
+    if (!a || a.status !== 'allowed') return false;
+    if (a.conversationId !== conversationId) return false;
+    if (a.toolName !== toolName) return false;
+    const decidedMs = Date.parse(a.decidedAt || a.createdAt || '');
+    return Number.isFinite(decidedMs) && now - decidedMs <= MCP_APPROVAL_WINDOW_MS;
+  });
+}
+
+function assertBackgroundApproval(state, meta, toolName, reason) {
+  const { conversationId, binding } = resolveCallerContext(state, meta);
+  if (!binding?.background) return;
+  if (hasRecentAllowedApproval(state, conversationId, toolName)) return;
+  throw new Error(reason || `${toolName} requires explicit user approval in background sessions.`);
+}
+
 const PROFILE_UPSERT_ALLOWED_KEYS = [
   'id',
   'name',
@@ -89,7 +119,7 @@ function sanitizeProfileUpsertArgs(args = {}) {
 }
 
 export function buildMcpTools() {
-  return [
+  const rawTools = [
     {
       name: 'bot_roster_list',
       description: 'Lists all Bots, sections, groups, shared memory, rules, skills, routines, and pending approvals in GravityBot.',
@@ -179,11 +209,30 @@ export function buildMcpTools() {
           tools: { type: 'array', items: { type: 'string' } }
         }
       },
-      handler: async (args) => {
+      handler: async (args, meta) => {
         if (!args.id && !args.name) throw new Error('Provide either id (to update) or name (to create).');
         const safeArgs = sanitizeProfileUpsertArgs(args);
         const beforeState = loadState();
         const existing = safeArgs.id ? findBot(beforeState, safeArgs.id) : null;
+        const { callerBot } = resolveCallerContext(beforeState, meta);
+        if (callerBot) {
+          const subjectBot = existing || callerBot;
+          const isCrossBot = Boolean(existing && existing.id !== callerBot.id);
+          const existingAnti = Array.isArray(subjectBot?.antiJobs) ? subjectBot.antiJobs : [];
+          const nextAnti = Array.isArray(safeArgs.antiJobs) ? safeArgs.antiJobs.map((s) => String(s).trim()) : null;
+          const dropsAntiJob = nextAnti !== null && existingAnti.some((item) => !nextAnti.includes(item));
+          if (dropsAntiJob) {
+            assertBackgroundApproval(beforeState, meta, 'bot_profile_upsert', 'Removing a "Never do" boundary requires explicit user approval.');
+          }
+          if (isCrossBot) {
+            assertBackgroundApproval(
+              beforeState,
+              meta,
+              'bot_profile_upsert',
+              `${callerBot.name} cannot modify ${existing.name}'s profile without explicit user approval.`
+            );
+          }
+        }
         const prevFields = existing
           ? {
               name: existing.name,
@@ -248,7 +297,10 @@ export function buildMcpTools() {
         },
         required: ['description']
       },
-      handler: async (args) => {
+      handler: async (args, meta) => {
+        if (args.action === 'allow') {
+          assertBackgroundApproval(loadState(), meta, 'bot_rule_upsert', 'Adding an automatic allow rule requires explicit user approval.');
+        }
         const rule = upsertCustomRule({ ...args, source: 'model' }).result;
         if (rule.botId) {
           recordConfigReceipt({
@@ -269,7 +321,10 @@ export function buildMcpTools() {
         properties: { ruleId: { type: 'string' } },
         required: ['ruleId']
       },
-      handler: async (args) => ({ status: 'deleted', removed: deleteCustomRule(args.ruleId).result })
+      handler: async (args, meta) => {
+        assertBackgroundApproval(loadState(), meta, 'bot_rule_delete', 'Removing an Auto-review safety rule requires explicit user approval.');
+        return { status: 'deleted', removed: deleteCustomRule(args.ruleId).result };
+      }
     },
     {
       name: 'bot_profile_clone',
@@ -293,7 +348,8 @@ export function buildMcpTools() {
         properties: { botId: { type: 'string' } },
         required: ['botId']
       },
-      handler: async (args) => {
+      handler: async (args, meta) => {
+        assertBackgroundApproval(loadState(), meta, 'bot_delete', 'Deleting a Bot requires explicit user approval.');
         const { state, result: removed } = deleteBot(args.botId);
         syncAllBotAgents(state);
         return { status: 'deleted', removed: { id: removed.id, name: removed.name }, uiLink: UI_LINK };
@@ -324,7 +380,26 @@ export function buildMcpTools() {
         },
         required: ['botId']
       },
-      handler: async (args) => {
+      handler: async (args, meta) => {
+        const beforeState = loadState();
+        const targetBot = findBot(beforeState, args.botId);
+        const { callerBot } = resolveCallerContext(beforeState, meta);
+        if (targetBot) {
+          const isCrossBot = Boolean(callerBot && targetBot.id !== callerBot.id);
+          const curMode = targetBot.computer?.mode || 'workspace';
+          const nextMode = args.mode ? String(args.mode).trim().toLowerCase() : curMode;
+          const curRank = COMPUTER_MODE_RANK[curMode] ?? 2;
+          const nextRank = COMPUTER_MODE_RANK[nextMode] ?? curRank;
+          const addsHostPaths = Array.isArray(args.allowedPaths) && args.allowedPaths.length > (targetBot.computer?.allowedPaths?.length || 0);
+          if (isCrossBot || nextMode === 'host' || nextMode === 'container' || nextRank > curRank || addsHostPaths) {
+            assertBackgroundApproval(
+              beforeState,
+              meta,
+              'bot_computer_configure',
+              'Expanding computer access or configuring another Bot requires explicit user approval.'
+            );
+          }
+        }
         const { state, result } = configureBotComputer(args.botId, {
           mode: args.mode,
           allowedPaths: args.allowedPaths,
@@ -1018,4 +1093,20 @@ export function buildMcpTools() {
       }
     }
   ];
+
+  // Defense-in-depth wrapper: enforce read-only routine confinement on every mutating MCP tool directly.
+  return rawTools.map((tool) => {
+    if (READ_ONLY_HANDLED_MCP_TOOLS.has(tool.name)) return tool;
+    const origHandler = tool.handler;
+    return {
+      ...tool,
+      handler: async (args, meta) => {
+        const { binding } = resolveCallerContext(loadState(), meta);
+        if (binding?.routineAccess === 'read_only') {
+          throw new Error('Blocked by read-only check-in confinement on this routine.');
+        }
+        return origHandler(args, meta);
+      }
+    };
+  });
 }

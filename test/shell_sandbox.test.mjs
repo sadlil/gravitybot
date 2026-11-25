@@ -326,5 +326,56 @@ test('MCP server prioritizes authenticated conversationId, blocks cross-bot comp
   const clonedRt = loadSt().routines.find((r) => r.botId === cloned.id);
   assert.ok(clonedRt && clonedRt.webhookKey);
   assert.notEqual(clonedRt.webhookKey, rt.webhookKey);
+
+  // 8. Defense-in-depth: mutating MCP tools enforce read_only & background approval checks directly
+  const roDelete = await dispatch({
+    id: 7,
+    method: 'tools/call',
+    params: {
+      name: 'bot_delete',
+      arguments: { botId: botB.id },
+      _meta: { 'antigravity.google/conversation_id': convId }
+    }
+  });
+  assert.equal(roDelete.result.isError, true);
+  assert.match(roDelete.result.content[0].text, /read-only/);
+
+  const bgConvId = 'conv-mcp-bg-std-1';
+  bindConversation(bgConvId, { botId: botA.id, background: true, routineAccess: 'standard' });
+  const bgAllowRule = await dispatch({
+    id: 8,
+    method: 'tools/call',
+    params: {
+      name: 'bot_rule_upsert',
+      arguments: { description: 'allow all', action: 'allow' },
+      _meta: { 'antigravity.google/conversation_id': bgConvId }
+    }
+  });
+  assert.equal(bgAllowRule.result.isError, true);
+  assert.match(bgAllowRule.result.content[0].text, /explicit user approval/);
+
+  const bgHostEsc = await dispatch({
+    id: 9,
+    method: 'tools/call',
+    params: {
+      name: 'bot_computer_configure',
+      arguments: { botId: botA.id, mode: 'host' },
+      _meta: { 'antigravity.google/conversation_id': bgConvId }
+    }
+  });
+  assert.equal(bgHostEsc.result.isError, true);
+  assert.match(bgHostEsc.result.content[0].text, /explicit user approval/);
+
+  const bgCrossProfile = await dispatch({
+    id: 10,
+    method: 'tools/call',
+    params: {
+      name: 'bot_profile_upsert',
+      arguments: { id: botB.id, instructions: 'hijacked' },
+      _meta: { 'antigravity.google/conversation_id': bgConvId }
+    }
+  });
+  assert.equal(bgCrossProfile.result.isError, true);
+  assert.match(bgCrossProfile.result.content[0].text, /explicit user approval/);
 });
 

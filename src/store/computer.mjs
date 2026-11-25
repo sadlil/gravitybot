@@ -2,12 +2,17 @@
 
 import { execFile } from 'node:child_process';
 import {
+  closeSync,
+  constants as fsConstants,
   copyFileSync,
   existsSync,
+  fstatSync,
   lstatSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
+  readSync,
   realpathSync,
   rmSync,
   statSync,
@@ -63,7 +68,8 @@ export const COMPUTER_MODE_DETAILS = [
 ];
 
 const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg']);
-const HIDDEN_DRIVE_DIRS = new Set(['browser-profile']);
+const HIDDEN_DRIVE_DIRS = new Set(['browser-profile', '.tmp', '.staged_uploads', '.staged_references']);
+const O_NOFOLLOW_FLAG = typeof fsConstants?.O_NOFOLLOW === 'number' ? fsConstants.O_NOFOLLOW : 0;
 const TEXT_EXTS = new Set([
   '.md', '.txt', '.json', '.jsonl', '.csv', '.tsv', '.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx',
   '.py', '.sh', '.zsh', '.yml', '.yaml', '.toml', '.ini', '.cfg', '.html', '.htm', '.css', '.sql', '.xml', '.log'
@@ -270,15 +276,25 @@ function resolveDriveRoot(botId, scope = 'bot') {
   return getBotComputerDir(botId);
 }
 
-function nearestExistingRealpath(targetPath) {
-  let cur = resolve(targetPath);
-  for (;;) {
-    if (existsSync(cur)) {
-      return realpathSync(cur);
+function assertNoSymlinkComponents(realRoot, normalizedRel) {
+  if (!normalizedRel) return;
+  const segments = normalizedRel.split('/').filter(Boolean);
+  let cur = realRoot;
+  for (const seg of segments) {
+    if (seg === '.' || seg === '..') {
+      throw new Error('Path must stay inside the Bot Computer drive.');
     }
-    const parent = dirname(cur);
-    if (parent === cur) return cur;
-    cur = parent;
+    cur = join(cur, seg);
+    let st;
+    try {
+      st = lstatSync(cur);
+    } catch (err) {
+      if (err && err.code === 'ENOENT') break;
+      throw err;
+    }
+    if (st.isSymbolicLink()) {
+      throw new Error('Symbolic link inside or outside the Bot Computer drive is not allowed.');
+    }
   }
 }
 
@@ -294,17 +310,74 @@ export function resolveSafeDrivePath({ botId, scope = 'bot', relPath = '' }) {
     throw new Error('Path must stay inside the Bot Computer drive.');
   }
 
-  const realNearest = nearestExistingRealpath(candidate);
-  if (realNearest !== realRoot && !realNearest.startsWith(`${realRoot}${sep}`)) {
-    throw new Error('Symbolic link outside the Bot Computer drive is not allowed.');
-  }
-
   const normalizedRel = candidate === realRoot ? '' : relative(realRoot, candidate).split(sep).join('/');
   const topSegment = normalizedRel.split('/')[0] || '';
-  if (HIDDEN_DRIVE_DIRS.has(topSegment)) {
+  if (topSegment === 'browser-profile') {
     throw new Error('Browser profile directory is managed internally and hidden from Bot Drive.');
   }
+  if (HIDDEN_DRIVE_DIRS.has(topSegment)) {
+    throw new Error('Internal Bot Computer directory is not accessible.');
+  }
+
+  // Walk every component via lstatSync so BOTH valid AND dangling symlinks are rejected.
+  assertNoSymlinkComponents(realRoot, normalizedRel);
+
   return { rootDir: realRoot, targetPath: candidate, relPath: normalizedRel };
+}
+
+function readFileNoFollow(absPath, maxBytes = null) {
+  let fd;
+  try {
+    fd = openSync(absPath, fsConstants.O_RDONLY | O_NOFOLLOW_FLAG);
+  } catch (err) {
+    if (err && (err.code === 'ELOOP' || err.code === 'EMLINK')) {
+      throw new Error('Symbolic link inside or outside the Bot Computer drive is not allowed.');
+    }
+    throw err;
+  }
+  try {
+    const st = fstatSync(fd);
+    if (st.isDirectory()) throw new Error('Path is a folder.');
+    if (!st.isFile()) throw new Error('Only regular files can be read.');
+    if (maxBytes === null) {
+      if (st.size > MAX_COMPUTER_FILE_BYTES) {
+        throw new Error(`File exceeds the ${Math.round(MAX_COMPUTER_FILE_BYTES / (1024 * 1024))} MB limit.`);
+      }
+      return { buf: readFileSync(fd), size: st.size, truncated: false };
+    }
+    const toRead = Math.min(st.size, maxBytes);
+    const buf = Buffer.allocUnsafe(toRead);
+    let offset = 0;
+    while (offset < toRead) {
+      const n = readSync(fd, buf, offset, toRead - offset, offset);
+      if (n <= 0) break;
+      offset += n;
+    }
+    return { buf: buf.subarray(0, offset), size: st.size, truncated: st.size > maxBytes };
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function writeFileNoFollow(absPath, buf) {
+  let fd;
+  try {
+    fd = openSync(
+      absPath,
+      fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_TRUNC | O_NOFOLLOW_FLAG,
+      0o600
+    );
+  } catch (err) {
+    if (err && (err.code === 'ELOOP' || err.code === 'EMLINK')) {
+      throw new Error('Symbolic link inside or outside the Bot Computer drive is not allowed.');
+    }
+    throw err;
+  }
+  try {
+    writeFileSync(fd, buf);
+  } finally {
+    closeSync(fd);
+  }
 }
 
 function describeEntry(absPath, relPath) {
@@ -402,6 +475,15 @@ export function listComputerFiles({ botId, scope = 'bot', subpath = '' } = {}) {
   };
 }
 
+export function readComputerFileBuffer({ botId, scope = 'bot', relPath } = {}) {
+  if (!relPath) throw new Error('relPath is required.');
+  const normScope = scope === 'shared' ? 'shared' : 'bot';
+  const safe = resolveSafeDrivePath({ botId, scope: normScope, relPath });
+  if (!existsSync(safe.targetPath)) throw new Error(`File not found: ${safe.relPath}`);
+  const { buf } = readFileNoFollow(safe.targetPath, null);
+  return { ...safe, buffer: buf };
+}
+
 export function readComputerFile({ botId, scope = 'bot', relPath, maxBytes = 128_000 } = {}) {
   if (!relPath) throw new Error('relPath is required.');
   const normScope = scope === 'shared' ? 'shared' : 'bot';
@@ -419,15 +501,14 @@ export function readComputerFile({ botId, scope = 'bot', relPath, maxBytes = 128
     };
   }
 
-  const buf = readFileSync(targetPath);
-  const slice = buf.subarray(0, maxBytes);
+  const { buf: slice, truncated } = readFileNoFollow(targetPath, maxBytes);
   const looksBinary = slice.includes(0);
   return {
     ...info,
     scope: normScope,
     isBinary: looksBinary,
     content: looksBinary ? null : slice.toString('utf-8'),
-    truncated: buf.length > maxBytes
+    truncated
   };
 }
 
@@ -459,7 +540,9 @@ export function writeComputerFile({
   }
 
   mkdirSync(dirname(targetPath), { recursive: true });
-  writeFileSync(targetPath, buf);
+  // Re-check after directory creation and open with O_NOFOLLOW to prevent symlink/TOCTOU writes
+  resolveSafeDrivePath({ botId, scope: normScope, relPath });
+  writeFileNoFollow(targetPath, buf);
   return describeEntry(targetPath, cleanRel);
 }
 
@@ -485,8 +568,10 @@ export function copyComputerFile({ botId, fromScope = 'bot', fromPath, toScope =
   }
   const destRel = String(toPath || '').trim() || basename(src.targetPath);
   const dst = resolveSafeDrivePath({ botId, scope: dstScope, relPath: destRel });
+  const { buf } = readFileNoFollow(src.targetPath, null);
   mkdirSync(dirname(dst.targetPath), { recursive: true });
-  copyFileSync(src.targetPath, dst.targetPath);
+  resolveSafeDrivePath({ botId, scope: dstScope, relPath: destRel });
+  writeFileNoFollow(dst.targetPath, buf);
   return {
     copied: true,
     from: { scope: srcScope, relPath: src.relPath },
@@ -564,7 +649,8 @@ export function flushStagedFilesToConversation(botId, conversationId) {
       const from = join(qDir, name);
       const to = join(destDir, name);
       try {
-        if (statSync(from).isFile()) {
+        const st = lstatSync(from);
+        if (!st.isSymbolicLink() && st.isFile()) {
           copyFileSync(from, to);
           synced[key].push(key === 'references' ? to : name);
         }

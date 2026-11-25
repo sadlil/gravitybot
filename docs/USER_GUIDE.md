@@ -43,6 +43,10 @@ All user state—your Bots, chats, memories, saved `/skills`, and Bot Drives—l
 - **Verify:** Run `agy plugin list` or `npm run status`.
 - **Uninstall:** Run `agy plugin uninstall gravitybot` (or `npm run uninstall-plugin`), or remove GravityBot from **Customizations → Installed** in Antigravity. Your data in `${PLUGIN_DATA}` is preserved automatically.
 
+Once enabled, GravityBot shows up in Antigravity's **Customizations → Installed** list and runs natively inside Antigravity's Left Sidebar and Aux Pane:
+
+![GravityBot installed under Antigravity Customizations and running live inside the Aux Pane](screenshots/antigravity-plugin.png)
+
 ---
 
 ## 2. Creating & Training Your Teammates

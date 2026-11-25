@@ -2,7 +2,7 @@
 
 ## 1. MCP Tools (`gravitybot_mcp`)
 
-All 32 tools are registered via `mcp_config.json` over JSON-RPC 2.0 stdio:
+All 32 tools are registered via `mcp_config.json` over JSON-RPC 2.0 stdio (dispatched concurrently so long-running calls never block other tools):
 
 | Tool | Purpose |
 | :--- | :--- |
@@ -33,7 +33,7 @@ All 32 tools are registered via `mcp_config.json` over JSON-RPC 2.0 stdio:
 
 ## 2. Webhook Routines (`POST /api/webhook/:routineId`)
 
-Webhook routines can be triggered by local scripts, CI tunnels, or external hooks without a sidecar UI token by presenting the routine's `Bearer` key.
+Webhook routines can be triggered by local scripts, CI tunnels, or external hooks without a sidecar UI token by presenting the routine's `Bearer` key. Payloads are capped at `256 KB` and failed auth attempts are rate-limited.
 
 ### Request
 
@@ -41,7 +41,7 @@ Webhook routines can be triggered by local scripts, CI tunnels, or external hook
 curl -X POST "http://127.0.0.1:<studio-port>/api/webhook/<routineId>" \
   -H "Authorization: Bearer gbw_<your_webhook_key>" \
   -H "Content-Type: application/json" \
-  -d '{"event": "release_tagged", "tag": "v3.0.0"}'
+  -d '{"event": "release_tagged", "tag": "v0.1.0"}'
 ```
 
 ### Responses
@@ -49,16 +49,16 @@ curl -X POST "http://127.0.0.1:<studio-port>/api/webhook/<routineId>" \
 | Status | Meaning |
 | :--- | :--- |
 | `200 OK` | `{ "ok": true, "routineId": "...", "runId": "run_..." }` — routine turn launched. |
-| `401 Unauthorized` | Missing or invalid `Bearer` webhook key. |
-| `404 Not Found` | Unknown `routineId`. |
+| `401 Unauthorized` | Missing/invalid `Bearer` webhook key or unknown `routineId` (uniform response). |
 | `409 Conflict` | Routine is currently paused (`enabled: false`). |
-| `429 Too Many Requests` | Too many concurrent webhook runs (`>= 3` active). |
+| `413 Payload Too Large` | Request body exceeded `256 KB`. |
+| `429 Too Many Requests` | Too many concurrent webhook runs (`>= 3` active) or repeated auth failures. |
 
 Rotate a routine's key anytime from the Routine dialog in Studio (**Rotate**) or via `POST /api/routines/rotate-key`.
 
 ## 3. Studio HTTP Routes (Token-Authenticated)
 
-All Studio UI routes require `X-Sidecar-Token: <token>` (or `?token=<token>`):
+All Studio UI routes require `X-Sidecar-Token: <token>` (`GET` endpoints also accept `?token=<token>`):
 
 - **State & Sync:** `GET /api/version`, `GET /api/bootstrap`, `GET /api/events` (SSE)
 - **Chat, Sub-threads & Questions:** `POST /api/chat/send`, `POST /api/chat/stop`, `POST /api/messages/react`, `POST /api/messages/delete`, `POST /api/messages/clear`, `POST /api/threads/mark-read`, `POST /api/threads/mark-unread`, `POST /api/threads/reorder`, `POST /api/subthreads/create`, `POST /api/subthreads/rename`, `POST /api/subthreads/delete`, `POST /api/subthreads/delegate`, `POST /api/questions/ask`, `POST /api/questions/answer`
@@ -66,14 +66,19 @@ All Studio UI routes require `X-Sidecar-Token: <token>` (or `?token=<token>`):
 - **Roster, Templates, Playbooks & Revisions:** `GET /api/templates`, `GET /api/bots/prompt-preview`, `GET /api/bots/reset-preview`, `POST /api/bots/from-template`, `POST /api/bots/restore-revision`, `POST /api/bots/upsert`, `POST /api/bots/clone`, `POST /api/bots/delete`, `POST /api/bots/reset`, `POST /api/sections/upsert`, `POST /api/sections/delete`, `POST /api/sections/reorder`, `POST /api/groups/upsert`, `POST /api/groups/delete`, `POST /api/handoff`, `POST /api/packages/export`, `POST /api/packages/import`, `POST /api/receipts/undo`
 - **Memory, Library & Safety:** `GET /api/memories/search`, `POST /api/approvals/decide`, `POST /api/memories/upsert`, `POST /api/memories/confirm`, `POST /api/memories/revert`, `POST /api/memories/tidy`, `POST /api/bots/dream`, `POST /api/bots/dismiss-idea`, `POST /api/memories/delete`, `POST /api/section-memory/upsert`, `POST /api/section-memory/delete`, `POST /api/shared-memory/upsert`, `POST /api/shared-memory/delete`, `POST /api/library/pin`, `POST /api/settings/update`, `POST /api/rules/upsert`, `POST /api/rules/delete`
 - **Routines:** `GET /api/routines/timeline`, `POST /api/routines/upsert`, `POST /api/routines/toggle`, `POST /api/routines/test`, `POST /api/routines/rotate-key`, `POST /api/routines/delete`
-- **Antigravity Plugins:** `GET /api/plugins/list`, `POST /api/plugins/install`, `POST /api/plugins/enable`
+- **Antigravity Plugins & Connectors:** `GET /api/plugins/list`, `POST /api/plugins/install`, `POST /api/plugins/enable`, `GET /api/connectors/list`, `POST /api/connectors/toggle`
 
-## 4. Developer CLI, Dry-Run & Environment Overrides
+## 4. Developer CLI, Installer, Dry-Run & Environment Overrides
 
 ```bash
-npm test              # Run unit and end-to-end tests
-npm run status        # Print resolved PLUGIN_DATA paths, project ID, and roster counts
-npm run sync-agents   # Sync Bot profiles into agents/bot-*.md
+npm run install-plugin               # Install into Antigravity (uses `agy plugin install` or clean copy)
+npm run install-plugin -- --link     # Contributor mode: link live working tree
+npm run install-plugin -- --copy     # Force standalone copy install
+npm run uninstall-plugin             # Uninstall plugin (preserves PLUGIN_DATA)
+npm run validate                     # Run `agy plugin validate --strict .`
+npm test                             # Run unit, security, and Studio E2E tests
+npm run status                       # Print resolved PLUGIN_DATA paths, project ID, and roster counts
+npm run sync-agents                  # Sync Bot profiles into agents/bot-*.md
 
 # Isolated local preview without Antigravity
 GRAVITYBOT_DRY_RUN=1 GRAVITYBOT_DATA_DIR=/tmp/gb-preview ANTIGRAVITY_SIDECAR_WEB_PORT=4517 node sidecars/studio/server.mjs
@@ -81,7 +86,8 @@ GRAVITYBOT_DRY_RUN=1 GRAVITYBOT_DATA_DIR=/tmp/gb-preview ANTIGRAVITY_SIDECAR_WEB
 
 | Variable | Default | Purpose |
 | :--- | :--- | :--- |
-| `PLUGIN_DATA` | `~/.gemini/<product>/plugin_data/gravitybot` | Persistent directory for `gravitybot_state.json`, `skills/`, and `computer/` |
+| `PLUGIN_DATA` | `~/.gemini/<product>/plugin_data/gravitybot` | Persistent directory for `gravitybot_state.json`, `connector_accounts.json`, `skills/`, and `computer/` |
+| `ANTIGRAVITY_CONFIG_DIR` | `~/.gemini/config` | Override Antigravity config root for connector discovery and installer testing |
 | `GRAVITYBOT_DATA_DIR` | `${PLUGIN_DATA}` | Override state directory for tests or isolated previews |
 | `GRAVITYBOT_SKILLS_DIR` | `${GRAVITYBOT_DATA_DIR}/skills` | Override directory for user-taught `SKILL.md` files |
 | `GRAVITYBOT_COMPUTER_DIR` | `${GRAVITYBOT_DATA_DIR}/computer` | Override root directory for Bot Drives and Shared Team Drive |
@@ -100,3 +106,4 @@ GRAVITYBOT_DRY_RUN=1 GRAVITYBOT_DATA_DIR=/tmp/gb-preview ANTIGRAVITY_SIDECAR_WEB
 | `GRAVITYBOT_APPROVAL_TTL_MS` | `1740000` (29m) | Expiration window for pending Auto-Review approval cards |
 | `GRAVITYBOT_APPROVAL_WAIT_MS` | `1740000` (29m) | Max synchronous hook wait time in `PreToolUse` |
 | `GRAVITYBOT_DRY_RUN` | `0` | Simulate Bot turns locally without invoking `agentapi` |
+| `GRAVITYBOT_REAL_CONNECTORS` | `0` | Allow real connector discovery during `GRAVITYBOT_DRY_RUN=1` previews |

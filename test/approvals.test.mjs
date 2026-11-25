@@ -39,6 +39,14 @@ test('Auto-Review policy evaluates safe tools, anti-jobs, custom rules, and appr
   assert.equal(evaluateToolCall({ state: s, bot, toolCall: { name: 'mcp_gb_bot_rule_delete', args: { ruleId: 'rule_1' } } }).verdict, 'ask');
   assert.equal(evaluateToolCall({ state: s, bot, toolCall: { name: 'mcp_gb_bot_delete', args: { botId: bot.id } } }).verdict, 'ask');
   assert.equal(evaluateToolCall({ state: s, bot, toolCall: { name: 'mcp_gb_bot_profile_upsert', args: { id: bot.id, antiJobs: [] } } }).verdict, 'ask');
+  assert.equal(
+    evaluateToolCall({
+      state: s,
+      bot,
+      toolCall: { name: 'mcp_gravitybot_gravitybot_mcp_bot_profile_upsert', args: { id: bot.id, antiJobs: [] } }
+    }).verdict,
+    'ask'
+  );
   assert.equal(evaluateToolCall({ state: s, bot, toolCall: { name: 'mcp_gb_bot_profile_upsert', args: { id: bot.id, label: 'Updated Role' } } }).verdict, 'allow');
 
   const vPush = evaluateToolCall({ state: s, bot, toolCall: { name: 'run_command', args: { CommandLine: 'git push origin main' } } });

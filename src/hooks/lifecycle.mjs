@@ -295,9 +295,11 @@ function handlePreToolUse(payload) {
   const verdict = evaluateToolCall({ state, bot, toolCall, binding });
 
   if (verdict.verdict === 'allow') {
-    // Auto-approve GravityBot's own vetted MCP tools (e.g. bot_send_message, bot_computer_exec, bot_browser)
-    // so Antigravity's Default permission preset does not auto-deny headless Studio turns.
-    if (isGravityBotMcpToolCall(toolCall)) {
+    // Auto-approve GravityBot's own vetted MCP tools, and in headless Studio turns (`binding.background`)
+    // also auto-approve vetted Antigravity connectors (connected OAuth plugin CLIs like gmail, connected
+    // external MCP servers, and list_plugin_accounts) so Antigravity's Default permission preset does not
+    // auto-deny them without weakening foreground Hub permission settings.
+    if (isGravityBotMcpToolCall(toolCall) || (verdict.isConnectorCall && binding?.background)) {
       return { decision: 'auto_approve', reason: `Allowed by GravityBot policy (${verdict.toolName})` };
     }
     return { decision: 'allow' };

@@ -364,6 +364,33 @@ test('PreToolUse enforces off, browser, workspace, host consent, container targe
     evaluateToolCall({ state: loadState(), bot: cBot, toolCall: { name: 'run_command', args: { CommandLine: 'python3 host_script.py' } } }).verdict,
     'ask'
   );
+  // Chained host commands and docker cp exfiltration must NOT bypass container mode
+  assert.equal(
+    evaluateToolCall({ state: loadState(), bot: cBot, toolCall: { name: 'run_command', args: { CommandLine: 'docker ps bot-box && id' } } }).verdict,
+    'ask'
+  );
+  assert.equal(
+    evaluateToolCall({ state: loadState(), bot: cBot, toolCall: { name: 'run_command', args: { CommandLine: 'echo ok && id' } } }).verdict,
+    'ask'
+  );
+  assert.equal(
+    evaluateToolCall({ state: loadState(), bot: cBot, toolCall: { name: 'run_command', args: { CommandLine: 'docker cp /etc/passwd bot-box:/tmp/p' } } }).verdict,
+    'ask'
+  );
+
+  // Relative path writes and allowNetwork: true in workspace mode must prompt for approval
+  assert.equal(
+    evaluateToolCall({ state: loadState(), bot: wsBot, toolCall: { name: 'write_file', args: { Path: '../../outside.txt' } } }).verdict,
+    'ask'
+  );
+  assert.equal(
+    evaluateToolCall({
+      state: loadState(),
+      bot: wsBot,
+      toolCall: { name: 'mcp_gb_bot_computer_exec', args: { botId: wsBot.id, command: 'curl https://example.com', allowNetwork: true } }
+    }).verdict,
+    'ask'
+  );
 });
 
 test('BROWSER_HOST_FACTS parser and transcript sync capture live frames and post Takeover cards', () => {

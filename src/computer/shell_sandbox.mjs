@@ -257,11 +257,11 @@ export function buildMacosSeatbeltProfile({
   }
 
   if (allowNetwork) {
-    lines.push('(allow network-outbound)');
+    // Allow outbound IP only (never local Unix domain sockets like docker.sock) and block loopback + inbound
+    lines.push('(allow network-outbound (remote ip))');
     lines.push('(allow system-socket)');
-    // Block loopback and link-local metadata even when outbound network is enabled
     lines.push('(deny network-outbound (remote ip "localhost:*"))');
-    lines.push('(deny network-outbound (remote ip "127.0.0.1:*"))');
+    lines.push('(deny network-outbound (local unix))');
     lines.push('(deny network-inbound)');
   } else {
     lines.push('(deny network*)');

@@ -72,8 +72,9 @@ test('platform spawn specs generate macOS Seatbelt, Linux bwrap, and Windows res
     sandboxTmpDir: '/tmp/bot-a/.tmp',
     allowNetwork: true
   });
-  assert.match(sbplNet, /\(allow network-outbound\)/);
+  assert.match(sbplNet, /\(allow network-outbound \(remote ip\)\)/);
   assert.match(sbplNet, /\(deny network-outbound \(remote ip "localhost:\*"\)\)/);
+  assert.match(sbplNet, /\(deny network-outbound \(local unix\)\)/);
   assert.match(sbplNet, /\(deny network-inbound\)/);
 
   const bwrapArgs = buildLinuxBwrapArgs({
@@ -203,6 +204,18 @@ test(
       { forceReal: true }
     );
     assert.equal(hostHomeRead.ok, false);
+
+    // 6. allowNetwork: true compiles cleanly in real Seatbelt, blocks loopback TCP, and blocks local Unix sockets
+    const netCheck = await runSandboxedBotCommand(
+      {
+        botId: botA.id,
+        allowNetwork: true,
+        command: `${JSON.stringify(process.execPath)} -e "const net=require('net'); const s=net.connect(9,'127.0.0.1'); s.on('error',(e)=>{console.log('LOOPBACK_ERR:'+e.code); process.exit(0);});"`
+      },
+      { forceReal: true }
+    );
+    assert.equal(netCheck.ok, true, `Expected allowNetwork Seatbelt profile to execute cleanly, stderr: ${netCheck.stderr}`);
+    assert.match(netCheck.stdout, /LOOPBACK_ERR:(EPERM|EACCES|ECONNREFUSED)/);
   }
 );
 

@@ -118,7 +118,7 @@ function renderPinnedTile({ type, item }) {
   const active = ui.selectedId === item.id;
   const unread = Number(item.unreadCount) || 0;
   const attn = threadNeedsAttention(type, item);
-  const accent = type === 'bot' ? item.color || '#3B82F6' : '#6366F1';
+  const accent = type === 'bot' ? safeCssColor(item.color) : '#6366F1';
   const roleText = type === 'bot' ? (item.label || '') : `${(item.memberIds || []).length} Bots`;
   const titleText = roleText ? `${item.name} · ${roleText}` : item.name;
   return `
@@ -144,7 +144,7 @@ function renderRosterRow({ type, item }, scopeKey = '__none__') {
   const unread = Number(item.unreadCount) || 0;
   const attn = threadNeedsAttention(type, item);
   const renaming = ui.renamingId === item.id;
-  const accent = type === 'bot' ? item.color || '#3B82F6' : '#6366F1';
+  const accent = type === 'bot' ? safeCssColor(item.color) : '#6366F1';
 
   if (renaming) {
     return `

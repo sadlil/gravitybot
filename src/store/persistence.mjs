@@ -225,9 +225,16 @@ export function normalizeState(state) {
     if (!b.handle) b.handle = `@${b.id}`;
     if (!b.avatarSeed) b.avatarSeed = b.id;
     if (!BOT_MASCOTS.includes(b.mascot)) b.mascot = BOT_MASCOTS[0];
-    if (!b.color) b.color = BOT_COLORS[0];
+    if (!b.color || !/^#[0-9a-f]{3}(?:[0-9a-f]{3})?$/i.test(String(b.color).trim())) b.color = BOT_COLORS[0];
     if (!b.sectionId || !validSectionIds.has(b.sectionId)) b.sectionId = null;
-    if (!b.model || b.model === 'auto' || (prevSchema < 3 && b.model === 'flash')) b.model = 'default';
+    if (
+      !b.model ||
+      b.model === 'auto' ||
+      (prevSchema < 3 && b.model === 'flash') ||
+      (b.model !== 'default' && !/^[a-z0-9][a-z0-9._-]{0,95}$/i.test(String(b.model).trim()))
+    ) {
+      b.model = 'default';
+    }
     if (!b.computer || typeof b.computer !== 'object') {
       b.computer = {
         mode: 'workspace',

@@ -14,6 +14,11 @@ const MASCOT_LABELS = {
   crown: 'Lead Crown',
   egg: 'Egg Bot'
 };
+function safeCssColor(raw, fallback = '#3B82F6') {
+  const s = String(raw || '').trim();
+  return /^#[0-9a-f]{3}(?:[0-9a-f]{3})?$/i.test(s) ? s : fallback;
+}
+
 const COLORS = [
   '#3B82F6',
   '#8B5CF6',
@@ -349,5 +354,5 @@ function renderAvatar(item, type = 'bot', size = 34) {
   }
   const working = item?.status === 'working' ? 'working' : '';
   const attn = pendingApprovalsForBot(item?.id).length > 0 ? '<span class="gb-attn-dot"></span>' : '';
-  return `<span class="gb-mascot-wrap ${working}" style="--av-color:${esc(item?.color || '#3B82F6')}">${mascotSvg(item?.mascot, item?.color, size)}${attn}</span>`;
+  return `<span class="gb-mascot-wrap ${working}" style="--av-color:${safeCssColor(item?.color)}">${mascotSvg(item?.mascot, safeCssColor(item?.color), size)}${attn}</span>`;
 }

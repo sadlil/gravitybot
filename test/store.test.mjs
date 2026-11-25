@@ -166,3 +166,30 @@ test('PLUGIN_DATA resolution separates persistent state & user skills from plugi
     else process.env.PLUGIN_DATA = prevPluginData;
   }
 });
+
+test('upsertBot sanitizes bot.color against CSS injection and bot.model against CLI flag injection', () => {
+  const { result: b } = upsertBot({
+    name: 'ColorGuard',
+    color: '#000; background-image: url(https://evil.example/leak)',
+    model: '--evil-flag'
+  });
+  assert.match(b.color, /^#[0-9a-f]{6}$/i);
+  assert.doesNotMatch(b.color, /background-image|url\(/i);
+  assert.equal(b.model, 'default');
+
+  const { result: updated } = upsertBot({
+    id: b.id,
+    color: 'red; position:fixed',
+    model: '-p'
+  });
+  assert.match(updated.color, /^#[0-9a-f]{6}$/i);
+  assert.equal(updated.model, 'default');
+
+  const { result: valid } = upsertBot({
+    id: b.id,
+    color: '#10B981',
+    model: 'gemini-4-hydrogen-high'
+  });
+  assert.equal(valid.color, '#10B981');
+  assert.equal(valid.model, 'gemini-4-hydrogen-high');
+});

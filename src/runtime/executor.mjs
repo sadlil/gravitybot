@@ -1078,6 +1078,7 @@ export function syncConversationTranscript(conversationId, { stopped = false, st
   for (const wake of silentSubagentWakeups) {
     execAgentApi([
       'send-message',
+      '--',
       wake.conversationId,
       `[GravityBot Subagent Callback]\n${wake.text}\n\n[Summarize and answer the user's request directly based on the subagent result above.]`
     ]).catch(() => {
@@ -1582,7 +1583,7 @@ export async function launchBotTurn({
       timezone: tz,
       now: turnNow
     });
-    const sendRes = await execAgentApi(['send-message', existingId, composed.text]);
+    const sendRes = await execAgentApi(['send-message', '--', existingId, composed.text]);
     if (sendRes.ok && !sendRes.data?.error) {
       conversationId = existingId;
       expectedTurnIndex = existingTurns.length + runningInConv;

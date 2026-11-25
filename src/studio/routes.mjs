@@ -658,14 +658,14 @@ export function createStudioRoutes({ bootId, buildSnapshot, syncPending }) {
       'POST:/_sidecar/send-message',
       async ({ body }) => {
         const convId = String(body.conversationId || '').trim();
-        if (!convId) throw new Error('conversationId is required.');
+        if (!convId || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(convId)) throw new Error('Invalid conversationId.');
         const state = loadState();
         const allowedConv =
           Boolean(state.conversationBindings?.[convId]) ||
           convId === String(process.env.ANTIGRAVITY_CONVERSATION_ID || '').trim();
         if (!allowedConv) throw new Error(`Conversation not found: ${convId}`);
         const args = ['send-message'];
-        if (body.title) args.push('--title', String(body.title).slice(0, 120));
+        if (body.title) args.push(`--title=${String(body.title).replace(/[\r\n\0]/g, ' ').slice(0, 120)}`);
         args.push('--', convId, String(body.message || ''));
         const res = await execAgentApi(args);
         return res.data || res;
@@ -678,12 +678,12 @@ export function createStudioRoutes({ bootId, buildSnapshot, syncPending }) {
         const safeModel =
           rawModel === 'default' || rawModel === 'auto'
             ? DEFAULT_BOT_MODEL
-            : VALID_MODEL_TIERS.has(rawModel) || /^[a-z0-9._-]+$/i.test(rawModel)
+            : VALID_MODEL_TIERS.has(rawModel) || /^[a-z0-9][a-z0-9._-]{0,127}$/i.test(rawModel)
               ? rawModel
               : DEFAULT_BOT_MODEL;
         const args = ['new-conversation', `--model=${safeModel}`];
-        if (body.title) args.push(`--title=${String(body.title).slice(0, 120)}`);
-        if (body.profile && /^[a-z0-9_-]+$/i.test(String(body.profile))) {
+        if (body.title) args.push(`--title=${String(body.title).replace(/[\r\n\0]/g, ' ').slice(0, 120)}`);
+        if (body.profile && /^[a-z0-9][a-z0-9_-]{0,127}$/i.test(String(body.profile))) {
           args.push(`--profile=${String(body.profile)}`);
         }
         args.push('--', String(body.message || ''));
@@ -695,7 +695,12 @@ export function createStudioRoutes({ bootId, buildSnapshot, syncPending }) {
       'POST:/_sidecar/get-conversation-metadata',
       async ({ body }) => {
         const convId = String(body.conversationId || '').trim();
-        if (!convId || !/^[a-z0-9_-]+$/i.test(convId)) throw new Error('Invalid conversationId.');
+        if (!convId || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(convId)) throw new Error('Invalid conversationId.');
+        const state = loadState();
+        const allowedConv =
+          Boolean(state.conversationBindings?.[convId]) ||
+          convId === String(process.env.ANTIGRAVITY_CONVERSATION_ID || '').trim();
+        if (!allowedConv) throw new Error(`Conversation not found: ${convId}`);
         return (await execAgentApi(['get-conversation-metadata', convId])).data || {};
       }
     ]

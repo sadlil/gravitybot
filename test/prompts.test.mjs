@@ -338,4 +338,11 @@ test('composeFollowUpPrompt splits bare, volatile-only, stable-changed, and 8-tu
   assert.doesNotMatch(md1, /Unpinned volatile note for testing/);
   assert.match(md1, /never native `ask_question`/);
   assert.match(md1, /never native `schedule`/);
+  assert.match(md1, /commandExecutionPolicy: auto/);
+
+  // 5. Chat-only (off) and Browser-only Bots emit commandExecutionPolicy: off in their agent profile
+  const offBot = { ...freshBot, computer: { ...(freshBot.computer || {}), mode: 'off' } };
+  const browserBot = { ...freshBot, computer: { ...(freshBot.computer || {}), mode: 'browser' } };
+  assert.match(renderAgentMarkdown(offBot, state.sharedMemory, state.bots), /commandExecutionPolicy: off/);
+  assert.match(renderAgentMarkdown(browserBot, state.sharedMemory, state.bots), /commandExecutionPolicy: off/);
 });

@@ -4,8 +4,8 @@ import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import {
-  buildBotRunPrompt,
   findBot,
+  getPluginRoot,
   loadState,
   makeRoutine,
   MAX_ROUTINES_PER_BOT,
@@ -13,7 +13,6 @@ import {
   mutateState,
   newWebhookKey,
   nowIso,
-  resolveModel,
   shortId,
   slugify,
   writeJsonAtomic
@@ -425,38 +424,25 @@ export function removeRoutineNativeSidecar(routine) {
 
 export function exportRoutineToNativeSidecar(routine, state = loadState()) {
   const bot = findBot(state, routine.botId);
-  const slug = slugify(`gravitybot-${routine.name || routine.id}`);
+  const routineId = String(routine.id || '').trim();
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(routineId)) {
+    throw new Error('Invalid routine ID for native sidecar export.');
+  }
+  const slug = slugify(`gravitybot-${routine.name || routineId}`);
   const sidecarDir = join(homedir(), '.gemini', 'config', 'sidecars', slug);
   mkdirSync(sidecarDir, { recursive: true });
   const tz = routineTimezone(routine, state.settings);
-  const model = resolveModel(bot);
-  const section = bot?.sectionId ? (state.sections || []).find((s) => s.id === bot.sectionId) || null : null;
-  const promptText = buildBotRunPrompt(bot, routine.prompt, {
-    routineName: routine.name,
-    routineAccess: routine.accessMode || 'standard',
-    doneWhen: routine.doneWhen || '',
-    quietWhenIdle: Boolean(routine.quietWhenIdle),
-    skillSlug: routine.skillSlug,
-    sharedMemory: state.sharedMemory,
-    allBots: state.bots,
-    section,
-    everyBotRules: state.settings?.everyBotRules || '',
-    routines: state.routines || [],
-    groups: state.groups || [],
-    timezone: tz,
-    mode: 'routine'
-  });
+  const binPath = join(getPluginRoot(), 'bin', 'gravitybot.mjs');
+  // Execute via GravityBot's routine runner so conversation binding, read_only confinement,
+  // Auto-Review, and antiJobs are always enforced on native scheduled runs.
   const manifest = {
     builtin: 'schedule',
     args: [
       `CRON_TZ=${tz} ${routine.cronExpression}`,
-      'agentapi',
-      'new-conversation',
-      `--model=${model}`,
-      `--profile=${bot?.id || routine.botId}`,
-      `--title=[Routine] ${bot?.name || 'Bot'}: ${routine.name}`,
-      '--',
-      promptText
+      process.execPath || 'node',
+      binPath,
+      'run-routine',
+      routineId
     ],
     restart_policy: 'always',
     display_name: `${routine.name} (${bot?.name || routine.botId})`,

@@ -103,7 +103,8 @@ export function decideApproval(approvalId, decision) {
         description: approval.title,
         pattern: approval.suggestedPattern || approval.target,
         action: 'allow',
-        botId: null,
+        botId: approval.botId || null,
+        toolName: approval.toolName || null,
         source: 'approval-card'
       });
       approval.savedRuleId = rule.id;
@@ -116,12 +117,13 @@ export function decideApproval(approvalId, decision) {
 
     const ts = nowIso();
     let savedRule = null;
-    if (norm === 'always') {
+    if (norm === 'always' && approval.canAlwaysAllow !== false) {
       const res = upsertCustomRule({
         description: approval.title,
         pattern: approval.suggestedPattern || approval.target,
         action: 'allow',
-        botId: null,
+        botId: approval.botId || null,
+        toolName: approval.toolName || null,
         source: 'approval-card'
       });
       savedRule = res.result;

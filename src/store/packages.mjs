@@ -1,6 +1,9 @@
 // Portable Team/Section Markdown packages (.md) and reversible conversational config receipts.
 
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { MAX_RECEIPTS } from '../core/constants.mjs';
+import { getSkillsDir } from '../core/paths.mjs';
 import { nowIso, shortId, slugify } from '../core/utils.mjs';
 import { deleteBot, findBot, findSection, upsertBot, upsertGroup, upsertSection } from './bots.mjs';
 import { deleteBotMemory, deleteCustomRule } from './memory.mjs';
@@ -137,7 +140,7 @@ export function parseTeamPackage(markdown) {
   return parsed;
 }
 
-export function importTeamPackage(markdown, { dryRun = false, targetSectionId = null } = {}) {
+export function importTeamPackage(markdown, { dryRun = false, targetSectionId = null, overwriteSkills = false } = {}) {
   const manifest = parseTeamPackage(markdown);
   if (dryRun) {
     return {
@@ -155,6 +158,7 @@ export function importTeamPackage(markdown, { dryRun = false, targetSectionId = 
   const createdBotIds = [];
   const createdGroupIds = [];
   const createdRoutineIds = [];
+  const skippedSkills = [];
   let createdSectionId = null;
 
   try {
@@ -172,6 +176,12 @@ export function importTeamPackage(markdown, { dryRun = false, targetSectionId = 
 
     for (const sk of manifest.skills || []) {
       if (!sk.slug && !sk.title) continue;
+      const skillSlug = slugify(sk.slug || sk.title || 'saved-skill');
+      const existingSkillPath = join(getSkillsDir(), skillSlug, 'SKILL.md');
+      if (!overwriteSkills && existsSync(existingSkillPath)) {
+        skippedSkills.push(skillSlug);
+        continue;
+      }
       saveSkillToDisk({
         slug: sk.slug,
         name: sk.title || sk.slug,
@@ -246,7 +256,8 @@ export function importTeamPackage(markdown, { dryRun = false, targetSectionId = 
       sectionId,
       bots: createdBotIds.map((id) => findBot(finalState, id)).filter(Boolean),
       groupIds: createdGroupIds,
-      routineIds: createdRoutineIds
+      routineIds: createdRoutineIds,
+      skippedSkills
     };
   } catch (err) {
     mutateState((s) => {

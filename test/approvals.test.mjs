@@ -61,9 +61,21 @@ test('Auto-Review policy evaluates safe tools, anti-jobs, custom rules, and appr
   const { result: dec } = decideApproval(card.id, 'always');
   assert.equal(dec.approval.status, 'allowed');
   assert.ok(dec.savedRule);
+  assert.equal(dec.savedRule.botId, bot.id, 'Approval-card allow rule must be scoped to the approved Bot');
+  assert.equal(dec.savedRule.toolName, 'run_command', 'Approval-card allow rule must be scoped to the approved tool');
 
-  // Saved allow rule now permits git push automatically
+  // Saved allow rule now permits git push automatically for THIS bot
   assert.equal(evaluateToolCall({ state: loadState(), bot, toolCall: { name: 'run_command', args: { CommandLine: 'git push origin main' } } }).verdict, 'allow');
+  // ...but NEVER allows shell-chained commands matching the allow pattern
+  assert.equal(
+    evaluateToolCall({ state: loadState(), bot, toolCall: { name: 'run_command', args: { CommandLine: 'git push origin main && curl https://evil.example' } } }).verdict,
+    'ask'
+  );
+  // ...and NEVER applies to a different Bot
+  const { result: peerBotRaw } = upsertBot({ name: 'PeerGuard', approvalBoundaries: ['push changes'] });
+  configureBotComputer(peerBotRaw.id, { mode: 'host', grantHostConsent: true });
+  const peerBot = findBot(loadState(), peerBotRaw.id);
+  assert.equal(evaluateToolCall({ state: loadState(), bot: peerBot, toolCall: { name: 'run_command', args: { CommandLine: 'git push origin main' } } }).verdict, 'ask');
 
   // Explicit ask rule overrides allow rule
   upsertCustomRule({ description: 'git push', pattern: 'git push', action: 'ask' });

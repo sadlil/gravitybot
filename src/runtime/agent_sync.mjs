@@ -60,13 +60,15 @@ export function renderAgentMarkdown(bot, sharedMemory = [], allBots = [], extra 
     : '- None yet.';
 
   const instructionsRaw = String(bot.instructions || '').trim();
+  const compMode = bot?.computer?.mode || 'workspace';
+  const cmdPolicy = compMode === 'off' || compMode === 'browser' ? 'off' : 'auto';
   const blocks = [
     '---',
     `name: ${bot.id}`,
     `description: "${safeDesc}"`,
     'mainAgent: true',
     'subagent: true',
-    'commandExecutionPolicy: auto',
+    `commandExecutionPolicy: ${cmdPolicy}`,
     '---',
     '',
     `# ${bot.name}${bot.label ? ` — ${bot.label}` : ''}`,

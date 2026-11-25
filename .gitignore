@@ -9,3 +9,4 @@ skills/*
 .DS_Store
 *.log
 node_modules/
+studio.local.json

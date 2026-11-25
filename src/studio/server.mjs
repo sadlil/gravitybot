@@ -159,6 +159,11 @@ function isLoopbackHost(host) {
   return normalized === '127.0.0.1' || normalized === 'localhost' || normalized === '::1';
 }
 
+function isWildcardHost(host) {
+  const normalized = String(host || '').trim().toLowerCase();
+  return normalized === '0.0.0.0' || normalized === '::' || normalized === '*';
+}
+
 function extractHostHeaderName(hostHeader) {
   const raw = String(hostHeader || '').trim().toLowerCase();
   if (!raw) return '';
@@ -170,14 +175,18 @@ function extractHostHeaderName(hostHeader) {
   return colon > 0 ? raw.slice(0, colon) : raw;
 }
 
-export function createStudioServer({ port, token, host, allowedOrigins } = {}) {
+export function createStudioServer({ port, token, host, lanPort, lanHost, lanToken, allowedOrigins } = {}) {
   const studioConfig = loadStudioConfig();
   const resolvedPort = port ?? studioConfig.port;
   const resolvedHost = String(host ?? studioConfig.host).trim() || '127.0.0.1';
   const explicitToken = String(token ?? studioConfig.token ?? '').trim();
   const resolvedToken = explicitToken || randomBytes(24).toString('hex');
+  const resolvedLanPort = lanPort ?? studioConfig.lanPort;
+  const resolvedLanHost = String(lanHost ?? studioConfig.lanHost ?? '').trim() || '0.0.0.0';
+  const resolvedLanToken = String(lanToken ?? studioConfig.lanToken ?? '').trim();
   const configuredOrigins = allowedOrigins ?? studioConfig.allowedOrigins;
   let activeHost = resolvedHost;
+  let lanServer = null;
   const internalBridgeToken = randomBytes(18).toString('hex');
   const embedReadToken = randomBytes(18).toString('hex');
 
@@ -275,25 +284,23 @@ export function createStudioServer({ port, token, host, allowedOrigins } = {}) {
     );
   }
 
-  function buildAllowedOriginSet(req, portNum) {
+  function buildAllowedOriginSet(portNum, boundHost) {
     const allowed = new Set([
       `http://127.0.0.1:${portNum}`,
       `http://localhost:${portNum}`,
       `http://[::1]:${portNum}`,
       ...configuredOrigins
     ]);
-    const reqHost = String(req.headers.host || '').trim();
-    if (!isLoopbackHost(activeHost) && reqHost) {
-      allowed.add(`http://${reqHost}`);
-      allowed.add(`https://${reqHost}`);
+    if (boundHost && !isLoopbackHost(boundHost) && !isWildcardHost(boundHost)) {
+      allowed.add(`http://${boundHost}:${portNum}`);
     }
     return allowed;
   }
 
-  function isValidHostHeader(req) {
+  function isValidHostHeader(req, boundHost) {
     const rawHost = String(req.headers.host || '').trim();
     if (!rawHost) return true;
-    if (!isLoopbackHost(activeHost)) return true;
+    if (!isLoopbackHost(boundHost)) return true;
     const hostname = extractHostHeaderName(rawHost);
     if (isLoopbackHost(hostname)) return true;
     for (const orig of configuredOrigins) {
@@ -306,30 +313,47 @@ export function createStudioServer({ port, token, host, allowedOrigins } = {}) {
     return false;
   }
 
-  function validateToken(req, urlObj, method = 'GET') {
-    if (urlObj.pathname.startsWith('/api/webhook/')) return true;
+  function validateRequestToken(
+    req,
+    urlObj,
+    method = 'GET',
+    { validTokens = [], allowInternalBridge = true } = {}
+  ) {
+    if (urlObj.pathname.startsWith('/api/webhook/')) return { ok: true, matchedToken: '' };
     const headerToken = typeof req.headers['x-sidecar-token'] === 'string' ? req.headers['x-sidecar-token'].trim() : '';
-    if (safeTokenCompare(headerToken, internalBridgeToken)) return true;
-    if (safeTokenCompare(headerToken, resolvedToken)) return true;
+    if (allowInternalBridge && safeTokenCompare(headerToken, internalBridgeToken)) {
+      return { ok: true, matchedToken: internalBridgeToken };
+    }
+    for (const candidate of validTokens) {
+      if (!candidate) continue;
+      if (safeTokenCompare(headerToken, candidate)) {
+        return { ok: true, matchedToken: candidate };
+      }
+    }
 
     // Never accept query-string tokens on mutating POST endpoints (prevents CSRF & token-in-URL replay).
-    if (method !== 'GET') return false;
+    if (method !== 'GET') return { ok: false, matchedToken: '' };
 
     const queryToken = urlObj.searchParams.get('token')?.trim() || '';
-    if (safeTokenCompare(queryToken, resolvedToken)) return true;
+    for (const candidate of validTokens) {
+      if (!candidate) continue;
+      if (safeTokenCompare(queryToken, candidate)) {
+        return { ok: true, matchedToken: candidate };
+      }
+    }
 
     // Scoped read-only embed token is ONLY accepted by /api/artifact-embed.
     if (urlObj.pathname === '/api/artifact-embed') {
       const embedParam = urlObj.searchParams.get('embedToken')?.trim() || '';
-      if (safeTokenCompare(embedParam, embedReadToken)) return true;
+      if (safeTokenCompare(embedParam, embedReadToken)) return { ok: true, matchedToken: '' };
     }
-    return false;
+    return { ok: false, matchedToken: '' };
   }
 
-  function applyLoopbackCors(req, res, portNum) {
+  function applyCors(req, res, portNum, boundHost) {
     const origin = String(req.headers.origin || '').trim();
     if (!origin) return;
-    const allowed = buildAllowedOriginSet(req, portNum);
+    const allowed = buildAllowedOriginSet(portNum, boundHost);
     if (allowed.has(origin)) {
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Vary', 'Origin');
@@ -338,9 +362,13 @@ export function createStudioServer({ port, token, host, allowedOrigins } = {}) {
     }
   }
 
-  const server = createServer(async (req, res) => {
+  async function handleRequest(
+    req,
+    res,
+    { fallbackPort, boundHost, validTokens = [], allowInternalBridge = true } = {}
+  ) {
     try {
-      const boundPort = server.address()?.port || resolvedPort || 8000;
+      const boundPort = req.socket?.localPort || fallbackPort || 8000;
       const urlObj = new URL(req.url || '/', `http://127.0.0.1:${boundPort}`);
       const method = (req.method || 'GET').toUpperCase();
 
@@ -348,11 +376,11 @@ export function createStudioServer({ port, token, host, allowedOrigins } = {}) {
       res.setHeader('Referrer-Policy', 'no-referrer');
       res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
 
-      if (!isValidHostHeader(req)) {
+      if (!isValidHostHeader(req, boundHost)) {
         return sendJson(res, 403, { error: 'Forbidden Host header' });
       }
 
-      applyLoopbackCors(req, res, boundPort);
+      applyCors(req, res, boundPort, boundHost);
 
       if (method === 'OPTIONS') {
         res.writeHead(204);
@@ -389,7 +417,7 @@ export function createStudioServer({ port, token, host, allowedOrigins } = {}) {
 
       if (method === 'POST') {
         const origin = String(req.headers.origin || '').trim();
-        if (origin && !buildAllowedOriginSet(req, boundPort).has(origin)) {
+        if (origin && !buildAllowedOriginSet(boundPort, boundHost).has(origin)) {
           return sendJson(res, 403, { error: 'Forbidden cross-origin request' });
         }
         const fetchSite = String(req.headers['sec-fetch-site'] || '').trim().toLowerCase();
@@ -403,7 +431,8 @@ export function createStudioServer({ port, token, host, allowedOrigins } = {}) {
         }
       }
 
-      const isAuthed = validateToken(req, urlObj, method);
+      const authRes = validateRequestToken(req, urlObj, method, { validTokens, allowInternalBridge });
+      const isAuthed = authRes.ok;
 
       if (method === 'GET') {
         if (
@@ -413,7 +442,7 @@ export function createStudioServer({ port, token, host, allowedOrigins } = {}) {
           urlObj.pathname === '/computer'
         ) {
           const headerToken = typeof req.headers['x-sidecar-token'] === 'string' ? req.headers['x-sidecar-token'].trim() : '';
-          const verifiedToken = isAuthed ? urlObj.searchParams.get('token')?.trim() || headerToken || '' : '';
+          const verifiedToken = isAuthed ? authRes.matchedToken || urlObj.searchParams.get('token')?.trim() || headerToken || '' : '';
           const html = renderStudioHtml({
             activeToken: verifiedToken,
             embedToken: isAuthed ? embedReadToken : '',
@@ -649,7 +678,16 @@ html,body{margin:0;padding:0;background:transparent;color:var(--foreground);font
             : 500;
       sendJson(res, status, { error: msg });
     }
-  });
+  }
+
+  const server = createServer((req, res) =>
+    handleRequest(req, res, {
+      fallbackPort: resolvedPort,
+      boundHost: activeHost,
+      validTokens: resolvedToken ? [resolvedToken] : [],
+      requireToken: Boolean(resolvedToken)
+    })
+  );
 
   return {
     server,
@@ -682,7 +720,65 @@ html,body{margin:0;padding:0;background:transparent;color:var(--foreground);font
             ? `http://${targetHost}:${actualPort}/?token=${resolvedToken}`
             : `http://${targetHost}:${actualPort}`;
           console.log(`[gravitybot studio] listening on ${urlHint}${isDryRun() ? ' (DRY RUN)' : ''}`);
-          resolvePromise({ server, port: actualPort, host: targetHost, token: resolvedToken });
+
+          const shouldStartLan =
+            resolvedLanPort > 0 && !(targetHost === resolvedLanHost && actualPort === resolvedLanPort);
+          if (!shouldStartLan) {
+            resolvePromise({ server, port: actualPort, host: targetHost, token: resolvedToken, lanServer: null, lanPort: 0 });
+            return;
+          }
+          if (!resolvedLanToken) {
+            console.warn(
+              `[gravitybot studio] skipping LAN listener on ${resolvedLanHost}:${resolvedLanPort} without lanToken.`
+            );
+            resolvePromise({ server, port: actualPort, host: targetHost, token: resolvedToken, lanServer: null, lanPort: 0 });
+            return;
+          }
+
+          lanServer = createServer((req, res) =>
+            handleRequest(req, res, {
+              fallbackPort: resolvedLanPort,
+              boundHost: resolvedLanHost,
+              validTokens: [resolvedLanToken],
+              allowInternalBridge: false
+            })
+          );
+          let lanSettled = false;
+          const onLanBindError = (err) => {
+            if (lanSettled) return;
+            lanSettled = true;
+            console.warn(`[gravitybot studio] LAN listener warning (${resolvedLanHost}:${resolvedLanPort}):`, err?.message || err);
+            lanServer = null;
+            resolvePromise({ server, port: actualPort, host: targetHost, token: resolvedToken, lanServer: null, lanPort: 0 });
+          };
+          lanServer.once('error', onLanBindError);
+          try {
+            lanServer.listen(resolvedLanPort, resolvedLanHost, () => {
+              if (lanSettled) return;
+              lanSettled = true;
+              lanServer.off('error', onLanBindError);
+              lanServer.on('error', (err) => {
+                console.warn(
+                  `[gravitybot studio] LAN listener runtime error (${resolvedLanHost}:${resolvedLanPort}):`,
+                  err?.message || err
+                );
+              });
+              const actualLanPort = lanServer.address()?.port || resolvedLanPort;
+              console.log(
+                `[gravitybot studio] LAN listener active on http://${resolvedLanHost}:${actualLanPort}${isDryRun() ? ' (DRY RUN)' : ''}`
+              );
+              resolvePromise({
+                server,
+                port: actualPort,
+                host: targetHost,
+                token: resolvedToken,
+                lanServer,
+                lanPort: actualLanPort
+              });
+            });
+          } catch (err) {
+            onLanBindError(err);
+          }
         });
       });
     },
@@ -710,7 +806,13 @@ html,body{margin:0;padding:0;background:transparent;color:var(--foreground);font
       }
       sseClients.clear();
       scheduler.stop();
-      return new Promise((resolvePromise) => server.close(() => resolvePromise()));
+      const closes = [new Promise((resolvePromise) => server.close(() => resolvePromise()))];
+      if (lanServer) {
+        const ls = lanServer;
+        lanServer = null;
+        closes.push(new Promise((resolvePromise) => ls.close(() => resolvePromise())));
+      }
+      return Promise.all(closes);
     }
   };
 }

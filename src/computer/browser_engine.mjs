@@ -135,6 +135,21 @@ function getBlockedLoopbackPorts(extraPorts = []) {
   return blocked;
 }
 
+function isLoopbackHost(host) {
+  const h = String(host || '').trim().toLowerCase().replace(/^\[|\]$/g, '').split('%')[0];
+  if (!h) return false;
+  if (h === 'localhost' || h.endsWith('.localhost')) return true;
+  if (h.startsWith('127.')) return true;
+  if (h === '::1' || h === '0:0:0:0:0:0:0:1') return true;
+  const v4Dotted = /^::ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/.exec(h);
+  if (v4Dotted) return v4Dotted[1].startsWith('127.');
+  const v4Hex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(h);
+  if (v4Hex) return ((parseInt(v4Hex[1], 16) >> 8) & 0xff) === 127;
+  return false;
+}
+
+const BLOCKED_INTERNAL_SUFFIXES = ['.internal', '.local', '.lan', '.home.arpa', '.localdomain'];
+
 export function validateBrowserUrl(rawUrl, { allowLoopback = false, blockedPorts = [] } = {}) {
   const effectiveAllowLoopback =
     Boolean(allowLoopback) || /^(1|true|yes)$/i.test(String(process.env.GRAVITYBOT_BROWSER_ALLOW_LOOPBACK || ''));
@@ -160,7 +175,7 @@ export function validateBrowserUrl(rawUrl, { allowLoopback = false, blockedPorts
   const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
   if (!host) throw new Error(`Invalid URL host: ${rawUrl}`);
 
-  if (BLOCKED_METADATA_HOSTS.has(host) || host.endsWith('.internal')) {
+  if (BLOCKED_METADATA_HOSTS.has(host) || BLOCKED_INTERNAL_SUFFIXES.some((sfx) => host.endsWith(sfx))) {
     throw new Error('Access to cloud metadata or internal endpoints is blocked.');
   }
 
@@ -175,8 +190,7 @@ export function validateBrowserUrl(rawUrl, { allowLoopback = false, blockedPorts
     }
   }
 
-  const isLoopbackTarget = isLocalhostName || host === '::1' || host.startsWith('127.');
-  if (isLoopbackTarget) {
+  if (isLoopbackHost(host)) {
     const portNum = parsed.port ? Number(parsed.port) : parsed.protocol === 'https:' ? 443 : 80;
     const forbiddenPorts = getBlockedLoopbackPorts(blockedPorts);
     if (forbiddenPorts.has(portNum)) {
@@ -199,8 +213,10 @@ async function assertSafeResolvedHost(urlStr, { allowLoopback = false, blockedPo
   try {
     records = await dnsLookup(host, { all: true });
   } catch {
-    // Allow DNS errors to surface naturally in Chrome if unresolvable
-    return checked;
+    throw new Error(`Could not safely resolve host "${host}".`);
+  }
+  if (!Array.isArray(records) || records.length === 0) {
+    throw new Error(`Could not safely resolve host "${host}".`);
   }
   for (const rec of records) {
     if (isBlockedIpAddress(rec.address, { allowLoopback: effectiveAllowLoopback })) {
@@ -346,7 +362,7 @@ class CdpConnection {
             else entry.resolve(msg.result || {});
           } else if (msg.method && this.eventHandlers.has(msg.method)) {
             for (const fn of this.eventHandlers.get(msg.method)) {
-              try { fn(msg.params || {}); } catch {}
+              try { fn(msg.params || {}, msg.sessionId || null); } catch {}
             }
           }
         } catch {
@@ -364,7 +380,7 @@ class CdpConnection {
     });
   }
 
-  send(method, params = {}, timeoutMs = 12000) {
+  send(method, params = {}, timeoutMs = 12000, sessionId = null) {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
       return Promise.reject(new Error('Chrome DevTools connection is not open.'));
     }
@@ -375,7 +391,8 @@ class CdpConnection {
         rejectPromise(new Error(`CDP command timed out: ${method}`));
       }, timeoutMs);
       this.pending.set(id, { resolve: resolvePromise, reject: rejectPromise, timer });
-      this.ws.send(JSON.stringify({ id, method, params }));
+      const payload = sessionId ? { id, method, params, sessionId } : { id, method, params };
+      this.ws.send(JSON.stringify(payload));
     });
   }
 
@@ -481,6 +498,9 @@ class BotBrowserSession {
       `--user-agent=${cleanUa}`,
       '--no-first-run',
       '--no-default-browser-check',
+      '--disable-extensions',
+      '--disable-default-apps',
+      '--disable-component-extensions-with-background-pages',
       '--disable-background-timer-throttling',
       '--disable-backgrounding-occluded-windows',
       '--disable-renderer-backgrounding',
@@ -546,25 +566,40 @@ class BotBrowserSession {
 
     await this.cdp.send('Page.enable');
     await this.cdp.send('Runtime.enable');
-    // Intercept navigations and redirects at the network layer to block SSRF to internal/metadata/Studio/CDP endpoints
-    this.cdp.onEvent('Fetch.requestPaused', async (params) => {
+    // Intercept navigations and redirects at the network layer (including child/popup/worker targets)
+    // to block SSRF to internal/metadata/Studio/CDP endpoints
+    this.cdp.onEvent('Fetch.requestPaused', async (params, sessionId) => {
       const requestId = params?.requestId;
       const reqUrl = String(params?.request?.url || '');
       if (!requestId) return;
       try {
         if (reqUrl === 'about:blank' || reqUrl.startsWith('data:') || reqUrl.startsWith('blob:')) {
-          await this.cdp?.send('Fetch.continueRequest', { requestId }).catch(() => {});
+          await this.cdp?.send('Fetch.continueRequest', { requestId }, 12000, sessionId).catch(() => {});
           return;
         }
         await assertSafeResolvedHost(reqUrl, {
           allowLoopback: this.allowLoopback,
           blockedPorts: this.port ? [this.port] : []
         });
-        await this.cdp?.send('Fetch.continueRequest', { requestId }).catch(() => {});
+        await this.cdp?.send('Fetch.continueRequest', { requestId }, 12000, sessionId).catch(() => {});
       } catch {
-        await this.cdp?.send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' }).catch(() => {});
+        await this.cdp?.send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' }, 12000, sessionId).catch(() => {});
       }
     });
+    this.cdp.onEvent('Target.attachedToTarget', async (params) => {
+      const childSessionId = params?.sessionId;
+      if (!childSessionId) return;
+      try {
+        await this.cdp?.send('Fetch.enable', { patterns: [{ urlPattern: '*' }] }, 12000, childSessionId);
+      } catch {
+        // ignore if child target does not support Fetch
+      }
+    });
+    try {
+      await this.cdp.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
+    } catch {
+      // ignore if Target.setAutoAttach unavailable
+    }
     try {
       await this.cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*' }] });
     } catch {

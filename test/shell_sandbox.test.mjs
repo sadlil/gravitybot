@@ -218,5 +218,113 @@ test('bot_computer_exec MCP tool executes in dry-run and blocks when computer mo
 
   configureBotComputer(bot.id, { mode: 'off' });
   await assert.rejects(() => execTool.handler({ botId: bot.id, command: 'echo nope' }), /turned off/);
+
+  // Browser-only mode blocks bot_computer_exec too
+  configureBotComputer(bot.id, { mode: 'browser' });
+  await assert.rejects(() => execTool.handler({ botId: bot.id, command: 'echo nope' }), /Browser & Drive mode/);
+});
+
+test('MCP server prioritizes authenticated conversationId, blocks cross-bot computer access, mass-assignment, and webhookKey leaks', async () => {
+  const { createMcpDispatcher } = await import('../src/mcp/server.mjs');
+  const { bindConversation, loadState: loadSt, cloneBot } = await import('../src/store/index.mjs');
+  const { upsertRoutine: upsertRt } = await import('../src/routines/service.mjs');
+  const dispatch = createMcpDispatcher();
+
+  const { result: botA } = upsertBot({ name: 'CallerBotA' });
+  const { result: botB } = upsertBot({ name: 'VictimBotB' });
+  const convId = 'conv-mcp-auth-test-1';
+  bindConversation(convId, { botId: botA.id, background: true, routineAccess: 'read_only' });
+
+  // 1. Authenticated _meta conversationId cannot be spoofed via arguments.conversationId
+  const spoofExec = await dispatch({
+    id: 1,
+    method: 'tools/call',
+    params: {
+      name: 'bot_computer_exec',
+      arguments: { botId: botB.id, command: 'echo hi', conversationId: 'conv-unrelated-unbound' },
+      _meta: { 'antigravity.google/conversation_id': convId }
+    }
+  });
+  assert.equal(spoofExec.result.isError, true);
+  assert.match(spoofExec.result.content[0].text, /cannot execute commands on VictimBotB/);
+
+  // 2. Cross-bot private drive read via bot_computer_files is blocked for bound caller
+  const spoofDrive = await dispatch({
+    id: 2,
+    method: 'tools/call',
+    params: {
+      name: 'bot_computer_files',
+      arguments: { botId: botB.id, action: 'list', scope: 'bot' },
+      _meta: { 'antigravity.google/conversation_id': convId }
+    }
+  });
+  assert.equal(spoofDrive.result.isError, true);
+  assert.match(spoofDrive.result.content[0].text, /cannot access VictimBotB/);
+
+  // 3. Read-only routine cannot write via bot_computer_files
+  const roWrite = await dispatch({
+    id: 3,
+    method: 'tools/call',
+    params: {
+      name: 'bot_computer_files',
+      arguments: { botId: botA.id, action: 'write', scope: 'bot', path: 'x.txt', content: 'nope' },
+      _meta: { 'antigravity.google/conversation_id': convId }
+    }
+  });
+  assert.equal(roWrite.result.isError, true);
+  assert.match(roWrite.result.content[0].text, /read-only/);
+
+  // 4. bot_activate_in_conversation refuses to rebind an active background/read_only session
+  const rebindRes = await dispatch({
+    id: 4,
+    method: 'tools/call',
+    params: {
+      name: 'bot_activate_in_conversation',
+      arguments: { botId: botB.id, conversationId: 'spoofed' },
+      _meta: { 'antigravity.google/conversation_id': convId }
+    }
+  });
+  assert.equal(rebindRes.result.isError, true);
+  assert.match(rebindRes.result.content[0].text, /Cannot rebind/);
+
+  // 5. bot_profile_upsert strips mass-assigned computer / hostConsentGrantedAt fields
+  const upsertRes = await dispatch({
+    id: 5,
+    method: 'tools/call',
+    params: {
+      name: 'bot_profile_upsert',
+      arguments: {
+        name: 'MassAssignBot',
+        computer: { mode: 'host', hostConsentGrantedAt: '2026-01-01T00:00:00Z' },
+        computerMode: 'host'
+      }
+    }
+  });
+  assert.ok(!upsertRes.result.isError);
+  const created = JSON.parse(upsertRes.result.content[0].text).bot;
+  assert.equal(created.computer.mode, 'workspace');
+  assert.equal(created.computer.hostConsentGrantedAt, null);
+
+  // 6. bot_routine_toggle strips webhookKey from response
+  const { result: rt } = upsertRt({
+    name: 'ToggleSecretCheck',
+    botId: botA.id,
+    prompt: 'Check status',
+    triggerType: 'webhook'
+  });
+  const toggleRes = await dispatch({
+    id: 6,
+    method: 'tools/call',
+    params: { name: 'bot_routine_toggle', arguments: { routineId: rt.id, enabled: false } }
+  });
+  assert.ok(!toggleRes.result.isError);
+  const toggleBody = JSON.parse(toggleRes.result.content[0].text);
+  assert.equal(toggleBody.routine.webhookKey, undefined);
+
+  // 7. cloneBot rotates routine webhookKey so clones never share source secrets
+  const { result: cloned } = cloneBot(botA.id, { newName: 'CallerBotAClone' });
+  const clonedRt = loadSt().routines.find((r) => r.botId === cloned.id);
+  assert.ok(clonedRt && clonedRt.webhookKey);
+  assert.notEqual(clonedRt.webhookKey, rt.webhookKey);
 });
 

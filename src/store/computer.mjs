@@ -37,6 +37,7 @@ import {
 } from '../core/paths.mjs';
 import { nowIso, shortId, toStringList } from '../core/utils.mjs';
 import { findBot, findGroup, findThread, requireBot, requireThread } from './bots.mjs';
+import { redactSecrets } from './memory.mjs';
 import { pushMessage } from './messages.mjs';
 import { loadState, makeMessage, mutateState } from './persistence.mjs';
 
@@ -773,13 +774,13 @@ export function recordBotComputerTelemetry(
       const rawCmd = typeof cmd === 'string' ? cmd : cmd?.command;
       if (!rawCmd) continue;
       const isObj = typeof cmd === 'object' && cmd !== null;
-      const summary = isObj && cmd.summary ? String(cmd.summary).slice(0, 120) : '';
+      const summary = isObj && cmd.summary ? redactSecrets(String(cmd.summary)).text.slice(0, 120) : '';
       const cwd = isObj && cmd.cwd ? String(cmd.cwd).slice(0, 160) : '';
       const cmdStatus = isObj && cmd.status === 'running' ? 'running' : 'done';
       const exitCode = isObj && typeof cmd.exitCode === 'number' ? cmd.exitCode : null;
-      const stdout = isObj && typeof cmd.stdout === 'string' ? cmd.stdout.slice(0, 4000) : '';
-      const stderr = isObj && typeof cmd.stderr === 'string' ? cmd.stderr.slice(0, 2000) : '';
-      const trimmedCmd = String(rawCmd).trim().slice(0, 240);
+      const stdout = isObj && typeof cmd.stdout === 'string' ? redactSecrets(cmd.stdout).text.slice(0, 4000) : '';
+      const stderr = isObj && typeof cmd.stderr === 'string' ? redactSecrets(cmd.stderr).text.slice(0, 2000) : '';
+      const trimmedCmd = redactSecrets(String(rawCmd)).text.slice(0, 240);
       const lastEntry = bot.computer.recentCommands.at(-1);
       if (lastEntry && lastEntry.command === trimmedCmd && lastEntry.conversationId === conversationId) {
         if (lastEntry.status === 'running' || stdout || stderr || exitCode !== null) {

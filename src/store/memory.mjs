@@ -22,9 +22,16 @@ import { findBot, findSection, requireBot } from './bots.mjs';
 
 const SECRET_PATTERNS = [
   /\bsk-[A-Za-z0-9_-]{16,}\b/g,
+  /\b[srp]k_(?:live|test)_[0-9A-Za-z]{16,}\b/g,
   /\bgh[pousr]_[A-Za-z0-9]{20,}\b/g,
   /\bgithub_pat_[A-Za-z0-9_]{24,}\b/g,
   /\bAIza[0-9A-Za-z_-]{30,}\b/g,
+  /\bya29\.[0-9A-Za-z._-]{20,}\b/g,
+  /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g,
+  /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g,
+  /\bnpm_[A-Za-z0-9]{20,}\b/g,
+  /\bpypi-[A-Za-z0-9_-]{24,}\b/g,
+  /\bgbw_[a-f0-9]{24,}\b/gi,
   /\bxox[baprs]-[0-9A-Za-z-]{16,}\b/g,
   /\bBearer\s+[A-Za-z0-9._~+/=-]{16,}\b/gi,
   /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g,
@@ -332,8 +339,8 @@ export function appendBotWorklog(botId, { type = 'task', title, summary, status 
       id: shortId('log'),
       timestamp: nowIso(),
       type: String(type || 'task'),
-      title: String(title || 'Activity').trim().slice(0, 160),
-      summary: String(summary || '').trim().slice(0, 600),
+      title: redactSecrets(String(title || 'Activity')).text.slice(0, 160),
+      summary: redactSecrets(String(summary || '')).text.slice(0, 600),
       status: String(status || 'completed'),
       conversationId: conversationId || null
     };
@@ -354,7 +361,7 @@ export function updateBotWorklog(botId, worklogId, patch = {}) {
     if (!entry) return null;
     if (patch.status) entry.status = String(patch.status);
     if (patch.summary !== undefined && String(patch.summary).trim()) {
-      entry.summary = String(patch.summary).trim().slice(0, 600);
+      entry.summary = redactSecrets(String(patch.summary)).text.slice(0, 600);
     }
     if (patch.conversationId) entry.conversationId = patch.conversationId;
     entry.updatedAt = nowIso();

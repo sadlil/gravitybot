@@ -170,3 +170,38 @@ test('Library stores only files and strips legacy link entries on normalization'
   assert.equal(findBot(rawState, bot.id).library.length, 1);
   assert.equal(findBot(rawState, bot.id).library[0].path, '/tmp/q4-summary.md');
 });
+
+test('expanded secret redaction scrubs AWS/JWT/webhook keys in worklog and telemetry, and state file uses 0600 permissions', async () => {
+  const { statSync } = await import('node:fs');
+  const { appendBotWorklog, getStatePath, recordBotComputerTelemetry } = await import('../src/store/index.mjs');
+  const { result: bot } = upsertBot({ name: 'SecretHygieneBot' });
+
+  const { result: log } = appendBotWorklog(bot.id, {
+    title: 'Deploy with AKIAIOSFODNN7EXAMPLE',
+    summary: 'Used jwt eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U and gbw_0123456789abcdef0123456789abcdef'
+  });
+  assert.doesNotMatch(log.title, /AKIAIOSFODNN7EXAMPLE/);
+  assert.doesNotMatch(log.summary, /eyJhbGci/);
+  assert.doesNotMatch(log.summary, /gbw_0123456/);
+  assert.match(log.summary, /\[redacted-secret\]/);
+
+  recordBotComputerTelemetry(bot.id, {
+    commands: [
+      {
+        command: 'curl -H "Authorization: Bearer supersecrettokenvalue99999" https://example.com',
+        stdout: 'key=sk_live_1234567890abcdef123456',
+        stderr: 'token=npm_1234567890abcdefghij1234'
+      }
+    ]
+  });
+  const updated = findBot(loadState(), bot.id);
+  const cmd = updated.computer.recentCommands.at(-1);
+  assert.doesNotMatch(cmd.command, /supersecrettokenvalue99999/);
+  assert.doesNotMatch(cmd.stdout, /sk_live_1234567890/);
+  assert.doesNotMatch(cmd.stderr, /npm_1234567890/);
+
+  if (process.platform !== 'win32') {
+    const mode = statSync(getStatePath()).mode & 0o777;
+    assert.equal(mode, 0o600, `Expected gravitybot_state.json mode 0600, got ${mode.toString(8)}`);
+  }
+});

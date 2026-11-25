@@ -479,6 +479,7 @@ class BotBrowserSession {
     this.lastFramePath = null;
     this.lastUrl = 'about:blank';
     this.lastTitle = '';
+    this.lastDialogMessage = '';
     this.lastActiveAt = Date.now();
     this.idleTimer = null;
     this.startingPromise = null;
@@ -486,6 +487,10 @@ class BotBrowserSession {
     this.dryHistory = ['about:blank'];
     this.dryIdx = 0;
     this.dryInputs = {};
+  }
+
+  _isProcAlive() {
+    return Boolean(this.proc && !this.proc.killed && this.proc.exitCode === null && this.proc.signalCode === null);
   }
 
   touch() {
@@ -504,7 +509,7 @@ class BotBrowserSession {
   async ensureStarted() {
     this.touch();
     if (this.isDry()) return;
-    if (this.proc && !this.proc.killed && this.cdp?.ws?.readyState === WebSocket.OPEN) return;
+    if (this._isProcAlive() && this.port > 0 && this.cdp?.ws?.readyState === WebSocket.OPEN) return;
     if (this.startingPromise) return this.startingPromise;
     this.startingPromise = this._startChrome().finally(() => {
       this.startingPromise = null;
@@ -556,34 +561,75 @@ class BotBrowserSession {
       const child = spawn(binary, args, { stdio: ['ignore', 'ignore', 'pipe'] });
       this.proc = child;
       let stderr = '';
+      let settled = false;
+      const cleanupStderr = () => {
+        try {
+          child.stderr?.off('data', onStderr);
+          child.stderr?.resume();
+        } catch {}
+      };
       const timer = setTimeout(() => {
-        try { child.kill(); } catch {}
+        if (settled) return;
+        settled = true;
+        cleanupStderr();
+        try { child.kill('SIGKILL'); } catch {}
+        if (this.proc === child) {
+          this.proc = null;
+          this.port = 0;
+        }
         rejectPromise(new Error(`Timed out starting Chrome browser (${stderr.slice(0, 180) || 'no DevTools port'}).`));
       }, 10000);
 
       child.once('error', (err) => {
+        if (settled) return;
+        settled = true;
         clearTimeout(timer);
+        cleanupStderr();
+        if (this.proc === child) {
+          this.proc = null;
+          this.port = 0;
+        }
         rejectPromise(err);
       });
       child.once('exit', (code) => {
-        if (!this.port) {
+        if (this.proc === child) {
+          this.proc = null;
+          this.port = 0;
+          this.browserWsUrl = '';
+          if (this.cdp) {
+            try { this.cdp.close(); } catch {}
+            this.cdp = null;
+          }
+        }
+        if (!settled) {
+          settled = true;
           clearTimeout(timer);
+          cleanupStderr();
           rejectPromise(new Error(`Chrome exited early (code ${code}): ${stderr.slice(0, 200)}`));
         }
       });
-      child.stderr.on('data', (chunk) => {
-        stderr += chunk.toString();
+      const onStderr = (chunk) => {
+        if (settled) return;
+        if (stderr.length < 4096) stderr += chunk.toString();
         const m = /DevTools listening on (ws:\/\/127\.0\.0\.1:(\d+)\/[^\s]+)/.exec(stderr);
         if (m) {
+          settled = true;
           clearTimeout(timer);
+          cleanupStderr();
           this.port = Number(m[2]);
           resolvePromise(m[1]);
         }
-      });
+      };
+      child.stderr.on('data', onStderr);
     });
 
     this.browserWsUrl = wsUrl;
-    await this._attachActivePage(downloadsDir);
+    try {
+      await this._attachActivePage(downloadsDir);
+    } catch (err) {
+      await this.stop().catch(() => {});
+      throw err;
+    }
   }
 
   async _listPages() {
@@ -609,6 +655,14 @@ class BotBrowserSession {
 
     await this.cdp.send('Page.enable');
     await this.cdp.send('Runtime.enable');
+    // Auto-handle JS modal dialogs (alert/confirm/prompt/beforeunload) so they never permanently freeze CDP
+    this.cdp.onEvent('Page.javascriptDialogOpening', async (params, sessionId) => {
+      const msg = String(params?.message || '').trim();
+      const dtype = String(params?.type || 'alert').toLowerCase();
+      if (msg) this.lastDialogMessage = `[${dtype}] ${msg.slice(0, 200)}`;
+      const accept = dtype === 'alert' || dtype === 'beforeunload';
+      await this.cdp?.send('Page.handleJavaScriptDialog', { accept }, 5000, sessionId).catch(() => {});
+    });
     // Intercept HTTP(S) navigations and redirects at the network layer (including child/popup/worker targets)
     // to block SSRF to internal/metadata/Studio/CDP endpoints without stalling browser-internal frames (about:srcdoc, data:, blob:).
     const HTTP_FETCH_PATTERNS = [{ urlPattern: 'http://*' }, { urlPattern: 'https://*' }];
@@ -1066,7 +1120,7 @@ class BotBrowserSession {
     if (this.isDry()) {
       return [{ id: 'dry_tab_1', url: this.lastUrl, title: this.lastTitle || 'New Tab', active: true }];
     }
-    if (!this.proc || this.proc.killed || !this.port) return [];
+    if (!this._isProcAlive() || !this.port) return [];
     const pages = await this._listPages();
     return pages.map((p) => ({
       id: p.id,
@@ -1112,7 +1166,7 @@ class BotBrowserSession {
   }
 
   getStatus() {
-    const running = this.isDry() ? this.dryHistory.length > 1 : Boolean(this.proc && !this.proc.killed && this.port > 0);
+    const running = this.isDry() ? this.dryHistory.length > 1 : Boolean(this._isProcAlive() && this.port > 0);
     return {
       botId: this.botId,
       running,
@@ -1133,10 +1187,11 @@ class BotBrowserSession {
       this.cdp.close();
       this.cdp = null;
     }
-    if (this.proc && !this.proc.killed) {
+    if (this._isProcAlive()) {
       const p = this.proc;
       this.proc = null;
       this.port = 0;
+      this.browserWsUrl = '';
       try { p.kill('SIGTERM'); } catch {}
       await new Promise((resolvePromise) => {
         const t = setTimeout(() => {
@@ -1148,8 +1203,11 @@ class BotBrowserSession {
           resolvePromise();
         });
       });
+    } else {
+      this.proc = null;
     }
     this.port = 0;
+    this.browserWsUrl = '';
   }
 
   resetEphemeralState() {
@@ -1337,44 +1395,67 @@ export function getStudioBridgeRuntimePath() {
   return join(getDataDir(), 'studio_runtime.json');
 }
 
+function isProcessAlive(pid) {
+  const n = Number(pid);
+  if (!Number.isInteger(n) || n <= 0) return false;
+  try {
+    process.kill(n, 0);
+    return true;
+  } catch (err) {
+    return err?.code === 'EPERM';
+  }
+}
+
 /**
  * Executes a `bot_browser` action via the running Studio sidecar server when available
  * so the Bot and the Studio Computer Window share the exact live Chrome session & frame buffer,
- * falling back transparently to in-process execution when Studio is not running.
+ * falling back transparently to in-process execution only when Studio is not running.
  */
 export async function executeBotBrowserViaStudioOrLocal(args = {}, options = {}) {
   const runtimePath = getStudioBridgeRuntimePath();
   if (!options.forceLocal && existsSync(runtimePath)) {
+    let info = null;
     try {
-      const info = JSON.parse(readFileSync(runtimePath, 'utf-8'));
-      if (info?.port && info.pid && info.pid !== process.pid) {
-        const ac = new AbortController();
-        const timer = setTimeout(() => ac.abort(), 25_000);
-        try {
-          const res = await fetch(`http://127.0.0.1:${info.port}/api/computer/browser`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              ...(info.token ? { 'X-Sidecar-Token': info.token } : {})
-            },
-            body: JSON.stringify(args),
-            signal: ac.signal
-          });
-          clearTimeout(timer);
-          if (res.ok) {
-            const payload = await res.json();
-            if (payload && !payload.error) {
-              const { snapshot: _snap, ...clean } = payload;
-              return clean;
-            }
-          }
-        } catch {
-          clearTimeout(timer);
-          // Studio process is unreachable; fall through to local execution
-        }
-      }
+      info = JSON.parse(readFileSync(runtimePath, 'utf-8'));
     } catch {
-      // ignore malformed runtime descriptor
+      info = null;
+    }
+    if (info?.port && info.pid && info.pid !== process.pid && isProcessAlive(info.pid)) {
+      const ac = new AbortController();
+      const timer = setTimeout(() => ac.abort(), 25_000);
+      let res = null;
+      try {
+        res = await fetch(`http://127.0.0.1:${info.port}/api/computer/browser`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(info.token ? { 'X-Sidecar-Token': info.token } : {})
+          },
+          body: JSON.stringify(args),
+          signal: ac.signal
+        });
+      } catch (err) {
+        clearTimeout(timer);
+        if (err?.name === 'AbortError' || isProcessAlive(info.pid)) {
+          // Do NOT fall through and spawn a competing Chrome against Studio's active browser-profile!
+          throw new Error(
+            err?.name === 'AbortError'
+              ? 'Bot browser action timed out waiting for Studio.'
+              : `Could not reach Studio browser bridge: ${err?.message || err}`
+          );
+        }
+        // Studio exited right as we connected; fall through to local execution
+        res = null;
+      }
+      clearTimeout(timer);
+      if (res) {
+        const payload = await res.json().catch(() => ({}));
+        if (!res.ok || payload?.error) {
+          throw new Error(payload?.error || `Bot browser request failed (${res.status}).`);
+        }
+        const { snapshot: _snap, ...clean } = payload;
+        return clean;
+      }
     }
   }
   return runBotBrowserAction(args, options);

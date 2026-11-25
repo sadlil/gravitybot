@@ -314,6 +314,7 @@ export function upsertBot(input = {}) {
         }
       }
       state.bots.push(bot);
+      state.defaultBotSeeded = true;
       return bot;
     }
 
@@ -474,6 +475,7 @@ export function cloneBot(sourceBotId, { newName, newRole } = {}) {
 export function deleteBot(botId) {
   return mutateState((state) => {
     const target = requireBot(state, botId);
+    state.defaultBotSeeded = true;
     state.bots = state.bots.filter((b) => b.id !== target.id);
     state.routines = state.routines.filter((r) => r.botId !== target.id);
     state.approvals = state.approvals.filter((a) => a.botId !== target.id);

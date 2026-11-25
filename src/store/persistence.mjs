@@ -97,6 +97,7 @@ export function buildDefaultState() {
     schemaVersion: SCHEMA_VERSION,
     version: 1,
     updatedAt: nowIso(),
+    defaultBotSeeded: false,
     settings: defaultSettings(),
     sections: [],
     bots: [],
@@ -219,6 +220,11 @@ export function normalizeState(state) {
   state.sections = Array.isArray(state.sections) ? state.sections : [];
   state.bots = Array.isArray(state.bots) ? state.bots : [];
   state.groups = Array.isArray(state.groups) ? state.groups : [];
+  if (state.defaultBotSeeded === undefined) {
+    state.defaultBotSeeded = state.bots.length > 0 || state.groups.length > 0;
+  } else {
+    state.defaultBotSeeded = Boolean(state.defaultBotSeeded);
+  }
   state.sharedMemory = Array.isArray(state.sharedMemory) ? state.sharedMemory : [];
   state.forgottenHashes = Array.isArray(state.forgottenHashes) ? state.forgottenHashes : [];
   state.routines = Array.isArray(state.routines) ? state.routines : [];

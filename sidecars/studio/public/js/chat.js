@@ -734,12 +734,41 @@ function runFindInChat(step = 0) {
   $('transcriptInner')?.querySelector(`[data-msg-id="${CSS.escape(targetId)}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
+function scrollTranscriptToBottom(scrollEl = $('transcriptScroll')) {
+  if (!scrollEl) return;
+  ui.transcriptStickToBottom = true;
+  const apply = () => {
+    if (!ui.transcriptStickToBottom || ui.findQuery) return;
+    ui.programmaticScroll = true;
+    scrollEl.scrollTop = scrollEl.scrollHeight;
+    ui.lastTranscriptScrollTop = scrollEl.scrollTop;
+    const jumpBtn = $('btnJumpLatest');
+    if (jumpBtn) jumpBtn.hidden = true;
+    queueMicrotask(() => {
+      ui.programmaticScroll = false;
+    });
+  };
+  apply();
+  if (typeof window.requestAnimationFrame === 'function') {
+    if (ui.scrollBottomRaf) window.cancelAnimationFrame(ui.scrollBottomRaf);
+    ui.scrollBottomRaf = window.requestAnimationFrame(() => {
+      ui.scrollBottomRaf = 0;
+      apply();
+      // Second frame covers flex/font/hidden-to-visible reflow inside webviews
+      window.requestAnimationFrame(apply);
+    });
+  }
+}
+
 function renderTranscript(forceScroll = false) {
   const cur = getSelected();
   if (!cur) return;
   const innerEl = $('transcriptInner');
   const scrollEl = $('transcriptScroll');
-  if (!forceScroll && innerEl) {
+  const { type, item } = cur;
+  const threadChanged = ui.lastTranscriptThreadId !== item.id;
+  const shouldForceScroll = Boolean(forceScroll || threadChanged);
+  if (!shouldForceScroll && innerEl) {
     const activeEl = document.activeElement;
     if (activeEl && innerEl.contains(activeEl) && /^(INPUT|TEXTAREA|SELECT)$/.test(activeEl.tagName)) {
       ui.pendingTranscriptRender = true;
@@ -752,8 +781,10 @@ function renderTranscript(forceScroll = false) {
     }
   }
   ui.pendingTranscriptRender = false;
-  const nearBottom = forceScroll || scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight < 90;
-  const { type, item } = cur;
+  const nearBottom =
+    shouldForceScroll ||
+    ui.transcriptStickToBottom ||
+    scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight < 90;
   const ownerBot = cur.bot || (type === 'bot' ? item : null);
   const msgs = item.messages || [];
 
@@ -779,8 +810,12 @@ function renderTranscript(forceScroll = false) {
     Boolean(ownerBot?.onboardingDismissed),
     Boolean(ownerBot?.instructions)
   ]);
-  if (!forceScroll && ui.lastTranscriptSig === sig) return;
+  if (ui.lastTranscriptSig === sig) {
+    if (shouldForceScroll && !ui.findQuery) scrollTranscriptToBottom(scrollEl);
+    return;
+  }
   ui.lastTranscriptSig = sig;
+  ui.lastTranscriptThreadId = item.id;
 
   let dividerIdx = -1;
   if (anchor) {
@@ -914,8 +949,7 @@ function renderTranscript(forceScroll = false) {
 
   $('transcriptInner').innerHTML = html;
   if (nearBottom && !ui.findQuery) {
-    scrollEl.scrollTop = scrollEl.scrollHeight;
-    $('btnJumpLatest').hidden = true;
+    scrollTranscriptToBottom(scrollEl);
   }
 }
 

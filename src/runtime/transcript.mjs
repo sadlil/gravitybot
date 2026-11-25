@@ -752,9 +752,6 @@ export function parseTranscriptTurns(conversationId, options = {}) {
           }
           if (item.libraryFile) {
             current.libraryItems.push({ ...item.libraryFile, conversationId });
-            if (/\.(?:png|jpg|jpeg|webp|svg)$/i.test(item.libraryFile.path || '') && !current.computerTelemetry.screenshotPath) {
-              current.computerTelemetry.screenshotPath = item.libraryFile.path;
-            }
           }
         }
         current.hadReplyAfterError = true;

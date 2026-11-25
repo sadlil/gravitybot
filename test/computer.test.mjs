@@ -983,6 +983,19 @@ test('validateBrowserUrl blocks .local/.lan/.home.arpa suffixes and mapped-IPv6 
     () => assertSafeResolvedHost('https://nxdomain.example.com/', { lookupFn: async () => { throw new Error('ENOTFOUND'); } }),
     /Could not safely resolve/i
   );
+  // Passive subresources do not stall page loads on transient DNS errors, while private/metadata IPs are still blocked
+  const passiveOk = await assertSafeResolvedHost('https://cdn.example.com/a.png', {
+    lookupFn: async () => { throw new Error('ETIMEDOUT'); },
+    failOpenOnDnsError: true
+  });
+  assert.equal(passiveOk, 'https://cdn.example.com/a.png');
+  await assert.rejects(
+    () => assertSafeResolvedHost('https://rebind-img.example.com/a.png', {
+      lookupFn: async () => [{ address: '169.254.169.254' }],
+      failOpenOnDnsError: true
+    }),
+    /blocked private\/loopback\/metadata/i
+  );
   const okUrl = await assertSafeResolvedHost('https://public.example.com/', { lookupFn: async () => [{ address: '93.184.216.34' }] });
   assert.equal(okUrl, 'https://public.example.com/');
 });

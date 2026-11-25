@@ -1229,7 +1229,16 @@ function syncMiniComputerViewports({ fresh = false } = {}) {
     miniCompInFlight.add(botId);
     const url = withTokenUrl(`/api/computer/live-frame?botId=${encodeURIComponent(botId)}${fresh ? '&fresh=1' : ''}&t=${Date.now()}`);
     const pre = new Image();
+    let miniDone = false;
+    const miniTimer = setTimeout(() => {
+      if (miniDone) return;
+      miniDone = true;
+      miniCompInFlight.delete(botId);
+    }, 6000);
     pre.onload = () => {
+      if (miniDone) return;
+      miniDone = true;
+      clearTimeout(miniTimer);
       miniCompInFlight.delete(botId);
       if (pre.naturalWidth > 0) {
         ui.miniCompFrames = ui.miniCompFrames || {};
@@ -1242,6 +1251,9 @@ function syncMiniComputerViewports({ fresh = false } = {}) {
       }
     };
     pre.onerror = () => {
+      if (miniDone) return;
+      miniDone = true;
+      clearTimeout(miniTimer);
       miniCompInFlight.delete(botId);
     };
     pre.src = url;
@@ -1253,17 +1265,28 @@ function stopComputerWindowStream() {
     clearInterval(compWinStreamTimer);
     compWinStreamTimer = null;
   }
+  compWinFrameBusy = false;
 }
 
 function preloadComputerLiveFrame(botId, { fresh = false } = {}) {
   if (compWinFrameBusy || !botId) return;
-  const imgEl = $('compWinImg');
-  if (!imgEl && !$('compWinEmpty')) return;
+  const dlg = $('dlgComputer');
+  if (!dlg || !dlg.open) return;
   compWinFrameBusy = true;
   const url = withTokenUrl(`/api/computer/live-frame?botId=${encodeURIComponent(botId)}${fresh ? '&fresh=1' : ''}&t=${Date.now()}`);
   const pre = new Image();
-  pre.onload = () => {
+  let settled = false;
+  const safetyTimer = setTimeout(() => {
+    if (settled) return;
+    settled = true;
     compWinFrameBusy = false;
+  }, 6000);
+  pre.onload = () => {
+    if (settled) return;
+    settled = true;
+    clearTimeout(safetyTimer);
+    compWinFrameBusy = false;
+    if (ui.compWinBotId !== botId) return;
     ui.compWinHasFrame = true;
     ui.compWinLastFrameSrc = url;
     const liveImg = $('compWinImg');
@@ -1274,6 +1297,9 @@ function preloadComputerLiveFrame(botId, { fresh = false } = {}) {
     }
   };
   pre.onerror = () => {
+    if (settled) return;
+    settled = true;
+    clearTimeout(safetyTimer);
     compWinFrameBusy = false;
   };
   pre.src = url;
@@ -1334,8 +1360,12 @@ function openComputerWindow(botId, { manual = false } = {}) {
     : '';
   ui.compWinMaskInput = false;
   ui.compWinView = null;
+  compWinFrameBusy = false;
   renderComputerWindow();
   openDlg('dlgComputer');
+  if (b.status === 'working' || hasPendingTko) {
+    preloadComputerLiveFrame(b.id, { fresh: true });
+  }
   refreshComputerWindowStatus(b.id);
 
   stopComputerWindowStream();

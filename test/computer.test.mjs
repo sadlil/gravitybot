@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setupTestEnv, wait } from './helpers.mjs';
 
@@ -207,6 +207,30 @@ test('Bot Drive & Shared Team Drive confine paths, copy across scopes, and stage
   assert.throws(
     () => readComputerFile({ botId: atlas.id, scope: 'bot', relPath: 'browser-profile/Default/Cookies' }),
     /Browser profile directory is managed internally/
+  );
+
+  // Dangling symlinks pointing outside Bot Drive must be rejected on write/read/copy/delete
+  const outsideFile = join(env.root, 'outside-dangling-target.txt');
+  const danglingLink = join(getBotComputerDir(atlas.id), 'outputs', 'dangling-escape.txt');
+  symlinkSync(outsideFile, danglingLink);
+  assert.throws(
+    () => writeComputerFile({ botId: atlas.id, scope: 'bot', relPath: 'outputs/dangling-escape.txt', content: 'escaped' }),
+    /Symbolic link/
+  );
+  assert.equal(existsSync(outsideFile), false, 'Dangling symlink must never write outside Bot Drive');
+  assert.throws(
+    () => readComputerFile({ botId: atlas.id, scope: 'bot', relPath: 'outputs/dangling-escape.txt' }),
+    /Symbolic link/
+  );
+  assert.throws(
+    () => deleteComputerFile({ botId: atlas.id, scope: 'bot', relPath: 'outputs/dangling-escape.txt' }),
+    /Symbolic link/
+  );
+
+  // Internal staging/.tmp directories are not accessible through Bot Drive file APIs
+  assert.throws(
+    () => writeComputerFile({ botId: atlas.id, scope: 'bot', relPath: '.tmp/evil.txt', content: 'x' }),
+    /Internal Bot Computer directory/
   );
 });
 

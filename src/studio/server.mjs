@@ -20,6 +20,7 @@ import {
   nowIso,
   onStateChange,
   pickNextBotIdentity,
+  readComputerFileBuffer,
   readStateVersion,
   resolveSafeDrivePath,
   resolveStudioProjectId,
@@ -462,16 +463,14 @@ html,body{margin:0;padding:0;background:transparent;color:var(--foreground);font
         const scope = urlObj.searchParams.get('scope') === 'shared' ? 'shared' : 'bot';
         const relPath = String(urlObj.searchParams.get('path') || '').trim();
         if (!relPath) return sendJson(res, 400, { error: 'path is required' });
-        const safe = resolveSafeDrivePath({ botId, scope, relPath });
-        if (!existsSync(safe.targetPath)) return sendJson(res, 404, { error: 'File not found' });
-        const fileBuf = readFileSync(safe.targetPath);
-        const dlName = safe.relPath.split('/').pop()?.replace(/["\r\n]/g, '_') || 'download';
+        const safe = readComputerFileBuffer({ botId, scope, relPath });
+        const dlName = safe.relPath.split('/').pop()?.replace(/["\\;\r\n]/g, '_') || 'download';
         res.writeHead(200, {
           'Content-Type': 'application/octet-stream',
           'Content-Disposition': `attachment; filename="${dlName}"`,
           'Cache-Control': 'no-store'
         });
-        res.end(fileBuf);
+        res.end(safe.buffer);
         return;
       }
 

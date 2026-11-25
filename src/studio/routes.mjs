@@ -78,6 +78,7 @@ import {
   cancelThreadTurns,
   delegateTaskToSubthread,
   execAgentApi,
+  getAgentApiHealth,
   handoffBetweenBots,
   runRoutineNow,
   sendChatMessage
@@ -90,7 +91,7 @@ export function createStudioRoutes({ bootId, buildSnapshot, syncPending }) {
       'GET:/api/version',
       async () => {
         if (typeof syncPending === 'function') syncPending(750);
-        return { version: readStateVersion(), bootId };
+        return { version: readStateVersion(), bootId, agentApiHealth: getAgentApiHealth() };
       }
     ],
     ['GET:/api/bootstrap', async ({ query }) => buildSnapshot({ forceSync: query?.sync === '1' })],
@@ -200,7 +201,7 @@ export function createStudioRoutes({ bootId, buildSnapshot, syncPending }) {
       async ({ body }) => {
         const { result: question } = answerQuestionCard(body.questionId, body.answer);
         const chatRes =
-          body.sendReply !== false
+          !question.alreadyAnswered && body.sendReply !== false
             ? await sendChatMessage({ threadId: question.threadId, text: question.answer })
             : null;
         return { ok: true, question, chat: chatRes, snapshot: buildSnapshot() };

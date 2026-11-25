@@ -34,7 +34,7 @@ import { getBotBrowserSession, getStudioBridgeRuntimePath, stopAllBotBrowsers } 
 import { syncAllBotAgents } from '../runtime/agent_sync.mjs';
 import { decorateRoutine } from '../routines/service.mjs';
 import { RoutineScheduler } from '../routines/scheduler.mjs';
-import { runRoutineNow, syncPendingTurns } from '../runtime/executor.mjs';
+import { getAgentApiHealth, runRoutineNow, syncPendingTurns } from '../runtime/executor.mjs';
 import { bundleStudioJs, loadPreloadJs, readStudioCss, renderStudioHtml } from './assets.mjs';
 import loadStudioConfig from '../../studio.config.mjs';
 import { listInstalledPlugins } from './plugins.mjs';
@@ -137,7 +137,8 @@ export function buildBootstrapSnapshot({ forceSync = false } = {}) {
     onboardingOptions: suggestOnboardingOptions(state),
     mascots: BOT_MASCOTS,
     colors: BOT_COLORS,
-    dryRun: isDryRun()
+    dryRun: isDryRun(),
+    agentApiHealth: getAgentApiHealth()
   };
 }
 

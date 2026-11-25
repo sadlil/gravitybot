@@ -70,6 +70,11 @@ const mediaDark = window.matchMedia ? window.matchMedia('(prefers-color-scheme: 
 let confirmCb = null;
 let pollBusy = false;
 let pollQueued = false;
+let pollFailures = 0;
+let liveEventSource = null;
+let liveReconnectTimer = null;
+let liveReconnectDelayMs = 1500;
+let lsDegradedNotified = false;
 
 // ---------------------------------------------------------------------------
 // State selectors
@@ -290,7 +295,22 @@ function renderAll(forceScroll = false) {
 
 function applySnapshot(next) {
   if (!next) return;
+  // Ignore stale out-of-order responses from the same server boot so active UI never reverts
+  if (
+    snapshot &&
+    next.bootId &&
+    snapshot.bootId === next.bootId &&
+    typeof next.version === 'number' &&
+    typeof snapshot.version === 'number' &&
+    next.version < snapshot.version
+  ) {
+    return;
+  }
+  const bootChanged = Boolean(snapshot?.bootId && next.bootId && next.bootId !== snapshot.bootId);
   snapshot = next;
+  if (bootChanged) {
+    connectLiveEvents(true);
+  }
   const cur = getSelected();
   if (cur && Number(cur.item.unreadCount) > 0 && document.visibilityState !== 'hidden') {
     cur.item.unreadCount = 0;
@@ -345,11 +365,43 @@ async function poll({ force = false } = {}) {
   pollQueued = false;
   try {
     const v = await api('/api/version');
-    if (force || !snapshot || v.version !== snapshot.version || v.bootId !== snapshot.bootId) {
-      applySnapshot(await api('/api/bootstrap'));
+    const wasDisconnected = pollFailures >= 3;
+    pollFailures = 0;
+    if (wasDisconnected) {
+      showToast('Reconnected to GravityBot Studio');
+      connectLiveEvents(true);
     }
-  } catch {
-    // retry next tick
+    if (v?.agentApiHealth && v.agentApiHealth.ok === false && !lsDegradedNotified) {
+      lsDegradedNotified = true;
+      showToast(v.agentApiHealth.lastError || 'Antigravity connection interrupted — retrying');
+    } else if (v?.agentApiHealth?.ok) {
+      lsDegradedNotified = false;
+    }
+    const bootChanged = Boolean(snapshot?.bootId && v.bootId && v.bootId !== snapshot.bootId);
+    if (force || !snapshot || v.version !== snapshot.version || bootChanged) {
+      applySnapshot(await api('/api/bootstrap'));
+      if (bootChanged) connectLiveEvents(true);
+    }
+  } catch (err) {
+    pollFailures += 1;
+    if (err?.status === 401) {
+      // Sidecar restarted with a rotated auth token — reload once to acquire fresh token
+      try {
+        const lastReload = Number(sessionStorage.getItem('gb4:lastAuthReload') || 0);
+        if (Date.now() - lastReload > 10_000) {
+          sessionStorage.setItem('gb4:lastAuthReload', String(Date.now()));
+          window.location.reload();
+          return;
+        }
+      } catch {
+        // ignore storage errors
+      }
+      if (pollFailures === 1 || pollFailures % 6 === 0) {
+        showToast('Studio session refreshed — reload pane to reconnect');
+      }
+    } else if (pollFailures === 3) {
+      showToast('Reconnecting to GravityBot Studio…');
+    }
   } finally {
     pollBusy = false;
     if (pollQueued && !document.hidden) {
@@ -1637,8 +1689,20 @@ function bindEvents() {
       }
     } else if (f.dataset?.qForm) {
       e.preventDefault();
-      const val = f.querySelector('input')?.value.trim();
-      if (val) api('/api/questions/answer', { questionId: f.dataset.qForm, answer: val }).then(() => showToast('Reply sent')).catch((err) => showToast(err.message));
+      const inp = f.querySelector('input');
+      const val = inp?.value.trim();
+      if (val) {
+        if (inp) { inp.disabled = true; inp.blur(); }
+        api('/api/questions/answer', { questionId: f.dataset.qForm, answer: val })
+          .then(() => {
+            showToast('Reply sent');
+            renderTranscript(true);
+          })
+          .catch((err) => {
+            if (inp) inp.disabled = false;
+            showToast(err.message);
+          });
+      }
     } else if (f.id === 'formNewGroup') {
       e.preventDefault();
       try {
@@ -2022,24 +2086,82 @@ function maybeOpenStandaloneComputer() {
   }
 }
 
-function connectLiveEvents() {
+function scheduleLiveReconnect() {
+  if (liveReconnectTimer || document.hidden) return;
+  const delay = liveReconnectDelayMs;
+  liveReconnectDelayMs = Math.min(12_000, Math.round(liveReconnectDelayMs * 1.8));
+  liveReconnectTimer = setTimeout(() => {
+    liveReconnectTimer = null;
+    connectLiveEvents(true);
+  }, delay);
+}
+
+function connectLiveEvents(forceReconnect = false) {
   if (typeof window.EventSource !== 'function') return;
+  if (!forceReconnect && liveEventSource && liveEventSource.readyState === 1) return;
+  if (liveReconnectTimer) {
+    clearTimeout(liveReconnectTimer);
+    liveReconnectTimer = null;
+  }
+  if (liveEventSource) {
+    try { liveEventSource.close(); } catch { /* ignore */ }
+    liveEventSource = null;
+  }
   try {
     const es = new window.EventSource(withTokenUrl('/api/events'));
-    es.addEventListener('open', () => poll());
+    liveEventSource = es;
+    es.addEventListener('open', () => {
+      liveReconnectDelayMs = 1500;
+      poll();
+    });
     es.addEventListener('version', (ev) => {
       try {
         const d = JSON.parse(ev.data || '{}');
         if (!snapshot || d.version !== snapshot.version || d.bootId !== snapshot.bootId) poll();
       } catch { poll(); }
     });
-  } catch { /* polling fallback remains active */ }
+    es.addEventListener('error', () => {
+      if (liveEventSource !== es) return;
+      if (es.readyState === 2) {
+        liveEventSource = null;
+        scheduleLiveReconnect();
+      }
+    });
+  } catch {
+    scheduleLiveReconnect();
+  }
 }
 
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) poll({ force: true });
+  if (!document.hidden) {
+    liveReconnectDelayMs = 1500;
+    connectLiveEvents(false);
+    poll({ force: true });
+  }
 });
-window.addEventListener('focus', () => poll());
+window.addEventListener('focus', () => {
+  connectLiveEvents(false);
+  poll();
+});
+window.addEventListener('online', () => {
+  liveReconnectDelayMs = 1500;
+  connectLiveEvents(true);
+  poll({ force: true });
+});
+document.addEventListener('selectionchange', () => {
+  if (!ui.pendingTranscriptRender) return;
+  const sel = window.getSelection ? window.getSelection() : null;
+  if (!sel || sel.isCollapsed) {
+    ui.pendingTranscriptRender = false;
+    renderTranscript(false);
+  }
+});
+$('transcriptInner')?.addEventListener('focusout', () => {
+  if (!ui.pendingTranscriptRender) return;
+  setTimeout(() => {
+    if (ui.pendingTranscriptRender) renderTranscript(false);
+  }, 0);
+});
 
 bindEvents();
 if (snapshot) {

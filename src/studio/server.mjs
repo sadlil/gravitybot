@@ -49,8 +49,11 @@ function safeTokenCompare(a, b) {
 }
 
 const MAX_JSON_BODY_BYTES = 5 * 1024 * 1024;
+const MAX_WEBHOOK_BODY_BYTES = 256 * 1024;
+const WEBHOOK_FAIL_WINDOW_MS = 60_000;
+const WEBHOOK_MAX_FAILS_PER_WINDOW = 10;
 
-function readJsonBody(req) {
+function readJsonBody(req, maxBytes = MAX_JSON_BODY_BYTES) {
   return new Promise((resolvePromise, rejectPromise) => {
     const chunks = [];
     let totalBytes = 0;
@@ -64,7 +67,7 @@ function readJsonBody(req) {
       if (settled) return;
       const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), 'utf-8');
       totalBytes += buf.length;
-      if (totalBytes > MAX_JSON_BODY_BYTES) {
+      if (totalBytes > maxBytes) {
         req.destroy();
         fail(new Error('Payload too large'));
         return;
@@ -171,6 +174,23 @@ export function createStudioServer({ port, token, host, allowedOrigins } = {}) {
   }
 
   const sseClients = new Set();
+  const webhookFailures = new Map();
+
+  function isWebhookRateLimited(ipKey) {
+    const now = Date.now();
+    const list = (webhookFailures.get(ipKey) || []).filter((ts) => now - ts < WEBHOOK_FAIL_WINDOW_MS);
+    if (list.length) webhookFailures.set(ipKey, list);
+    else webhookFailures.delete(ipKey);
+    return list.length >= WEBHOOK_MAX_FAILS_PER_WINDOW;
+  }
+
+  function recordWebhookFailure(ipKey) {
+    const now = Date.now();
+    if (webhookFailures.size > 500) webhookFailures.clear();
+    const list = (webhookFailures.get(ipKey) || []).filter((ts) => now - ts < WEBHOOK_FAIL_WINDOW_MS);
+    list.push(now);
+    webhookFailures.set(ipKey, list);
+  }
   let lastBroadcastVersion = readStateVersion();
   const broadcastVersion = (version = readStateVersion()) => {
     lastBroadcastVersion = version;
@@ -327,16 +347,28 @@ export function createStudioServer({ port, token, host, allowedOrigins } = {}) {
       }
 
       if (method === 'POST' && urlObj.pathname.startsWith('/api/webhook/')) {
-        const routineId = decodeURIComponent(urlObj.pathname.slice('/api/webhook/'.length)).trim();
+        const ipKey = String(req.socket?.remoteAddress || 'unknown');
+        if (isWebhookRateLimited(ipKey)) {
+          return sendJson(res, 429, { error: 'Too many failed webhook attempts. Try again shortly.' });
+        }
+        let routineId = '';
+        try {
+          routineId = decodeURIComponent(urlObj.pathname.slice('/api/webhook/'.length)).trim();
+        } catch {
+          return sendJson(res, 400, { error: 'Invalid webhook routine ID.' });
+        }
         const routine = loadState().routines.find((r) => r.id === routineId);
-        if (!routine) return sendJson(res, 404, { error: `Routine not found: ${routineId}` });
         const auth = String(req.headers.authorization || '');
         const key = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
-        if (!safeTokenCompare(key, routine.webhookKey)) return sendJson(res, 401, { error: 'Invalid Bearer key.' });
+        // Uniform 401 prevents unauthenticated routine ID enumeration
+        if (!routine || !safeTokenCompare(key, routine.webhookKey)) {
+          recordWebhookFailure(ipKey);
+          return sendJson(res, 401, { error: 'Unauthorized webhook request.' });
+        }
         if (!routine.enabled) return sendJson(res, 409, { error: 'Routine is paused.' });
         const activeRuns = (routine.history || []).filter((h) => h.status === 'running').length;
         if (activeRuns >= 3) return sendJson(res, 429, { error: 'Too many concurrent webhook runs.' });
-        const payload = await readJsonBody(req);
+        const payload = await readJsonBody(req, MAX_WEBHOOK_BODY_BYTES);
         const run = await runRoutineNow(routine.id, { trigger: 'webhook', payload });
         return sendJson(res, 200, { ok: true, routineId: routine.id, runId: run.run?.id || null });
       }
@@ -594,11 +626,13 @@ html,body{margin:0;padding:0;background:transparent;color:var(--foreground);font
       sendJson(res, 404, { error: `Not Found: ${urlObj.pathname}` });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      const status = /not found/i.test(msg)
-        ? 404
-        : /invalid|required|cannot be empty|at least|already owns|needs 2 to 6|up to/i.test(msg)
-          ? 400
-          : 500;
+      const status = /payload too large/i.test(msg)
+        ? 413
+        : /not found/i.test(msg)
+          ? 404
+          : /invalid|required|cannot be empty|at least|already owns|needs 2 to 6|up to/i.test(msg)
+            ? 400
+            : 500;
       sendJson(res, status, { error: msg });
     }
   });

@@ -1,7 +1,11 @@
 {
   "name": "gravitybot",
-  "version": "3.0.0",
+  "version": "0.1.0",
   "description": "GravityBot — Persistent, conversational AI teammates for Antigravity with sections, pinned highlights, auto-review approvals, routines, and Studio UI.",
+  "author": "Sadlil Rhythom Kazi",
+  "contributors": [
+    "Raihat Neloy"
+  ],
   "type": "module",
   "private": true,
   "scripts": {

@@ -961,7 +961,7 @@ test('PreToolUse redirects non-Hub Studio browser subagent to bot_browser and St
 });
 
 test('validateBrowserUrl blocks .local/.lan/.home.arpa suffixes and mapped-IPv6 loopback on internal ports', async () => {
-  const { validateBrowserUrl } = await import('../src/computer/browser_engine.mjs');
+  const { validateBrowserUrl, assertSafeResolvedHost } = await import('../src/computer/browser_engine.mjs');
   assert.throws(() => validateBrowserUrl('http://printer.local/'), /blocked/i);
   assert.throws(() => validateBrowserUrl('http://router.lan/admin'), /blocked/i);
   assert.throws(() => validateBrowserUrl('http://nas.home.arpa/'), /blocked/i);
@@ -973,4 +973,16 @@ test('validateBrowserUrl blocks .local/.lan/.home.arpa suffixes and mapped-IPv6 
     () => validateBrowserUrl('http://[0:0:0:0:0:0:0:1]:8000/', { allowLoopback: true, blockedPorts: [8000] }),
     /internal GravityBot\/CDP port/i
   );
+
+  // assertSafeResolvedHost rejects private/metadata DNS resolutions and unresolvable hosts
+  await assert.rejects(
+    () => assertSafeResolvedHost('https://rebind.example.com/', { lookupFn: async () => [{ address: '169.254.169.254' }] }),
+    /blocked private\/loopback\/metadata/i
+  );
+  await assert.rejects(
+    () => assertSafeResolvedHost('https://nxdomain.example.com/', { lookupFn: async () => { throw new Error('ENOTFOUND'); } }),
+    /Could not safely resolve/i
+  );
+  const okUrl = await assertSafeResolvedHost('https://public.example.com/', { lookupFn: async () => [{ address: '93.184.216.34' }] });
+  assert.equal(okUrl, 'https://public.example.com/');
 });

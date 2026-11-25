@@ -73,11 +73,13 @@ npm run uninstall-plugin
 
 ### Open GravityBot Studio & Hatch Your First Teammate
 
-Launch Studio from any Antigravity surface:
+Once installed, GravityBot appears under **Customizations → Installed** in Antigravity and runs natively inside the Antigravity App from any surface:
 
 - **Aux Pane (`+` menu):** **GravityBot**
 - **Left Sidebar:** **GravityBot**
 - **Any Antigravity chat:** `[Open GravityBot Studio](sidecar://gravitybot/studio/)`
+
+![GravityBot installed as a native Antigravity plugin under Customizations > Installed and running live inside the Antigravity Aux Pane](docs/screenshots/antigravity-plugin.png)
 
 Then start right away with your built-in **Atlas** (*Chief of Staff*) teammate—or grow your roster however feels most natural:
 

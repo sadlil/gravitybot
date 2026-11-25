@@ -2,11 +2,22 @@
   "name": "gravitybot",
   "displayName": "GravityBot",
   "version": "0.1.0",
-  "description": "Persistent AI teammates native to Antigravity. Create a Bot, give it a job in conversation, organize teammates with sections and pinned highlights, and let the model manage memory, approval rules, skills, and routines.",
+  "description": "Persistent AI teammates native to Antigravity. Create a Bot, give it a job in conversation, organize teammates with sections and pinned highlights, connect Antigravity services, and let each Bot manage memory, approval rules, skills, routines, and its own Bot Computer.",
   "logo": "assets/logo.svg",
   "author": {
     "name": "Sadlil Rhythom Kazi & Raihat Neloy"
   },
+  "homepage": "https://github.com/sadlil/gravitybot",
+  "repository": "https://github.com/sadlil/gravitybot",
+  "keywords": [
+    "teammates",
+    "bots",
+    "multi-agent",
+    "studio",
+    "routines",
+    "memory",
+    "group-chat"
+  ],
   "suggestedPrompts": [
     "Open GravityBot Studio and create my first Bot",
     "Set up a weekday morning routine for my coding Bot to summarize open work",

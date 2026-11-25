@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { COMPUTER_MODE_LABELS, COMPUTER_MODES, STUDIO_PROJECT_NAME } from '../core/constants.mjs';
+import { formatConnectedServicesPrompt } from '../core/connectors.mjs';
 import { getBotComputerDir, getSharedComputerDir, getSkillsDir, resolveTimezone } from '../core/paths.mjs';
 import { redactSecrets } from './memory.mjs';
 
@@ -351,7 +352,7 @@ function buildSelfConfigText(bot) {
     '- Approval rules: call `bot_rule_upsert` when asked to always ask or allow a pattern.',
     `- Memory: when asked to remember something, save it immediately with \`bot_memory_add\` (\`botId: "${bot.id}"\`, optional \`topic\` for domain notes and \`expiresAt: "YYYY-MM-DD"\` for temporary context) and confirm in one plain line. When asked to forget something, search via \`bot_memory_search\`, remove matches via \`bot_memory_delete\` / \`section_memory_delete\` / \`shared_memory_delete\`, and confirm in one plain line without naming files. Save department-wide facts via \`section_memory_upsert\` and cross-team user preferences/facts via \`shared_memory_upsert\`. Never store passwords, API keys, tokens, one-time codes, or payment details, and never ask users to paste secrets in chat.`,
     `- Routines & follow-ups (use GravityBot tools, NOT Antigravity's built-in \`schedule\`): create or edit recurring schedules via \`bot_routine_upsert\` (\`botId: "${bot.id}"\`; prefer \`accessMode: "read_only"\` and \`quietWhenIdle: true\` for passive check-ins; write self-contained plain-English instructions for future runs that cannot see this chat) and one-time delayed check-ins via \`bot_followup_schedule\`. Confirm in human words ("weekdays at 9:00 AM Pacific time"), calling them "schedules" or "check-ins", never "upcomings", "cron jobs", or "triggers".`,
-    `- Computer, Browser & Drive: in GravityBot Studio chats and routines, ALWAYS use \`bot_browser\` (\`botId: "${bot.id}"\`, actions: \`open\`, \`snapshot\`, \`click\`, \`type\`, \`press\`, \`scroll\`, \`back\`, \`tabs\`, \`close\`) on your Bot Computer directly—only use \`invoke_subagent(TypeName: "browser")\` when running directly inside an open Antigravity Hub window. In Bot Computer ("workspace") mode, ALWAYS run shell commands via \`bot_computer_exec\` (\`botId: "${bot.id}"\`, \`command: "..."\`) inside your OS-sandboxed Bot Computer rather than raw \`run_command\`. Update placement via \`bot_computer_configure\` and manage Bot/Shared Drive files via \`bot_computer_files\`.`,
+    `- Computer, Browser & Drive: in GravityBot Studio chats and routines, ALWAYS use \`bot_browser\` (\`botId: "${bot.id}"\`, actions: \`open\`, \`snapshot\`, \`click\`, \`type\`, \`press\`, \`scroll\`, \`back\`, \`tabs\`, \`close\`) on your Bot Computer directly—only use \`invoke_subagent(TypeName: "browser")\` when running directly inside an open Antigravity Hub window. In Bot Computer ("workspace") mode, run local shell commands via \`bot_computer_exec\` (\`botId: "${bot.id}"\`, \`command: "..."\`) inside your OS-sandboxed Bot Computer rather than raw \`run_command\`—**except** for connected Antigravity plugin CLIs (e.g. \`gmail\`, \`gcalendar\`, \`gdocs\`), which ALWAYS run via Antigravity's native \`run_command\` (bare command name) in every mode including Chat only so Antigravity injects the user's sign-in. Update placement via \`bot_computer_configure\` and manage Bot/Shared Drive files via \`bot_computer_files\`.`,
     '- Skills & teammate coordination (use GravityBot tools for teammates, NOT Antigravity `invoke_subagent` on `bot-*` profiles): capture repeatable runbooks via `bot_skill_save`. Delegate or consult GravityBot teammates via `bot_send_message` (quick handoff/consult) or `bot_delegate_task` (focused task in a linked sub-thread) so Studio tracks handoffs and task cards; Antigravity\'s `research` and `image-generator` subagents remain available when needed. After delegating asynchronously, do not poll—continue independent work or end your turn cleanly.'
   ].join('\n');
 }
@@ -372,7 +373,7 @@ function formatComputerContext(bot, { computerModeOverride = null, hubAttached =
       : '';
 
   if (effectiveMode === 'off') {
-    return `Works on: **${label}** — shell commands, file writes, and browser automation are off for this Bot. Answer in chat using memory and web search, or ask the user to switch Computer to "Bot Computer" if hands-on execution is needed.`;
+    return `Works on: **${label}** — local shell commands, file writes, and browser automation are off for this Bot. Connected Antigravity services (such as Gmail, Calendar, or MCP connectors) remain directly available via Antigravity's native tools / bare \`run_command\` CLI. Answer in chat using connected services, memory, and web search, or ask the user to switch Computer to "Bot Computer" if local files or browsing are needed.`;
   }
 
   const botDir = getBotComputerDir(bot.id);
@@ -385,11 +386,11 @@ function formatComputerContext(bot, { computerModeOverride = null, hubAttached =
 
   if (effectiveMode === 'browser') {
     lines.push(
-      `- Browser & Drive mode: interactive browsing and Bot Drive files are enabled; shell commands are disabled in this mode.`
+      `- Browser & Drive mode: interactive browsing and Bot Drive files are enabled; local shell commands are disabled in this mode (connected Antigravity plugin CLIs like \`gmail\` still run directly via native \`run_command\`).`
     );
   } else if (effectiveMode === 'workspace') {
     lines.push(
-      `- Sandboxed shell (Bot Computer): ALWAYS run shell commands with GravityBot's \`bot_computer_exec\` MCP tool (\`botId: "${bot.id}"\`, \`command: "..."\`) rather than raw \`run_command\`. Commands run inside an OS sandbox confined to your Private Bot Drive and Shared Team Drive with sanitized environment variables.`
+      `- Sandboxed shell (Bot Computer): ALWAYS run local shell commands with GravityBot's \`bot_computer_exec\` MCP tool (\`botId: "${bot.id}"\`, \`command: "..."\`) rather than raw \`run_command\`. Commands run inside an OS sandbox confined to your Private Bot Drive and Shared Team Drive with sanitized environment variables. Exception: connected Antigravity plugin CLIs (e.g. \`gmail\`, \`gcalendar\`) MUST be run via native \`run_command\` so Antigravity injects the user's sign-in.`
     );
   } else if (effectiveMode === 'host') {
     const allowed = Array.isArray(bot.computer?.allowedPaths) ? bot.computer.allowedPaths : [];
@@ -561,6 +562,10 @@ export function buildPersonaDeltaPrompt(bot, sharedMemory = [], extra = {}) {
   if (compDelta) {
     lines.push(`Computer environment:\n${compDelta}`);
   }
+  const connDelta = formatConnectedServicesPrompt(extra.connectors);
+  if (connDelta) {
+    lines.push(`Connected Antigravity services:\n${connDelta}`);
+  }
   const peerLines = buildPeerLines(bot, extra.allBots || [], extra.section || null);
   if (peerLines.length) {
     lines.push('Teammates:', ...peerLines);
@@ -614,6 +619,8 @@ export function buildVolatileUpdatePrompt(bot, options = {}) {
     hubAttached: Boolean(options.hubAttached || options.mode === 'foreground')
   });
   if (compVol) blocks.push(`Computer environment:\n${compVol}`);
+  const connVol = formatConnectedServicesPrompt(options.connectors);
+  if (connVol) blocks.push(`Connected Antigravity services:\n${connVol}`);
   const recentWork = formatRecentWorkBrief(bot, { groups, currentThreadId, now, timezone });
   if (recentWork) blocks.push(`Recent work:\n${recentWork}`);
   blocks.push(formatTodayGuidance(now, timezone));
@@ -773,6 +780,7 @@ export function compileBotPrompt(bot, taskPrompt = '', options = {}) {
     computerModeOverride,
     hubAttached: Boolean(hubAttached || mode === 'foreground')
   });
+  const connectedServicesText = formatConnectedServicesPrompt(options.connectors);
   const todayText = formatTodayGuidance(now, tz);
 
   const rawSections = [
@@ -798,6 +806,7 @@ export function compileBotPrompt(bot, taskPrompt = '', options = {}) {
     xmlSection('recent_work', 'Recent work', recentWorkText, { volatile: true }),
     xmlSection('skills_index', 'Skills', skillLines.join('\n'), { volatile: true }),
     xmlSection('computer_environment', 'Computer & Drive', computerEnvText, { volatile: true }),
+    xmlSection('connected_services', 'Connected Antigravity services', connectedServicesText, { volatile: true }),
     xmlSection('group_context', 'Group room context', groupLines.join('\n'), { volatile: true }),
     xmlSection('recalled_context', 'Recalled context', recalledText, { volatile: true }),
     xmlSection('run_mode', 'Unattended run mode', runModeText, { volatile: true }),

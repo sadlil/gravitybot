@@ -3,7 +3,12 @@
 
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import { cleanReplyText, getCandidateBrainDirs } from '../core/index.mjs';
+import {
+  cleanReplyText,
+  getCandidateBrainDirs,
+  parseListPluginAccountsOutput,
+  recordObservedPluginAccounts
+} from '../core/index.mjs';
 
 const URL_RE = /https?:\/\/[^\s)>"'`\]]+/gi;
 const IMAGE_PATH_RE = /(?:file:\/\/)?(\/[^\s"'<>\]\)]+\.(?:png|jpg|jpeg|webp|gif|svg))/gi;
@@ -520,6 +525,7 @@ export function parseTranscriptTurns(conversationId, options = {}) {
   let current = null;
   let stepCounter = 0;
   let awaitingSubagentSpawns = 0;
+  let awaitingPluginAccounts = 0;
   let pendingNonDaemonTaskCall = false;
   const spawnedSubagentIds = new Set();
   const pendingSubagentIds = new Set();
@@ -556,6 +562,7 @@ export function parseTranscriptTurns(conversationId, options = {}) {
         }
       }
       awaitingSubagentSpawns = 0;
+      awaitingPluginAccounts = 0;
       pendingNonDaemonTaskCall = false;
       pendingSubagentIds.clear();
       pendingTaskIds.clear();
@@ -605,8 +612,18 @@ export function parseTranscriptTurns(conversationId, options = {}) {
     current.lastStepType = step.type;
 
     if (step.type === 'GENERIC') {
+      const genericContent = String(step.content || '');
+      if (awaitingPluginAccounts > 0 && genericContent.includes('Accounts connected for installed plugins:')) {
+        awaitingPluginAccounts = Math.max(0, awaitingPluginAccounts - 1);
+        try {
+          const parsedAccounts = parseListPluginAccountsOutput(genericContent);
+          if (parsedAccounts.length) recordObservedPluginAccounts(parsedAccounts);
+        } catch {
+          // ignore non-critical account cache update errors
+        }
+      }
       if (awaitingSubagentSpawns > 0) {
-        const subMatch = SUBAGENT_ID_IN_GENERIC_RE.exec(String(step.content || ''));
+        const subMatch = SUBAGENT_ID_IN_GENERIC_RE.exec(genericContent);
         if (subMatch) {
           const subId = subMatch[1].toLowerCase();
           spawnedSubagentIds.add(subId);
@@ -720,6 +737,7 @@ export function parseTranscriptTurns(conversationId, options = {}) {
       current.lastModelStepIndex = idx;
       current.retryingNotice = null;
       awaitingSubagentSpawns = 0;
+      awaitingPluginAccounts = 0;
       pendingNonDaemonTaskCall = false;
       const toolCalls = Array.isArray(step.tool_calls) ? step.tool_calls : [];
       if (toolCalls.length > 0) {
@@ -728,7 +746,9 @@ export function parseTranscriptTurns(conversationId, options = {}) {
         current.interimFinishedAt = null;
         for (const tc of toolCalls) {
           const tcName = String(tc?.name || '');
-          if (tcName === 'invoke_subagent') {
+          if (tcName === 'list_plugin_accounts') {
+            awaitingPluginAccounts += 1;
+          } else if (tcName === 'invoke_subagent') {
             awaitingSubagentSpawns++;
           } else if (tcName === 'send_message') {
             const recipient = unwrapQuotedString(tc?.args?.Recipient || tc?.args?.recipient).toLowerCase();

@@ -79,7 +79,11 @@ export function startMcpStdioServer() {
 
   const dispatch = createMcpDispatcher();
   const rl = createInterface({ input: process.stdin, terminal: false });
-  let queue = Promise.resolve();
+
+  const writeMessage = (obj) => {
+    if (!obj) return;
+    process.stdout.write(JSON.stringify(obj) + '\n');
+  };
 
   rl.on('line', (line) => {
     const trimmed = line.trim();
@@ -90,16 +94,18 @@ export function startMcpStdioServer() {
     } catch {
       return;
     }
-    queue = queue
+    // Dispatch concurrently so a slow/stalled tool call (e.g. browser or shell)
+    // never head-of-line blocks other Bots or parallel MCP calls on this server.
+    Promise.resolve()
       .then(() => dispatch(msg))
-      .then((resp) => {
-        if (resp) process.stdout.write(JSON.stringify(resp) + '\n');
-      })
+      .then((resp) => writeMessage(resp))
       .catch((err) => {
         if (msg?.id !== undefined) {
-          process.stdout.write(
-            JSON.stringify({ jsonrpc: '2.0', id: msg.id, error: { code: -32603, message: err instanceof Error ? err.message : String(err) } }) + '\n'
-          );
+          writeMessage({
+            jsonrpc: '2.0',
+            id: msg.id,
+            error: { code: -32603, message: err instanceof Error ? err.message : String(err) }
+          });
         }
       });
   });

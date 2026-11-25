@@ -4,7 +4,9 @@
 // over loopback WebSocket without requiring an Antigravity Hub window or external npm packages.
 
 import { spawn } from 'node:child_process';
+import { lookup as dnsLookup } from 'node:dns/promises';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { isIP } from 'node:net';
 import { join } from 'node:path';
 import { getBotComputerDir, getDataDir, isDryRun } from '../core/paths.mjs';
 import {
@@ -58,7 +60,84 @@ export function findChromeBinary() {
   return null;
 }
 
-export function validateBrowserUrl(rawUrl) {
+const BLOCKED_METADATA_HOSTS = new Set([
+  'metadata.google.internal',
+  'metadata.goog',
+  'metadata',
+  'instance-data'
+]);
+
+function isBlockedIpv4(ip, { allowLoopback = false } = {}) {
+  const parts = ip.split('.').map((n) => Number(n));
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
+  const [a, b] = parts;
+  if (a === 0) return true; // 0.0.0.0/8 unspecified
+  if (a === 127) return !allowLoopback; // 127.0.0.0/8 loopback
+  if (a === 10) return true; // 10.0.0.0/8 RFC1918
+  if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12 RFC1918
+  if (a === 192 && b === 168) return true; // 192.168.0.0/16 RFC1918
+  if (a === 169 && b === 254) return true; // 169.254.0.0/16 link-local & cloud metadata
+  if (a === 100 && b >= 64 && b <= 127) return true; // 100.64.0.0/10 CGNAT / Alibaba metadata
+  if (a >= 224) return true; // multicast & reserved
+  return false;
+}
+
+export function isBlockedIpAddress(rawIp, { allowLoopback = false } = {}) {
+  const cleaned = String(rawIp || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^\[|\]$/g, '')
+    .split('%')[0];
+  if (!cleaned) return true;
+
+  const ver = isIP(cleaned);
+  if (ver === 4) return isBlockedIpv4(cleaned, { allowLoopback });
+  if (ver !== 6) return false;
+
+  if (cleaned === '::' || cleaned === '0:0:0:0:0:0:0:0') return true;
+  if (cleaned === '::1' || cleaned === '0:0:0:0:0:0:0:1') return !allowLoopback;
+
+  // IPv4-mapped IPv6 dotted form: ::ffff:169.254.169.254
+  const v4Dotted = /^::ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/.exec(cleaned);
+  if (v4Dotted) return isBlockedIpv4(v4Dotted[1], { allowLoopback });
+
+  // IPv4-mapped IPv6 hex form (as normalized by WHATWG URL): ::ffff:a9fe:a9fe
+  const v4Hex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(cleaned);
+  if (v4Hex) {
+    const hi = parseInt(v4Hex[1], 16);
+    const lo = parseInt(v4Hex[2], 16);
+    const dotted = `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+    return isBlockedIpv4(dotted, { allowLoopback });
+  }
+
+  // First 16-bit group for ULA (fc00::/7, incl. AWS fd00:ec2::254), link-local (fe80::/10), multicast (ff00::/8)
+  const firstGroup = cleaned.split(':')[0] || '0';
+  const firstNum = parseInt(firstGroup, 16);
+  if (Number.isFinite(firstNum)) {
+    if ((firstNum & 0xfe00) === 0xfc00) return true; // fc00::/7 ULA
+    if ((firstNum & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
+    if ((firstNum & 0xff00) === 0xff00) return true; // ff00::/8 multicast
+  }
+  return false;
+}
+
+function getBlockedLoopbackPorts(extraPorts = []) {
+  const blocked = new Set(extraPorts.map((p) => Number(p)).filter((p) => Number.isFinite(p) && p > 0));
+  try {
+    const rtPath = getStudioBridgeRuntimePath();
+    if (existsSync(rtPath)) {
+      const info = JSON.parse(readFileSync(rtPath, 'utf-8'));
+      if (info?.port) blocked.add(Number(info.port));
+    }
+  } catch {
+    // ignore runtime file read error
+  }
+  return blocked;
+}
+
+export function validateBrowserUrl(rawUrl, { allowLoopback = false, blockedPorts = [] } = {}) {
+  const effectiveAllowLoopback =
+    Boolean(allowLoopback) || /^(1|true|yes)$/i.test(String(process.env.GRAVITYBOT_BROWSER_ALLOW_LOOPBACK || ''));
   let target = String(rawUrl || '').trim();
   if (!target) throw new Error('URL is required.');
   if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(target)) {
@@ -78,11 +157,57 @@ export function validateBrowserUrl(rawUrl) {
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     throw new Error(`Unsupported URL scheme "${parsed.protocol}" — only http:// and https:// are allowed.`);
   }
-  const host = parsed.hostname.toLowerCase();
-  if (host === '169.254.169.254' || host === 'metadata.google.internal') {
-    throw new Error('Access to cloud metadata endpoints is blocked.');
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (!host) throw new Error(`Invalid URL host: ${rawUrl}`);
+
+  if (BLOCKED_METADATA_HOSTS.has(host) || host.endsWith('.internal')) {
+    throw new Error('Access to cloud metadata or internal endpoints is blocked.');
   }
+
+  const isLocalhostName = host === 'localhost' || host.endsWith('.localhost');
+  if (isLocalhostName && !effectiveAllowLoopback) {
+    throw new Error('Access to loopback/localhost addresses is blocked.');
+  }
+
+  if (isIP(host)) {
+    if (isBlockedIpAddress(host, { allowLoopback: effectiveAllowLoopback })) {
+      throw new Error(`Access to private, loopback, or metadata IP "${host}" is blocked.`);
+    }
+  }
+
+  const isLoopbackTarget = isLocalhostName || host === '::1' || host.startsWith('127.');
+  if (isLoopbackTarget) {
+    const portNum = parsed.port ? Number(parsed.port) : parsed.protocol === 'https:' ? 443 : 80;
+    const forbiddenPorts = getBlockedLoopbackPorts(blockedPorts);
+    if (forbiddenPorts.has(portNum)) {
+      throw new Error(`Access to internal GravityBot/CDP port ${portNum} is blocked.`);
+    }
+  }
+
   return parsed.toString();
+}
+
+async function assertSafeResolvedHost(urlStr, { allowLoopback = false, blockedPorts = [] } = {}) {
+  const checked = validateBrowserUrl(urlStr, { allowLoopback, blockedPorts });
+  const effectiveAllowLoopback =
+    Boolean(allowLoopback) || /^(1|true|yes)$/i.test(String(process.env.GRAVITYBOT_BROWSER_ALLOW_LOOPBACK || ''));
+  const parsed = new URL(checked);
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (isIP(host) || host === 'localhost' || host.endsWith('.localhost')) return checked;
+
+  let records = [];
+  try {
+    records = await dnsLookup(host, { all: true });
+  } catch {
+    // Allow DNS errors to surface naturally in Chrome if unresolvable
+    return checked;
+  }
+  for (const rec of records) {
+    if (isBlockedIpAddress(rec.address, { allowLoopback: effectiveAllowLoopback })) {
+      throw new Error(`Resolved address "${rec.address}" for "${host}" is in a blocked private/loopback/metadata range.`);
+    }
+  }
+  return checked;
 }
 
 function sleep(ms) {
@@ -183,6 +308,13 @@ class CdpConnection {
     this.ws = null;
     this.seq = 0;
     this.pending = new Map();
+    this.eventHandlers = new Map();
+  }
+
+  onEvent(method, handler) {
+    if (!this.eventHandlers.has(method)) this.eventHandlers.set(method, new Set());
+    this.eventHandlers.get(method).add(handler);
+    return () => this.eventHandlers.get(method)?.delete(handler);
   }
 
   async connect(timeoutMs = 8000) {
@@ -212,6 +344,10 @@ class CdpConnection {
             clearTimeout(entry.timer);
             if (msg.error) entry.reject(new Error(msg.error.message || 'CDP error'));
             else entry.resolve(msg.result || {});
+          } else if (msg.method && this.eventHandlers.has(msg.method)) {
+            for (const fn of this.eventHandlers.get(msg.method)) {
+              try { fn(msg.params || {}); } catch {}
+            }
           }
         } catch {
           // ignore malformed CDP event
@@ -269,9 +405,10 @@ function pruneOldScreenshots(outputsDir) {
 }
 
 class BotBrowserSession {
-  constructor(botId, { forceRealChrome = false } = {}) {
+  constructor(botId, { forceRealChrome = false, allowLoopback = false } = {}) {
     this.botId = botId;
     this.forceRealChrome = Boolean(forceRealChrome);
+    this.allowLoopback = Boolean(allowLoopback);
     this.proc = null;
     this.port = 0;
     this.browserWsUrl = '';
@@ -337,8 +474,8 @@ class BotBrowserSession {
 
     const args = [
       '--headless=new',
+      '--remote-debugging-address=127.0.0.1',
       '--remote-debugging-port=0',
-      '--remote-allow-origins=*',
       `--user-data-dir=${profileDir}`,
       `--window-size=${VIEWPORT_WIDTH},${VIEWPORT_HEIGHT}`,
       `--user-agent=${cleanUa}`,
@@ -409,6 +546,30 @@ class BotBrowserSession {
 
     await this.cdp.send('Page.enable');
     await this.cdp.send('Runtime.enable');
+    // Intercept navigations and redirects at the network layer to block SSRF to internal/metadata/Studio/CDP endpoints
+    this.cdp.onEvent('Fetch.requestPaused', async (params) => {
+      const requestId = params?.requestId;
+      const reqUrl = String(params?.request?.url || '');
+      if (!requestId) return;
+      try {
+        if (reqUrl === 'about:blank' || reqUrl.startsWith('data:') || reqUrl.startsWith('blob:')) {
+          await this.cdp?.send('Fetch.continueRequest', { requestId }).catch(() => {});
+          return;
+        }
+        await assertSafeResolvedHost(reqUrl, {
+          allowLoopback: this.allowLoopback,
+          blockedPorts: this.port ? [this.port] : []
+        });
+        await this.cdp?.send('Fetch.continueRequest', { requestId }).catch(() => {});
+      } catch {
+        await this.cdp?.send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' }).catch(() => {});
+      }
+    });
+    try {
+      await this.cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*' }] });
+    } catch {
+      // ignore if Fetch domain unavailable on target
+    }
     await this.cdp.send('Emulation.setDeviceMetricsOverride', {
       width: VIEWPORT_WIDTH,
       height: VIEWPORT_HEIGHT,
@@ -576,7 +737,13 @@ class BotBrowserSession {
   }
 
   async navigate(rawUrl, ctx = {}) {
-    const url = validateBrowserUrl(rawUrl);
+    const ssrfOpts = {
+      allowLoopback: this.allowLoopback,
+      blockedPorts: this.port ? [this.port] : []
+    };
+    const url = this.isDry()
+      ? validateBrowserUrl(rawUrl, ssrfOpts)
+      : await assertSafeResolvedHost(rawUrl, ssrfOpts);
     if (this.isDry()) {
       this.dryHistory = this.dryHistory.slice(0, this.dryIdx + 1);
       this.dryHistory.push(url);
@@ -828,7 +995,16 @@ class BotBrowserSession {
   }
 
   async newTab(rawUrl = 'about:blank', ctx = {}) {
-    const url = rawUrl && rawUrl !== 'about:blank' ? validateBrowserUrl(rawUrl) : 'about:blank';
+    const ssrfOpts = {
+      allowLoopback: this.allowLoopback,
+      blockedPorts: this.port ? [this.port] : []
+    };
+    const url =
+      rawUrl && rawUrl !== 'about:blank'
+        ? this.isDry()
+          ? validateBrowserUrl(rawUrl, ssrfOpts)
+          : await assertSafeResolvedHost(rawUrl, ssrfOpts)
+        : 'about:blank';
     if (this.isDry()) {
       return url === 'about:blank' ? this.inspectPage(ctx) : this.navigate(url, ctx);
     }
@@ -930,6 +1106,8 @@ export function getBotBrowserSession(botId, options = {}) {
   if (!resolvedId) throw new Error('botId is required.');
   if (!sessions.has(resolvedId)) {
     sessions.set(resolvedId, new BotBrowserSession(resolvedId, options));
+  } else if (options.allowLoopback !== undefined) {
+    sessions.get(resolvedId).allowLoopback = Boolean(options.allowLoopback);
   }
   return sessions.get(resolvedId);
 }

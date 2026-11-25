@@ -912,6 +912,132 @@ function openShortcutsDlg() {
 }
 
 // ---------------------------------------------------------------------------
+// Antigravity Connectors Menu (next to Settings in sidebar footer)
+// ---------------------------------------------------------------------------
+
+function connectorBadgeLetter(c) {
+  const name = String(c?.displayName || c?.name || 'C').trim();
+  return name.slice(0, 1).toUpperCase();
+}
+
+function connectorKindLabel(c) {
+  if (c?.account) return c.account;
+  if (c?.kind === 'oauth_cli') return c.connected ? 'Connected · CLI' : 'Sign in via Antigravity';
+  if (c?.kind === 'mcp' || c?.kind === 'plugin_mcp') return c.connected ? 'Connected · MCP' : 'Disabled · MCP';
+  return c?.connected ? 'Connected' : 'Disabled';
+}
+
+function renderConnectorsBadge() {
+  const list = Array.isArray(snapshot?.connectors) ? snapshot.connectors : [];
+  const connectedCount = list.filter((c) => c.connected).length;
+  const dot = $('connectorsBadgeDot');
+  const countEl = $('connectorsBadgeCount');
+  const btn = $('btnOpenConnectors');
+  if (dot) dot.hidden = connectedCount === 0;
+  if (countEl) {
+    countEl.textContent = String(connectedCount);
+    countEl.hidden = connectedCount === 0;
+  }
+  if (btn) {
+    btn.title = connectedCount > 0 ? `Connectors (${connectedCount} connected)` : 'Antigravity Connectors';
+    btn.setAttribute('aria-label', connectedCount > 0 ? `Connectors, ${connectedCount} connected` : 'Connectors');
+  }
+}
+
+function renderConnectorsMenu() {
+  const menu = $('connectorsMenu');
+  if (!menu) return;
+  const list = Array.isArray(snapshot?.connectors) ? snapshot.connectors : [];
+  const connected = list.filter((c) => c.connected);
+  const needsAuth = list.filter((c) => !c.connected && c.status === 'needs_auth');
+  const disabled = list.filter((c) => c.status === 'disabled');
+
+  const renderRow = (c) => {
+    const sub = connectorKindLabel(c);
+    const statusCls = c.connected ? 'is-connected' : c.status === 'needs_auth' ? 'is-pending' : 'is-disabled';
+    let rightHtml = '';
+    if (c.connected) {
+      rightHtml = `<span class="gb-conn-pill is-connected"><span class="gb-conn-status-dot"></span>Connected</span>`;
+    } else if (c.status === 'needs_auth') {
+      rightHtml = `<button type="button" class="gb-btn gb-btn-sm gb-conn-act-btn" data-plugin-auth="${esc(c.name)}">Sign in</button>`;
+    } else if (c.canToggle) {
+      rightHtml = `<button type="button" class="gb-btn gb-btn-sm gb-conn-act-btn" data-conn-enable="${esc(c.name)}" data-conn-id="${esc(c.id)}" data-conn-kind="${esc(c.kind)}">Enable</button>`;
+    }
+    return `
+      <div class="gb-conn-row ${statusCls}">
+        <span class="gb-conn-icon" aria-hidden="true">${esc(connectorBadgeLetter(c))}</span>
+        <div class="gb-conn-meta">
+          <div class="gb-conn-name">${esc(c.displayName || c.name)}</div>
+          <div class="gb-conn-sub">${esc(sub)}</div>
+        </div>
+        ${rightHtml}
+      </div>
+    `;
+  };
+
+  menu.innerHTML = `
+    <div class="gb-conn-head">
+      <div class="gb-conn-title-row">
+        <span class="gb-conn-title">Connectors</span>
+        ${connected.length ? `<span class="gb-pill-count">${connected.length}</span>` : ''}
+      </div>
+      <button type="button" class="gb-mini-btn ${ui.connectorsLoading ? 'is-spinning' : ''}" id="btnRefreshConnectors" title="Refresh connectors" aria-label="Refresh connectors">
+        ${iconSvg('refresh', 12)}
+      </button>
+    </div>
+    <div class="gb-conn-note">Antigravity connectors work for every Bot, including Chat only.</div>
+    <div class="gb-conn-list">
+      ${
+        connected.length
+          ? `<div class="gb-menu-heading">Connected</div>${connected.map(renderRow).join('')}`
+          : `<div class="gb-conn-empty">No Antigravity connectors connected yet. Connect Gmail, Calendar, or MCP servers in Antigravity and they appear here automatically.</div>`
+      }
+      ${
+        needsAuth.length
+          ? `<div class="gb-menu-sep"></div><div class="gb-menu-heading">Installed · Needs sign-in</div>${needsAuth.map(renderRow).join('')}`
+          : ''
+      }
+      ${
+        disabled.length
+          ? `<div class="gb-menu-sep"></div><div class="gb-menu-heading">Disabled</div>${disabled.map(renderRow).join('')}`
+          : ''
+      }
+    </div>
+  `;
+}
+
+async function refreshConnectors({ silent = false } = {}) {
+  if (ui.connectorsLoading) return;
+  ui.connectorsLoading = true;
+  renderConnectorsMenu();
+  try {
+    const res = await api('/api/connectors/list');
+    if (snapshot && Array.isArray(res?.connectors)) {
+      snapshot.connectors = res.connectors;
+    }
+  } catch (err) {
+    if (!silent) showToast(err.message || 'Could not refresh connectors');
+  } finally {
+    ui.connectorsLoading = false;
+    renderConnectorsBadge();
+    renderConnectorsMenu();
+  }
+}
+
+function openConnectorsMenu() {
+  const menu = $('connectorsMenu');
+  if (!menu) return;
+  renderConnectorsMenu();
+  if (typeof menu.showPopover === 'function') {
+    try { menu.showPopover(); } catch { menu.classList.add('is-open'); }
+  } else {
+    menu.classList.add('is-open');
+  }
+  positionPopoverFallback('btnOpenConnectors', 'connectorsMenu', { openUp: true });
+  refreshConnectors({ silent: true });
+}
+
+// ---------------------------------------------------------------------------
 // Quick Search Palette (⌘K)
 // ---------------------------------------------------------------------------
 
@@ -967,6 +1093,7 @@ function buildPalette(raw) {
     if (getBots().length >= 2) items.push({ title: 'New group chat', sub: '⇧⌘N', fn: () => openNewGroupDlg() });
     items.push({ title: 'Schedules', sub: '⌘R', fn: () => openRoutinesHubDlg() });
     items.push({ title: 'Share or import team (.md)', sub: 'Playbook', fn: () => openPackageDlg() });
+    items.push({ title: 'Connectors', sub: 'Antigravity', fn: () => openConnectorsMenu() });
     items.push({ title: 'Settings', sub: '⌘,', fn: () => openSettingsDlg() });
   } else {
     for (const b of getBots()) {

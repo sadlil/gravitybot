@@ -2,7 +2,7 @@
 
 import { createServer } from 'node:http';
 import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { extname, join, resolve } from 'node:path';
+import { extname, join, resolve, sep } from 'node:path';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import {
   BOT_COLORS,
@@ -47,15 +47,33 @@ function safeTokenCompare(a, b) {
   return timingSafeEqual(bufA, bufB);
 }
 
+const MAX_JSON_BODY_BYTES = 5 * 1024 * 1024;
+
 function readJsonBody(req) {
   return new Promise((resolvePromise, rejectPromise) => {
-    let body = '';
+    const chunks = [];
+    let totalBytes = 0;
+    let settled = false;
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      rejectPromise(err);
+    };
     req.on('data', (chunk) => {
-      body += chunk;
-      if (body.length > 5 * 1024 * 1024) rejectPromise(new Error('Payload too large'));
+      if (settled) return;
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), 'utf-8');
+      totalBytes += buf.length;
+      if (totalBytes > MAX_JSON_BODY_BYTES) {
+        req.destroy();
+        fail(new Error('Payload too large'));
+        return;
+      }
+      chunks.push(buf);
     });
     req.on('end', () => {
-      const trimmed = body.trim();
+      if (settled) return;
+      settled = true;
+      const trimmed = Buffer.concat(chunks).toString('utf-8').trim();
       if (!trimmed) return resolvePromise({});
       try {
         resolvePromise(JSON.parse(trimmed));
@@ -63,7 +81,7 @@ function readJsonBody(req) {
         rejectPromise(new Error('Invalid JSON payload'));
       }
     });
-    req.on('error', rejectPromise);
+    req.on('error', fail);
   });
 }
 
@@ -119,18 +137,31 @@ export function buildBootstrapSnapshot({ forceSync = false } = {}) {
 }
 
 function isLoopbackHost(host) {
-  const normalized = String(host || '').trim().toLowerCase();
+  const normalized = String(host || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
   return normalized === '127.0.0.1' || normalized === 'localhost' || normalized === '::1';
+}
+
+function extractHostHeaderName(hostHeader) {
+  const raw = String(hostHeader || '').trim().toLowerCase();
+  if (!raw) return '';
+  if (raw.startsWith('[')) {
+    const end = raw.indexOf(']');
+    return end > 0 ? raw.slice(1, end) : raw;
+  }
+  const colon = raw.lastIndexOf(':');
+  return colon > 0 ? raw.slice(0, colon) : raw;
 }
 
 export function createStudioServer({ port, token, host, allowedOrigins } = {}) {
   const studioConfig = loadStudioConfig();
   const resolvedPort = port ?? studioConfig.port;
   const resolvedHost = String(host ?? studioConfig.host).trim() || '127.0.0.1';
-  const resolvedToken = token ?? studioConfig.token;
+  const explicitToken = String(token ?? studioConfig.token ?? '').trim();
+  const resolvedToken = explicitToken || randomBytes(24).toString('hex');
   const configuredOrigins = allowedOrigins ?? studioConfig.allowedOrigins;
   let activeHost = resolvedHost;
   const internalBridgeToken = randomBytes(18).toString('hex');
+  const embedReadToken = randomBytes(18).toString('hex');
 
   try {
     syncAllBotAgents(loadState());
@@ -209,24 +240,61 @@ export function createStudioServer({ port, token, host, allowedOrigins } = {}) {
     );
   }
 
-  function validateToken(req, urlObj) {
-    if (!resolvedToken) return true;
-    if (urlObj.pathname.startsWith('/api/webhook/')) return true;
-    const headerToken = typeof req.headers['x-sidecar-token'] === 'string' ? req.headers['x-sidecar-token'].trim() : '';
-    const queryToken = urlObj.searchParams.get('token')?.trim() || '';
-    if (safeTokenCompare(headerToken, internalBridgeToken)) return true;
-    return safeTokenCompare(headerToken, resolvedToken) || safeTokenCompare(queryToken, resolvedToken);
-  }
-
-  function applyLoopbackCors(req, res, portNum) {
-    const origin = String(req.headers.origin || '').trim();
-    if (!origin) return;
-    const allowed = new Set([`http://127.0.0.1:${portNum}`, `http://localhost:${portNum}`, ...configuredOrigins]);
+  function buildAllowedOriginSet(req, portNum) {
+    const allowed = new Set([
+      `http://127.0.0.1:${portNum}`,
+      `http://localhost:${portNum}`,
+      `http://[::1]:${portNum}`,
+      ...configuredOrigins
+    ]);
     const reqHost = String(req.headers.host || '').trim();
     if (!isLoopbackHost(activeHost) && reqHost) {
       allowed.add(`http://${reqHost}`);
       allowed.add(`https://${reqHost}`);
     }
+    return allowed;
+  }
+
+  function isValidHostHeader(req) {
+    const rawHost = String(req.headers.host || '').trim();
+    if (!rawHost) return true;
+    if (!isLoopbackHost(activeHost)) return true;
+    const hostname = extractHostHeaderName(rawHost);
+    if (isLoopbackHost(hostname)) return true;
+    for (const orig of configuredOrigins) {
+      try {
+        if (new URL(orig).hostname.toLowerCase() === hostname) return true;
+      } catch {
+        // ignore invalid configured origin
+      }
+    }
+    return false;
+  }
+
+  function validateToken(req, urlObj, method = 'GET') {
+    if (urlObj.pathname.startsWith('/api/webhook/')) return true;
+    const headerToken = typeof req.headers['x-sidecar-token'] === 'string' ? req.headers['x-sidecar-token'].trim() : '';
+    if (safeTokenCompare(headerToken, internalBridgeToken)) return true;
+    if (safeTokenCompare(headerToken, resolvedToken)) return true;
+
+    // Never accept query-string tokens on mutating POST endpoints (prevents CSRF & token-in-URL replay).
+    if (method !== 'GET') return false;
+
+    const queryToken = urlObj.searchParams.get('token')?.trim() || '';
+    if (safeTokenCompare(queryToken, resolvedToken)) return true;
+
+    // Scoped read-only embed token is ONLY accepted by /api/artifact-embed.
+    if (urlObj.pathname === '/api/artifact-embed') {
+      const embedParam = urlObj.searchParams.get('embedToken')?.trim() || '';
+      if (safeTokenCompare(embedParam, embedReadToken)) return true;
+    }
+    return false;
+  }
+
+  function applyLoopbackCors(req, res, portNum) {
+    const origin = String(req.headers.origin || '').trim();
+    if (!origin) return;
+    const allowed = buildAllowedOriginSet(req, portNum);
     if (allowed.has(origin)) {
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Vary', 'Origin');
@@ -241,8 +309,15 @@ export function createStudioServer({ port, token, host, allowedOrigins } = {}) {
       const urlObj = new URL(req.url || '/', `http://127.0.0.1:${boundPort}`);
       const method = (req.method || 'GET').toUpperCase();
 
-      applyLoopbackCors(req, res, boundPort);
       res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Referrer-Policy', 'no-referrer');
+      res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+
+      if (!isValidHostHeader(req)) {
+        return sendJson(res, 403, { error: 'Forbidden Host header' });
+      }
+
+      applyLoopbackCors(req, res, boundPort);
 
       if (method === 'OPTIONS') {
         res.writeHead(204);
@@ -265,7 +340,23 @@ export function createStudioServer({ port, token, host, allowedOrigins } = {}) {
         return sendJson(res, 200, { ok: true, routineId: routine.id, runId: run.run?.id || null });
       }
 
-      const isAuthed = validateToken(req, urlObj);
+      if (method === 'POST') {
+        const origin = String(req.headers.origin || '').trim();
+        if (origin && !buildAllowedOriginSet(req, boundPort).has(origin)) {
+          return sendJson(res, 403, { error: 'Forbidden cross-origin request' });
+        }
+        const fetchSite = String(req.headers['sec-fetch-site'] || '').trim().toLowerCase();
+        if (fetchSite === 'cross-site') {
+          return sendJson(res, 403, { error: 'Cross-site request blocked' });
+        }
+        const ct = String(req.headers['content-type'] || '').trim().toLowerCase();
+        const contentLen = Number(req.headers['content-length'] || 0);
+        if ((contentLen > 0 || ct) && !ct.startsWith('application/json')) {
+          return sendJson(res, 415, { error: 'Content-Type must be application/json' });
+        }
+      }
+
+      const isAuthed = validateToken(req, urlObj, method);
 
       if (method === 'GET') {
         if (
@@ -278,10 +369,16 @@ export function createStudioServer({ port, token, host, allowedOrigins } = {}) {
           const verifiedToken = isAuthed ? urlObj.searchParams.get('token')?.trim() || headerToken || '' : '';
           const html = renderStudioHtml({
             activeToken: verifiedToken,
+            embedToken: isAuthed ? embedReadToken : '',
             initialSnapshot: isAuthed ? buildBootstrapSnapshot() : null,
             preloadContent
           });
-          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+          res.writeHead(200, {
+            'Content-Type': 'text/html; charset=utf-8',
+            'Cache-Control': 'no-store',
+            'Content-Security-Policy':
+              "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'self';"
+          });
           res.end(html);
           return;
         }
@@ -374,8 +471,9 @@ export function createStudioServer({ port, token, host, allowedOrigins } = {}) {
           .map((d) => {
             try { return existsSync(d) ? realpathSync(d) : resolve(d); } catch { return resolve(d); }
           });
-        const inAllowed = allowedRoots.some((root) => realTarget === root || realTarget.startsWith(`${root}/`));
-        if (!inAllowed) return sendJson(res, 403, { error: 'Artifact outside allowed brain or computer directory' });
+        const inAllowed = allowedRoots.some((root) => realTarget === root || realTarget.startsWith(`${root}${sep}`));
+        const inBrowserProfile = realTarget.split(sep).includes('browser-profile');
+        if (!inAllowed || inBrowserProfile) return sendJson(res, 403, { error: 'Artifact outside allowed brain or computer directory' });
 
         const ext = extname(realTarget).toLowerCase();
         const IMAGE_MIMES = {
@@ -387,7 +485,11 @@ export function createStudioServer({ port, token, host, allowedOrigins } = {}) {
           '.svg': 'image/svg+xml; charset=utf-8'
         };
         if (IMAGE_MIMES[ext]) {
-          res.writeHead(200, { 'Content-Type': IMAGE_MIMES[ext], 'Cache-Control': 'no-store' });
+          res.writeHead(200, {
+            'Content-Type': IMAGE_MIMES[ext],
+            'Cache-Control': 'no-store',
+            'Content-Security-Policy': "default-src 'none'; script-src 'none'; object-src 'none'; style-src 'unsafe-inline'; sandbox;"
+          });
           res.end(readFileSync(realTarget));
           return;
         }
@@ -497,7 +599,7 @@ html,body{margin:0;padding:0;background:transparent;color:var(--foreground);font
     scheduler,
     start(listenPort = resolvedPort, listenHost = resolvedHost) {
       const targetHost = String(listenHost || '127.0.0.1').trim() || '127.0.0.1';
-      if (!isLoopbackHost(targetHost) && !resolvedToken) {
+      if (!isLoopbackHost(targetHost) && !explicitToken) {
         return Promise.reject(
           new Error(
             `Refusing to bind GravityBot Studio to non-loopback host "${targetHost}" without an auth token. Set ANTIGRAVITY_SIDECAR_UI_TOKEN.`
@@ -519,7 +621,7 @@ html,body{margin:0;padding:0;background:transparent;color:var(--foreground);font
             // ignore best-effort runtime file write
           }
           console.log(`[gravitybot studio] listening on http://${targetHost}:${actualPort}${isDryRun() ? ' (DRY RUN)' : ''}`);
-          resolvePromise({ server, port: actualPort, host: targetHost });
+          resolvePromise({ server, port: actualPort, host: targetHost, token: resolvedToken });
         });
       });
     },

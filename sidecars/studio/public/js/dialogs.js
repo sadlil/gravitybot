@@ -1330,7 +1330,7 @@ function openComputerWindow(botId, { manual = false } = {}) {
   ui.compWinManual = Boolean(manual);
   ui.compWinHasFrame = Boolean(b.computer?.lastScreenPath);
   ui.compWinLastFrameSrc = b.computer?.lastScreenPath
-    ? withTokenUrl(`/api/artifact-embed?path=${encodeURIComponent(b.computer.lastScreenPath)}`)
+    ? withEmbedTokenUrl(`/api/artifact-embed?path=${encodeURIComponent(b.computer.lastScreenPath)}`)
     : '';
   ui.compWinMaskInput = false;
   ui.compWinView = null;
@@ -1371,7 +1371,7 @@ function renderComputerWindow() {
   const pendingTko = (snapshot?.takeovers || []).find((tk) => tk.botId === bot.id && tk.status === 'pending');
   const frameSrc =
     ui.compWinLastFrameSrc ||
-    (comp.lastScreenPath ? withTokenUrl(`/api/artifact-embed?path=${encodeURIComponent(comp.lastScreenPath)}`) : '');
+    (comp.lastScreenPath ? withEmbedTokenUrl(`/api/artifact-embed?path=${encodeURIComponent(comp.lastScreenPath)}`) : '');
   const recentCmds = Array.isArray(comp.recentCommands) ? comp.recentCommands.slice(-12) : [];
   const latestCmd = recentCmds.at(-1) || null;
   const hasRunningCmd = Boolean(latestCmd?.status === 'running');

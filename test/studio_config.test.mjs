@@ -30,3 +30,19 @@ test('createStudioServer refuses non-loopback host without auth token', async ()
     await studio.stop();
   }
 });
+
+test('createStudioServer auto-generates an ephemeral token on loopback when no token is provided', async () => {
+  const studio = createStudioServer({ host: '127.0.0.1', port: 0, token: '' });
+  try {
+    const info = await studio.start();
+    assert.ok(info.token && info.token.length >= 32);
+    const unauth = await fetch(`http://127.0.0.1:${info.port}/api/version`);
+    assert.equal(unauth.status, 401);
+    const authed = await fetch(`http://127.0.0.1:${info.port}/api/version`, {
+      headers: { 'X-Sidecar-Token': info.token }
+    });
+    assert.equal(authed.status, 200);
+  } finally {
+    await studio.stop();
+  }
+});

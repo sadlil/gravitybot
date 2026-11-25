@@ -265,13 +265,14 @@ function renderChatHead() {
 function resolveComputerFrameUrl(bot) {
   if (!bot) return '';
   if (ui.miniCompFrames?.[bot.id]) return ui.miniCompFrames[bot.id];
+  const signUrl = typeof withEmbedTokenUrl === 'function' ? withEmbedTokenUrl : withTokenUrl;
   const pendingTko = (snapshot?.takeovers || []).find((tk) => tk.botId === bot.id && tk.status === 'pending' && tk.screenshotPath);
   if (pendingTko?.screenshotPath) {
-    return withTokenUrl(`/api/artifact-embed?path=${encodeURIComponent(pendingTko.screenshotPath)}`);
+    return signUrl(`/api/artifact-embed?path=${encodeURIComponent(pendingTko.screenshotPath)}`);
   }
   const frames = Array.isArray(bot.computer?.screenHistory) ? bot.computer.screenHistory : [];
   const lastPath = frames.at(-1)?.path || bot.computer?.lastScreenPath || '';
-  return lastPath ? withTokenUrl(`/api/artifact-embed?path=${encodeURIComponent(lastPath)}`) : '';
+  return lastPath ? signUrl(`/api/artifact-embed?path=${encodeURIComponent(lastPath)}`) : '';
 }
 
 function isBotActivelyUsingComputer(bot, { activity = null, overrideMode = null } = {}) {
@@ -496,7 +497,7 @@ function renderTakeoverCard(m) {
   const statusLabel = pending ? 'Waiting for you' : tk.status === 'dismissed' ? 'Dismissed' : 'Completed';
   const statusCls = pending ? 'pending' : tk.status === 'dismissed' ? 'denied' : 'allowed';
   const shotUrl = tk.screenshotPath
-    ? withTokenUrl(`/api/artifact-embed?path=${encodeURIComponent(tk.screenshotPath)}`)
+    ? (typeof withEmbedTokenUrl === 'function' ? withEmbedTokenUrl : withTokenUrl)(`/api/artifact-embed?path=${encodeURIComponent(tk.screenshotPath)}`)
     : '';
   const convId = tk.conversationId && !String(tk.conversationId).startsWith('dry_') ? tk.conversationId : '';
 

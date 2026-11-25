@@ -45,7 +45,8 @@ export function loadPreloadJs() {
     const headers = new Headers(options.headers || {});
     if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
     if (token) headers.set('X-Sidecar-Token', token);
-    return fetch(withTokenUrl(url), { ...options, headers });
+    const method = String(options.method || 'GET').toUpperCase();
+    return fetch(method === 'GET' ? withTokenUrl(url) : url, { ...options, headers });
   }
   window.sidecar = {
     fetch: secureFetch,
@@ -69,7 +70,7 @@ export function readStudioCss() {
   return readFileSync(join(getStudioPublicDir(), 'styles.css'), 'utf-8');
 }
 
-export function renderStudioHtml({ activeToken, initialSnapshot, preloadContent }) {
+export function renderStudioHtml({ activeToken, embedToken = '', initialSnapshot, preloadContent }) {
   let rawHtml = readFileSync(join(getStudioPublicDir(), 'index.html'), 'utf-8');
   const css = readStudioCss();
   const appJs = bundleStudioJs();
@@ -84,6 +85,7 @@ export function renderStudioHtml({ activeToken, initialSnapshot, preloadContent 
     `<style id="gravitybot-inline-styles">\n${css}\n</style>`,
     `<script id="gravitybot-inline-config">`,
     `window.__SIDECAR_TOKEN__ = ${safeJson(activeToken)};`,
+    `window.__EMBED_TOKEN__ = ${safeJson(embedToken)};`,
     `window.__INITIAL_BOOTSTRAP__ = ${safeJson(initialSnapshot)};`,
     `</script>`,
     `<script id="gravitybot-inline-preload">\n${preloadContent}\n</script>`,

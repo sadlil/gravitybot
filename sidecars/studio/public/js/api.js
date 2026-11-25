@@ -57,6 +57,15 @@ function withTokenUrl(path) {
   return `${path}${path.includes('?') ? '&' : '?'}token=${encodeURIComponent(token)}`;
 }
 
+function withEmbedTokenUrl(path) {
+  const embedTok = window.__EMBED_TOKEN__ || '';
+  if (embedTok) {
+    if (path.includes('embedToken=')) return path;
+    return `${path}${path.includes('?') ? '&' : '?'}embedToken=${encodeURIComponent(embedTok)}`;
+  }
+  return withTokenUrl(path);
+}
+
 async function api(path, body = null) {
   const method = body === null ? 'GET' : 'POST';
   const fetcher = window.sidecar?.fetch || window.fetch.bind(window);
@@ -71,7 +80,8 @@ async function api(path, body = null) {
     opts.body = JSON.stringify(body);
   }
   try {
-    const res = await fetcher(withTokenUrl(path), opts);
+    const targetUrl = method === 'GET' ? withTokenUrl(path) : path;
+    const res = await fetcher(targetUrl, opts);
     const data = await res.json().catch(() => ({}));
     if (!res.ok || data.error) throw new Error(data.error || `Request failed (${res.status})`);
     if (data.snapshot) applySnapshot(data.snapshot);

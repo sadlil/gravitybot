@@ -19,6 +19,7 @@ import {
   writeFileSync
 } from 'node:fs';
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
+import { homedir } from 'node:os';
 import {
   COMPUTER_MODE_LABELS,
   COMPUTER_MODES,
@@ -32,6 +33,7 @@ import {
   getCandidateBrainDirs,
   getComputerRootDir,
   getConversationBrowserSandboxDirs,
+  getDataDir,
   getSharedComputerDir,
   isDryRun
 } from '../core/paths.mjs';
@@ -89,9 +91,166 @@ export function makeDefaultComputer(mode = 'workspace') {
     visitedOrigins: [],
     blockedOrigins: [],
     allowedPaths: [],
+    mountedDirs: [],
     hostConsentGrantedAt: null,
     containerTarget: null
   };
+}
+
+const BLOCKED_MOUNT_SYSTEM_ROOTS = [
+  '/etc',
+  '/private/etc',
+  '/proc',
+  '/dev',
+  '/sys',
+  '/boot',
+  '/root',
+  '/run',
+  '/var',
+  '/private/var',
+  '/usr',
+  '/bin',
+  '/sbin',
+  '/lib',
+  '/lib64'
+];
+
+export function expandHostDirInput(rawPath) {
+  const trimmed = String(rawPath || '').trim();
+  if (!trimmed || trimmed.includes('\0')) return '';
+  if (trimmed === '~') return resolve(homedir());
+  if (trimmed.startsWith('~/') || trimmed.startsWith('~\\')) {
+    return resolve(homedir(), trimmed.slice(2));
+  }
+  return resolve(trimmed);
+}
+
+function resolveCanonicalMountPath(absPath) {
+  const resolved = resolve(absPath);
+  if (existsSync(resolved)) {
+    try {
+      return realpathSync(resolved);
+    } catch {
+      return resolved;
+    }
+  }
+  let cur = resolved;
+  const tail = [];
+  for (;;) {
+    if (existsSync(cur)) {
+      try {
+        const realBase = realpathSync(cur);
+        return tail.length ? join(realBase, ...tail.reverse()) : realBase;
+      } catch {
+        return resolved;
+      }
+    }
+    const parent = dirname(cur);
+    if (parent === cur) return resolved;
+    tail.push(basename(cur));
+    cur = parent;
+  }
+}
+
+function isSameOrChildPath(target, root) {
+  return target === root || target.startsWith(`${root}${sep}`);
+}
+
+export function isBlockedMountPath(absPath) {
+  const raw = String(absPath || '');
+  if (!raw || raw.includes('\0')) return true;
+  const resolved = resolve(raw);
+  const canonical = resolveCanonicalMountPath(resolved);
+  if (canonical === '/' || resolved === '/' || /^[a-zA-Z]:[\\/]?$/.test(canonical)) {
+    return true;
+  }
+  const homeRaw = resolve(homedir());
+  const homeCanonical = resolveCanonicalMountPath(homeRaw);
+  if (resolved === homeRaw || canonical === homeCanonical) {
+    return true;
+  }
+  for (const sysRoot of BLOCKED_MOUNT_SYSTEM_ROOTS) {
+    const sysCanonical = resolveCanonicalMountPath(sysRoot);
+    if (isSameOrChildPath(resolved, sysRoot) || isSameOrChildPath(canonical, sysCanonical)) {
+      return true;
+    }
+  }
+  const sensitiveDirs = [
+    join(homeRaw, '.ssh'),
+    join(homeRaw, '.gnupg'),
+    join(homeRaw, '.aws'),
+    join(homeRaw, '.kube'),
+    join(homeRaw, '.docker'),
+    join(homeRaw, '.config', 'gcloud'),
+    join(homeRaw, '.gemini'),
+    getDataDir(),
+    getComputerRootDir()
+  ];
+  for (const dir of sensitiveDirs) {
+    const dirResolved = resolve(dir);
+    const dirCanonical = resolveCanonicalMountPath(dirResolved);
+    if (isSameOrChildPath(resolved, dirResolved) || isSameOrChildPath(canonical, dirCanonical)) {
+      return true;
+    }
+  }
+  // Reject ancestors of any protected path (e.g. /home, /Users, ~/.config, /private)
+  const protectedAncestors = [homeRaw, ...BLOCKED_MOUNT_SYSTEM_ROOTS, ...sensitiveDirs];
+  for (const dir of protectedAncestors) {
+    const dirResolved = resolve(dir);
+    const dirCanonical = resolveCanonicalMountPath(dirResolved);
+    if (isSameOrChildPath(dirResolved, resolved) || isSameOrChildPath(dirCanonical, canonical)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function normalizeMountedDirs(rawList, { strict = false } = {}) {
+  const items = Array.isArray(rawList) ? rawList : rawList !== undefined && rawList !== null ? [rawList] : [];
+  const byPath = new Map();
+
+  for (const item of items) {
+    const rawPath = typeof item === 'string' ? item : item && typeof item === 'object' ? item.path : '';
+    if (String(rawPath || '').includes('\0')) {
+      if (strict) throw new Error('Invalid folder path.');
+      continue;
+    }
+    const expanded = expandHostDirInput(rawPath);
+    if (!expanded) {
+      if (strict) throw new Error('Mounted folder path cannot be empty.');
+      continue;
+    }
+    if (isBlockedMountPath(expanded)) {
+      if (strict) throw new Error(`Protected directory cannot be mounted: ${expanded}`);
+      continue;
+    }
+    if (strict) {
+      if (!existsSync(expanded)) {
+        throw new Error(`Folder not found: ${expanded}`);
+      }
+      let st;
+      try {
+        st = statSync(expanded);
+      } catch {
+        throw new Error(`Unable to inspect folder: ${expanded}`);
+      }
+      if (!st.isDirectory()) {
+        throw new Error(`Mounted path must be a folder: ${expanded}`);
+      }
+    }
+
+    const rawAccess =
+      typeof item === 'object' && item !== null ? String(item.access || '').trim().toLowerCase() : 'rw';
+    const access = rawAccess === 'ro' || rawAccess === 'readonly' || rawAccess === 'read-only' ? 'ro' : 'rw';
+    // Last-wins deduplication by expanded path so re-submitting with a new access mode updates cleanly
+    byPath.set(expanded, { path: expanded, access });
+  }
+
+  const out = Array.from(byPath.values());
+  if (strict && out.length > 20) {
+    throw new Error('Up to 20 mounted folders are supported per Bot.');
+  }
+  return out.slice(0, 20);
 }
 
 export function normalizeAllowedPaths(rawPaths) {
@@ -153,6 +312,7 @@ export function normalizeBotComputer(raw) {
     visitedOrigins: toStringList(src.visitedOrigins).slice(-20),
     blockedOrigins: toStringList(src.blockedOrigins).slice(-12),
     allowedPaths: normalizeAllowedPaths(src.allowedPaths),
+    mountedDirs: normalizeMountedDirs(src.mountedDirs, { strict: false }),
     hostConsentGrantedAt:
       typeof src.hostConsentGrantedAt === 'string' && src.hostConsentGrantedAt.trim() ? src.hostConsentGrantedAt.trim() : null,
     containerTarget:
@@ -203,6 +363,10 @@ export function configureBotComputer(botId, patch = {}) {
 
     if (patch.allowedPaths !== undefined) {
       bot.computer.allowedPaths = normalizeAllowedPaths(patch.allowedPaths);
+    }
+
+    if (patch.mountedDirs !== undefined) {
+      bot.computer.mountedDirs = normalizeMountedDirs(patch.mountedDirs, { strict: true });
     }
 
     if (patch.grantHostConsent === true) {

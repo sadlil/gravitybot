@@ -283,6 +283,7 @@ export function normalizeState(state) {
         visitedOrigins: [],
         blockedOrigins: [],
         allowedPaths: [],
+        mountedDirs: [],
         hostConsentGrantedAt: null,
         containerTarget: null
       };
@@ -297,6 +298,12 @@ export function normalizeState(state) {
       b.computer.visitedOrigins = toStringList(b.computer.visitedOrigins).slice(-20);
       b.computer.blockedOrigins = toStringList(b.computer.blockedOrigins).slice(-12);
       b.computer.allowedPaths = toStringList(b.computer.allowedPaths).slice(0, 20);
+      b.computer.mountedDirs = Array.isArray(b.computer.mountedDirs)
+        ? b.computer.mountedDirs
+            .filter((m) => m && typeof m === 'object' && typeof m.path === 'string' && m.path.trim())
+            .slice(0, 20)
+            .map((m) => ({ path: m.path.trim(), access: m.access === 'ro' ? 'ro' : 'rw' }))
+        : [];
       if (b.computer.hostConsentGrantedAt === undefined) b.computer.hostConsentGrantedAt = null;
       if (b.computer.containerTarget === undefined) b.computer.containerTarget = null;
     }

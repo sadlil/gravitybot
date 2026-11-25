@@ -373,6 +373,18 @@ export function buildMcpTools() {
             items: { type: 'string' },
             description: 'Optional list of approved local directories when mode is "host".'
           },
+          mountedDirs: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                path: { type: 'string', description: 'Absolute host folder path to mount into the sandbox.' },
+                access: { type: 'string', enum: ['rw', 'ro'], description: 'Mount access: "rw" (read-write) or "ro" (read-only).' }
+              },
+              required: ['path']
+            },
+            description: 'Optional list of extra host directories mounted into the Bot Computer sandbox.'
+          },
           containerTarget: {
             type: ['string', 'null'],
             description: 'Optional container/SSH target (e.g. "docker:devbox", "podman:bot", "ssh:my-vps") when mode is "container".'
@@ -403,6 +415,7 @@ export function buildMcpTools() {
         const { state, result } = configureBotComputer(args.botId, {
           mode: args.mode,
           allowedPaths: args.allowedPaths,
+          mountedDirs: args.mountedDirs,
           containerTarget: args.containerTarget
         });
         const label = COMPUTER_MODE_LABELS[result.computer.mode] || result.computer.mode;
@@ -509,7 +522,10 @@ export function buildMcpTools() {
         properties: {
           botId: { type: 'string', description: 'Bot ID or name owning this Bot Computer.' },
           command: { type: 'string', description: 'Shell command to run inside the Bot Computer sandbox.' },
-          cwd: { type: 'string', description: 'Optional relative subfolder inside the selected drive (default: drive root).' },
+          cwd: {
+            type: 'string',
+            description: 'Optional relative subfolder inside the selected drive or an absolute path inside a mounted directory (default: drive root).'
+          },
           scope: {
             type: 'string',
             enum: ['bot', 'shared'],

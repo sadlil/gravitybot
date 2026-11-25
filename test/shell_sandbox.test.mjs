@@ -1,14 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { setupTestEnv } from './helpers.mjs';
 
 const env = setupTestEnv('gb-shell-sandbox-');
 test.after(() => env.cleanup());
 
-const { upsertBot, getBotComputerDir, getSharedComputerDir, loadState, configureBotComputer } = await import('../src/store/index.mjs');
+const { getDataDir } = await import('../src/core/paths.mjs');
+
+const {
+  compileBotPrompt,
+  configureBotComputer,
+  getBotComputerDir,
+  getComputerRootDir,
+  getSharedComputerDir,
+  loadState,
+  upsertBot
+} = await import('../src/store/index.mjs');
+const { evaluateToolCall } = await import('../src/approvals/index.mjs');
 const { buildMcpTools } = await import('../src/mcp/tools.mjs');
 const {
   buildLinuxBwrapArgs,
@@ -426,4 +437,369 @@ test('MCP server prioritizes authenticated conversationId, blocks cross-bot comp
   assert.equal(bgCrossProfile.result.isError, true);
   assert.match(bgCrossProfile.result.content[0].text, /explicit user approval/);
 });
+
+test('mountedDirs validation rejects blocked/non-existent paths, keeps only extra mounts, and extends bwrap/seatbelt/PATH', () => {
+  const { result: bot } = upsertBot({ name: 'MountSpecBot' });
+  assert.deepEqual(bot.computer.mountedDirs, []);
+
+  const rwDir = mkdtempSync(join(env.root, 'mount-rw-'));
+  const roDir = mkdtempSync(join(env.root, 'mount-ro-'));
+  const binDir = join(env.root, 'custom-tools', 'bin');
+  mkdirSync(binDir, { recursive: true });
+  const sampleFile = join(rwDir, 'not-a-dir.txt');
+  writeFileSync(sampleFile, 'hello', 'utf-8');
+
+  // Accepts valid rw and ro directories
+  const configured = configureBotComputer(bot.id, {
+    mountedDirs: [
+      { path: rwDir, access: 'rw' },
+      { path: roDir, access: 'ro' },
+      { path: binDir, access: 'ro' }
+    ]
+  });
+  assert.equal(configured.result.computer.mountedDirs.length, 3);
+  assert.deepEqual(configured.result.computer.mountedDirs, [
+    { path: rwDir, access: 'rw' },
+    { path: roDir, access: 'ro' },
+    { path: binDir, access: 'ro' }
+  ]);
+  // Default system paths like /usr or /bin are never stored in mountedDirs
+  assert.equal(configured.result.computer.mountedDirs.some((m) => m.path === '/usr' || m.path === '/bin'), false);
+
+  // Prompt mentions mounted directories
+  const promptText = compileBotPrompt(configured.result.bot, 'hello', { mode: 'foreground' }).text;
+  assert.match(promptText, new RegExp(rwDir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  assert.match(promptText, /\(read-only\)/);
+
+  // Rejects missing paths, files, null bytes, blocked paths, ancestors of protected paths, and symlinks to blocked paths
+  assert.throws(() => configureBotComputer(bot.id, { mountedDirs: [join(env.root, 'does-not-exist')] }), /Folder not found/);
+  assert.throws(() => configureBotComputer(bot.id, { mountedDirs: [sampleFile] }), /must be a folder/);
+  assert.throws(() => configureBotComputer(bot.id, { mountedDirs: [`${rwDir}\0evil`] }), /Invalid folder path/);
+  for (const blocked of [
+    '/',
+    '/etc',
+    '/run',
+    homedir(),
+    dirname(homedir()),
+    join(homedir(), '.ssh'),
+    join(homedir(), '.docker'),
+    join(homedir(), '.gemini'),
+    join(homedir(), '.config'),
+    getDataDir(),
+    env.root,
+    getComputerRootDir()
+  ]) {
+    assert.throws(
+      () => configureBotComputer(bot.id, { mountedDirs: [blocked] }),
+      /Protected directory/,
+      `Expected ${blocked} to be rejected as Protected directory`
+    );
+  }
+  const blockedSymlink = join(env.root, 'link-to-data');
+  symlinkSync(getDataDir(), blockedSymlink);
+  assert.throws(() => configureBotComputer(bot.id, { mountedDirs: [blockedSymlink] }), /Protected directory/);
+
+  // Last-wins deduplication on normalized path (e.g. trailing slash + changed access)
+  const deduped = configureBotComputer(bot.id, {
+    mountedDirs: [
+      { path: rwDir, access: 'ro' },
+      { path: `${rwDir}/`, access: 'rw' }
+    ]
+  });
+  assert.deepEqual(deduped.result.computer.mountedDirs, [{ path: rwDir, access: 'rw' }]);
+
+  // Exceeding 20 mounts throws in strict mode
+  const tooMany = [];
+  for (let i = 0; i < 21; i += 1) {
+    const d = join(env.root, `many-mount-${i}`);
+    mkdirSync(d, { recursive: true });
+    tooMany.push({ path: d, access: 'ro' });
+  }
+  assert.throws(() => configureBotComputer(bot.id, { mountedDirs: tooMany }), /Up to 20 mounted folders/);
+
+  // Restore original 3 mounts for subsequent checks
+  configureBotComputer(bot.id, {
+    mountedDirs: [
+      { path: rwDir, access: 'rw' },
+      { path: roDir, access: 'ro' },
+      { path: binDir, access: 'ro' }
+    ]
+  });
+
+  // Nested ro inside rw: bwrap binds parent before child regardless of input order; Seatbelt denies write on nested ro
+  const nestedRoDir = join(rwDir, 'locked-sub');
+  mkdirSync(nestedRoDir, { recursive: true });
+  const nestedArgs = buildLinuxBwrapArgs({
+    command: 'pwd',
+    botRoot: '/tmp/bot-a',
+    sharedRoot: '/tmp/shared',
+    sandboxTmpDir: '/tmp/bot-a/.tmp',
+    cwd: rwDir,
+    existingSystemPaths: ['/usr', '/bin'],
+    extraMounts: [
+      { path: nestedRoDir, access: 'ro' },
+      { path: rwDir, access: 'rw' }
+    ]
+  });
+  const realRwForOrder = realpathSync(rwDir);
+  const realNestedRo = realpathSync(nestedRoDir);
+  const parentPos = nestedArgs.indexOf(realRwForOrder);
+  const childPos = nestedArgs.indexOf(realNestedRo);
+  assert.ok(parentPos > 0 && childPos > parentPos, 'Parent rw mount must be emitted before nested ro mount in bwrap');
+  assert.equal(nestedArgs[parentPos - 1], '--bind');
+  assert.equal(nestedArgs[childPos - 1], '--ro-bind');
+
+  const nestedSbpl = buildMacosSeatbeltProfile({
+    botRoot: '/tmp/bot-a',
+    sharedRoot: '/tmp/shared',
+    sandboxTmpDir: '/tmp/bot-a/.tmp',
+    extraMounts: [
+      { path: rwDir, access: 'rw' },
+      { path: nestedRoDir, access: 'ro' }
+    ]
+  });
+  assert.match(nestedSbpl, new RegExp(`\\(deny file-write\\* \\(subpath "${escapeSbplString(realNestedRo)}"\\)\\)`));
+
+  // buildLinuxBwrapArgs emits --bind / --ro-bind
+  const extraMounts = [
+    { path: rwDir, access: 'rw' },
+    { path: roDir, access: 'ro' },
+    { path: binDir, access: 'ro' }
+  ];
+  const bwrapArgs = buildLinuxBwrapArgs({
+    command: 'pwd',
+    botRoot: '/tmp/bot-a',
+    sharedRoot: '/tmp/shared',
+    sandboxTmpDir: '/tmp/bot-a/.tmp',
+    cwd: rwDir,
+    existingSystemPaths: ['/usr', '/bin'],
+    extraMounts
+  });
+  const realRw = realpathSync(rwDir);
+  const realRo = realpathSync(roDir);
+  const rwBindIdx = bwrapArgs.indexOf(realRw);
+  assert.ok(rwBindIdx > 0);
+  assert.equal(bwrapArgs[rwBindIdx - 1], '--bind');
+  const roBindIdx = bwrapArgs.indexOf(realRo);
+  assert.ok(roBindIdx > 0);
+  assert.equal(bwrapArgs[roBindIdx - 1], '--ro-bind');
+
+  // buildMacosSeatbeltProfile emits rw and ro subpath rules
+  const sbpl = buildMacosSeatbeltProfile({
+    botRoot: '/tmp/bot-a',
+    sharedRoot: '/tmp/shared',
+    sandboxTmpDir: '/tmp/bot-a/.tmp',
+    extraMounts
+  });
+  assert.match(sbpl, new RegExp(`\\(allow file-read\\* file-write\\* \\(subpath "${escapeSbplString(realRw)}"\\)\\)`));
+  assert.match(sbpl, new RegExp(`\\(allow file-read\\* \\(subpath "${escapeSbplString(realRo)}"\\)\\)`));
+
+  // buildSanitizedEnv prepends mounted .../bin dirs to PATH
+  const sanitized = buildSanitizedEnv({
+    botId: bot.id,
+    botRoot: '/tmp/bot-a',
+    sharedRoot: '/tmp/shared',
+    sandboxTmpDir: '/tmp/bot-a/.tmp',
+    extraMounts,
+    platform: 'linux',
+    baseEnv: { PATH: '/usr/bin:/bin' }
+  });
+  assert.equal(sanitized.PATH.split(':')[0], realpathSync(binDir));
+
+  // Auto-Review policy asks approval when Bot attempts to add mounts or upgrade ro -> rw
+  const latestBot = loadState().bots.find((b) => b.id === bot.id);
+  const newDir = mkdtempSync(join(env.root, 'mount-new-'));
+  assert.equal(
+    evaluateToolCall({
+      state: loadState(),
+      bot: latestBot,
+      toolCall: { name: 'bot_computer_configure', args: { botId: bot.id, mountedDirs: [...extraMounts, { path: newDir, access: 'ro' }] } }
+    }).verdict,
+    'ask'
+  );
+  assert.equal(
+    evaluateToolCall({
+      state: loadState(),
+      bot: latestBot,
+      toolCall: { name: 'bot_computer_configure', args: { botId: bot.id, mountedDirs: [{ path: roDir, access: 'rw' }] } }
+    }).verdict,
+    'ask'
+  );
+  // Removing or keeping existing mounts without escalation is allowed
+  assert.equal(
+    evaluateToolCall({
+      state: loadState(),
+      bot: latestBot,
+      toolCall: { name: 'bot_computer_configure', args: { botId: bot.id, mountedDirs: [{ path: roDir, access: 'ro' }] } }
+    }).verdict,
+    'allow'
+  );
+
+  // Auto-Review policy for write_file / edit_file in workspace mode with rw, nested ro, and symlink escapes
+  const nestedRoForPolicy = join(rwDir, 'policy-ro-sub');
+  mkdirSync(nestedRoForPolicy, { recursive: true });
+  const outsideForPolicy = mkdtempSync(join(env.root, 'outside-policy-'));
+  const escapeLink = join(rwDir, 'escape-link');
+  symlinkSync(outsideForPolicy, escapeLink);
+  configureBotComputer(bot.id, {
+    mountedDirs: [
+      { path: rwDir, access: 'rw' },
+      { path: nestedRoForPolicy, access: 'ro' }
+    ]
+  });
+  const policyBot = loadState().bots.find((b) => b.id === bot.id);
+  const policyState = loadState();
+  assert.equal(
+    evaluateToolCall({
+      state: policyState,
+      bot: policyBot,
+      toolCall: { name: 'write_file', args: { Path: join(rwDir, 'ok.txt') } }
+    }).verdict,
+    'allow'
+  );
+  assert.equal(
+    evaluateToolCall({
+      state: policyState,
+      bot: policyBot,
+      toolCall: { name: 'edit_file', args: { Path: join(nestedRoForPolicy, 'locked.txt') } }
+    }).verdict,
+    'ask'
+  );
+  assert.equal(
+    evaluateToolCall({
+      state: policyState,
+      bot: policyBot,
+      toolCall: { name: 'write_file', args: { Path: join(escapeLink, 'escaped.txt') } }
+    }).verdict,
+    'ask'
+  );
+});
+
+test(
+  'Linux bwrap enforces extra rw/ro mounted directories and blocks unmounted host folders',
+  { skip: process.platform !== 'linux' || detectSandboxBackend().backend !== 'linux-bwrap' },
+  async () => {
+    const base = mkdtempSync(join(tmpdir(), 'gb-bwrap-mounts-'));
+    const rwDir = join(base, 'rw-workspace');
+    const roDir = join(base, 'ro-reference');
+    const unmountedDir = join(base, 'secret-unmounted');
+    const binDir = join(base, 'tools', 'bin');
+    mkdirSync(rwDir, { recursive: true });
+    mkdirSync(roDir, { recursive: true });
+    mkdirSync(unmountedDir, { recursive: true });
+    mkdirSync(binDir, { recursive: true });
+
+    writeFileSync(join(rwDir, 'input.txt'), 'initial-rw', 'utf-8');
+    writeFileSync(join(roDir, 'readme.txt'), 'read-only-data', 'utf-8');
+    writeFileSync(join(unmountedDir, 'secret.txt'), 'UNMOUNTED_SECRET', 'utf-8');
+    writeFileSync(join(binDir, 'hello-mount'), '#!/bin/sh\necho "tool-from-mounted-bin"\n', { mode: 0o755 });
+
+    try {
+      const { result: bot } = upsertBot({ name: 'BwrapMountBot' });
+      configureBotComputer(bot.id, {
+        mountedDirs: [
+          { path: rwDir, access: 'rw' },
+          { path: roDir, access: 'ro' },
+          { path: binDir, access: 'ro' }
+        ]
+      });
+
+      // 1. Read, write, and invoke binary from mounted .../bin using cwd inside rwDir
+      const rwRes = await runSandboxedBotCommand(
+        {
+          botId: bot.id,
+          cwd: rwDir,
+          command: 'cat input.txt && echo "written-inside-rw" > output.txt && hello-mount'
+        },
+        { forceReal: true }
+      );
+      assert.equal(rwRes.ok, true, `Expected bwrap rw command to pass, stderr: ${rwRes.stderr}`);
+      assert.equal(rwRes.backend, 'linux-bwrap');
+      assert.match(rwRes.stdout, /initial-rw/);
+      assert.match(rwRes.stdout, /tool-from-mounted-bin/);
+      assert.equal(readFileSync(join(rwDir, 'output.txt'), 'utf-8').trim(), 'written-inside-rw');
+
+      // 2. Reading inside roDir succeeds, writing inside roDir fails
+      const roRead = await runSandboxedBotCommand(
+        { botId: bot.id, cwd: roDir, command: 'cat readme.txt' },
+        { forceReal: true }
+      );
+      assert.equal(roRead.ok, true, `Expected roDir read to pass, stderr: ${roRead.stderr}`);
+      assert.match(roRead.stdout, /read-only-data/);
+
+      const roWrite = await runSandboxedBotCommand(
+        { botId: bot.id, cwd: roDir, command: 'echo nope > blocked.txt' },
+        { forceReal: true }
+      );
+      assert.equal(roWrite.ok, false);
+      assert.equal(existsSync(join(roDir, 'blocked.txt')), false);
+
+      // 3. Reading unmounted host folder fails inside bwrap, and cwd to unmounted folder is rejected
+      const unmountedRead = await runSandboxedBotCommand(
+        { botId: bot.id, command: `cat "${join(unmountedDir, 'secret.txt')}"` },
+        { forceReal: true }
+      );
+      assert.equal(unmountedRead.ok, false);
+      assert.doesNotMatch(unmountedRead.stdout, /UNMOUNTED_SECRET/);
+
+      await assert.rejects(
+        () => runSandboxedBotCommand({ botId: bot.id, cwd: unmountedDir, command: 'pwd' }, { forceReal: true }),
+        /inside the Bot Computer drive or a mounted directory/
+      );
+
+      // 4. Per-Bot isolation: a peer Bot without the mount cannot see rwDir
+      const { result: peerBot } = upsertBot({ name: 'BwrapPeerBot' });
+      const peerRead = await runSandboxedBotCommand(
+        { botId: peerBot.id, command: `cat "${join(rwDir, 'input.txt')}"` },
+        { forceReal: true }
+      );
+      assert.equal(peerRead.ok, false);
+      assert.doesNotMatch(peerRead.stdout, /initial-rw/);
+
+      // 5. cwd edge cases: '..' traversal, non-existent cwd in ro mount (must not create dir), existing file as cwd
+      await assert.rejects(
+        () => runSandboxedBotCommand({ botId: bot.id, cwd: join(rwDir, '..', 'secret-unmounted'), command: 'pwd' }, { forceReal: true }),
+        /inside the Bot Computer drive or a mounted directory/
+      );
+
+      const missingRoSub = join(roDir, 'must-not-be-created');
+      await assert.rejects(
+        () => runSandboxedBotCommand({ botId: bot.id, cwd: missingRoSub, command: 'pwd' }, { forceReal: true }),
+        /does not exist inside read-only/
+      );
+      assert.equal(existsSync(missingRoSub), false);
+
+      await assert.rejects(
+        () => runSandboxedBotCommand({ botId: bot.id, cwd: join(rwDir, 'input.txt'), command: 'pwd' }, { forceReal: true }),
+        /Working directory is not a folder/
+      );
+
+      // 6. Nested ro mount inside rw mount enforces read-only in live bwrap
+      const nestedRo = join(rwDir, 'nested-ro');
+      mkdirSync(nestedRo, { recursive: true });
+      writeFileSync(join(nestedRo, 'keep.txt'), 'nested-ro-ok', 'utf-8');
+      configureBotComputer(bot.id, {
+        mountedDirs: [
+          { path: nestedRo, access: 'ro' },
+          { path: rwDir, access: 'rw' }
+        ]
+      });
+      const nestedRead = await runSandboxedBotCommand(
+        { botId: bot.id, cwd: nestedRo, command: 'cat keep.txt' },
+        { forceReal: true }
+      );
+      assert.equal(nestedRead.ok, true);
+      assert.match(nestedRead.stdout, /nested-ro-ok/);
+
+      const nestedWrite = await runSandboxedBotCommand(
+        { botId: bot.id, cwd: nestedRo, command: 'echo bad > fail.txt' },
+        { forceReal: true }
+      );
+      assert.equal(nestedWrite.ok, false);
+      assert.equal(existsSync(join(nestedRo, 'fail.txt')), false);
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  }
+);
 

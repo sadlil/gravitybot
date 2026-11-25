@@ -18,17 +18,13 @@ const INTERNAL_SAFE_TOOLS = new Set([
   'section_memory_delete',
   'bot_worklog_append',
   'bot_skill_save',
-  'bot_routine_upsert',
   'bot_routine_toggle',
   'bot_routine_delete',
-  'bot_followup_schedule',
   'bot_delegate_task',
   'bot_ask_question',
   'bot_send_message',
-  'bot_activate_in_conversation',
   'group_post_message',
-  'bot_approval_list',
-  'bot_computer_files'
+  'bot_approval_list'
 ]);
 
 const COMPUTER_PRIVILEGE_RANK = {
@@ -306,6 +302,18 @@ function extractUnwrappedArgs(toolCall = {}) {
   return raw;
 }
 
+function resolveTargetBotFromState(state, rawIdOrName) {
+  if (!rawIdOrName || !Array.isArray(state?.bots)) return null;
+  const needle = String(rawIdOrName).trim().toLowerCase().replace(/^@/, '');
+  if (!needle) return null;
+  return (
+    state.bots.find((b) => b.id.toLowerCase() === needle) ||
+    state.bots.find((b) => b.id.toLowerCase() === `bot-${needle}`) ||
+    state.bots.find((b) => b.name.toLowerCase() === needle) ||
+    null
+  );
+}
+
 export function evaluateToolCall({ state, bot, toolCall, binding = null }) {
   const toolName = extractEffectiveToolName(toolCall);
   const target = extractToolTarget(toolCall);
@@ -407,8 +415,76 @@ export function evaluateToolCall({ state, bot, toolCall, binding = null }) {
     return { verdict: 'allow', toolName, target };
   }
 
+  if (toolName === 'bot_activate_in_conversation') {
+    const targetBot = resolveTargetBotFromState(state, args.botId);
+    if (binding && (binding.background || binding.routineAccess === 'read_only' || (targetBot && targetBot.id !== bot.id))) {
+      return {
+        verdict: 'deny',
+        toolName,
+        target: String(args.botId || target),
+        reason: 'Cannot rebind an active Bot session to another Bot or relax background/read-only boundaries.'
+      };
+    }
+    return { verdict: 'allow', toolName, target };
+  }
+
+  if (toolName === 'bot_computer_files') {
+    if (effectiveCompMode === 'off') {
+      return {
+        verdict: 'deny',
+        toolName,
+        target,
+        reason: `${bot.name}'s computer is set to Chat only. Switch "Works on" in the Computer tab to allow file operations.`
+      };
+    }
+    const scope = args.scope === 'shared' ? 'shared' : 'bot';
+    const targetBot = resolveTargetBotFromState(state, args.botId);
+    if (scope !== 'shared' && targetBot && targetBot.id !== bot.id) {
+      return {
+        verdict: 'deny',
+        toolName,
+        target,
+        reason: `${bot.name} cannot access ${targetBot.name}'s private Bot Drive. Use the Shared Team Drive instead.`
+      };
+    }
+    return { verdict: 'allow', toolName, target };
+  }
+
+  if (toolName === 'bot_computer_exec' || toolName === 'bot_browser') {
+    const targetBot = resolveTargetBotFromState(state, args.botId);
+    if (targetBot && targetBot.id !== bot.id) {
+      return {
+        verdict: 'deny',
+        toolName,
+        target,
+        reason: `${bot.name} cannot operate ${targetBot.name}'s Bot Computer or browser session.`
+      };
+    }
+  }
+
+  if (toolName === 'bot_routine_upsert' || toolName === 'bot_followup_schedule') {
+    const targetBot = resolveTargetBotFromState(state, args.botId);
+    if (targetBot && targetBot.id !== bot.id) {
+      return {
+        verdict: 'ask',
+        toolName,
+        target: `${targetBot.name}: ${String(args.name || args.prompt || '').slice(0, 100)}`,
+        title: `Schedule task on ${targetBot.name}`,
+        reason: `${bot.name} asked to schedule a routine on another Bot (${targetBot.name}).`,
+        warnings: ['Schedules work on another Bot'],
+        ruleId: null,
+        canAlwaysAllow: false,
+        suggestedPattern: toolName
+      };
+    }
+    return { verdict: 'allow', toolName, target };
+  }
+
   if (toolName === 'bot_profile_upsert') {
-    const existingAnti = Array.isArray(bot?.antiJobs) ? bot.antiJobs : [];
+    const targetBot = args.id ? resolveTargetBotFromState(state, args.id) : null;
+    const subjectBot = targetBot || bot;
+    const isCrossBotEdit = Boolean(targetBot && targetBot.id !== bot.id);
+    const existingAnti = Array.isArray(subjectBot?.antiJobs) ? subjectBot.antiJobs : [];
     const nextAnti = Array.isArray(args.antiJobs) ? args.antiJobs.map((s) => String(s).trim()) : null;
     const dropsAntiJob = nextAnti !== null && existingAnti.some((item) => !nextAnti.includes(item));
     if (dropsAntiJob) {
@@ -416,7 +492,7 @@ export function evaluateToolCall({ state, bot, toolCall, binding = null }) {
         verdict: 'ask',
         toolName,
         target: existingAnti.join(', '),
-        title: `Remove "${bot.name}" safety restriction`,
+        title: `Remove "${subjectBot.name}" safety restriction`,
         reason: 'Removing a "Never do" boundary requires your OK.',
         warnings: ['This relaxes a safety boundary'],
         ruleId: null,
@@ -424,40 +500,56 @@ export function evaluateToolCall({ state, bot, toolCall, binding = null }) {
         suggestedPattern: 'bot_profile_upsert'
       };
     }
-    if (args.computerMode && (args.computerMode === 'host' || args.computerMode === 'container')) {
-      const curRank = COMPUTER_PRIVILEGE_RANK[bot?.computer?.mode || 'workspace'] ?? 2;
-      const nextRank = COMPUTER_PRIVILEGE_RANK[args.computerMode] ?? 2;
-      if (nextRank > curRank) {
+    const requestedCompMode = String(args.computerMode || args.computer?.mode || '').trim().toLowerCase();
+    if (requestedCompMode && (requestedCompMode === 'host' || requestedCompMode === 'container')) {
+      const curRank = COMPUTER_PRIVILEGE_RANK[targetBot ? targetBot.computer?.mode || 'workspace' : 'workspace'] ?? 2;
+      const nextRank = COMPUTER_PRIVILEGE_RANK[requestedCompMode] ?? 2;
+      if (nextRank > curRank || !targetBot) {
         return {
           verdict: 'ask',
           toolName,
-          target: COMPUTER_MODE_LABELS[args.computerMode] || String(args.computerMode),
-          title: `Allow "${bot.name}" to use ${COMPUTER_MODE_LABELS[args.computerMode] || args.computerMode}`,
+          target: COMPUTER_MODE_LABELS[requestedCompMode] || requestedCompMode,
+          title: `Allow "${subjectBot.name}" to use ${COMPUTER_MODE_LABELS[requestedCompMode] || requestedCompMode}`,
           reason: 'Expanding where a Bot can run commands or access files requires your OK.',
           warnings: ['Changes computer access boundary'],
           ruleId: null,
           canAlwaysAllow: false,
-          grantsHostConsent: args.computerMode === 'host',
+          grantsHostConsent: requestedCompMode === 'host',
           suggestedPattern: 'bot_computer_configure'
         };
       }
+    }
+    if (isCrossBotEdit) {
+      return {
+        verdict: 'ask',
+        toolName,
+        target: `${targetBot.name} (${targetBot.id})`,
+        title: `Modify ${targetBot.name}'s profile`,
+        reason: `${bot.name} asked to update another Bot's profile (${targetBot.name}).`,
+        warnings: ['Modifies another Bot profile'],
+        ruleId: null,
+        canAlwaysAllow: false,
+        suggestedPattern: 'bot_profile_upsert'
+      };
     }
     return { verdict: 'allow', toolName, target };
   }
 
   if (toolName === 'bot_computer_configure') {
-    const curMode = bot?.computer?.mode || 'workspace';
+    const targetBot = resolveTargetBotFromState(state, args.botId) || bot;
+    const isCrossBot = targetBot.id !== bot.id;
+    const curMode = targetBot?.computer?.mode || 'workspace';
     const nextMode = args.mode ? String(args.mode).trim().toLowerCase() : curMode;
     const curRank = COMPUTER_PRIVILEGE_RANK[curMode] ?? 2;
     const nextRank = COMPUTER_PRIVILEGE_RANK[nextMode] ?? curRank;
-    const addsHostPaths = Array.isArray(args.allowedPaths) && args.allowedPaths.length > (bot?.computer?.allowedPaths?.length || 0);
-    if (nextMode === 'host' || nextMode === 'container' || nextRank > curRank || addsHostPaths || args.grantHostConsent === true) {
+    const addsHostPaths = Array.isArray(args.allowedPaths) && args.allowedPaths.length > (targetBot?.computer?.allowedPaths?.length || 0);
+    if (isCrossBot || nextMode === 'host' || nextMode === 'container' || nextRank > curRank || addsHostPaths || args.grantHostConsent === true) {
       const label = COMPUTER_MODE_LABELS[nextMode] || nextMode;
       return {
         verdict: 'ask',
         toolName,
         target: `${label}${args.containerTarget ? ` (${args.containerTarget})` : ''}`,
-        title: `Switch "${bot.name}" computer to ${label}`,
+        title: `Switch "${targetBot.name}" computer to ${label}`,
         reason: 'Expanding computer or folder access requires your OK.',
         warnings: nextMode === 'host' ? ['Acts directly on your computer'] : ['Changes computer access boundary'],
         ruleId: null,
@@ -491,11 +583,17 @@ export function evaluateToolCall({ state, bot, toolCall, binding = null }) {
     };
   }
 
+  const isPrivilegedSubagent =
+    toolName === 'define_subagent' ||
+    toolName === 'run_workflow' ||
+    (toolName === 'invoke_subagent' && subagentType !== 'research' && subagentType !== 'image-generator' && subagentType !== 'browser');
+
   if (effectiveCompMode === 'off') {
     if (
       isShellTool(toolName) ||
       isFileWrite ||
       toolName === 'bot_browser' ||
+      isPrivilegedSubagent ||
       (toolName === 'invoke_subagent' && subagentType === 'browser')
     ) {
       return {
@@ -506,12 +604,12 @@ export function evaluateToolCall({ state, bot, toolCall, binding = null }) {
       };
     }
   } else if (effectiveCompMode === 'browser') {
-    if (isShellTool(toolName)) {
+    if (isShellTool(toolName) || isPrivilegedSubagent) {
       return {
         verdict: 'deny',
         toolName,
         target,
-        reason: `${bot.name} is set to Browser & Drive mode (shell commands are off). Switch "Works on" to Bot Computer to run commands.`
+        reason: `${bot.name} is set to Browser & Drive mode (shell commands and subagents are off). Switch "Works on" to Bot Computer to run commands.`
       };
     }
     if (isFileWrite && target && !isPathInsideAny(target, safeSandboxRoots)) {
@@ -552,6 +650,19 @@ export function evaluateToolCall({ state, bot, toolCall, binding = null }) {
         ruleId: null,
         canAlwaysAllow: true,
         suggestedPattern: rawFilePath
+      };
+    }
+    if (toolName === 'run_workflow' || toolName === 'define_subagent') {
+      return {
+        verdict: 'ask',
+        toolName,
+        target,
+        title: `Run ${toolName} outside ${bot.name}'s Bot Computer`,
+        reason: `${bot.name} works in its Bot Computer and asked to run a host workflow or define a custom subagent.`,
+        warnings: ['Runs orchestration outside the Bot Computer sandbox'],
+        ruleId: null,
+        canAlwaysAllow: false,
+        suggestedPattern: toolName
       };
     }
     if (toolName === 'bot_computer_exec' && args.allowNetwork === true) {

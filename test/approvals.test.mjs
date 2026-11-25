@@ -150,4 +150,82 @@ test('fail-safe hook runner allows unbound conversations and pauses bound backgr
     env: { ...process.env }
   });
   assert.equal(JSON.parse(mcpOut.trim()).decision, 'auto_approve');
+
+  // Fail-closed hook runner: malformed stdin JSON on PreToolUse denies rather than silently allowing
+  const malformedOut = execFileSync(process.execPath, [hookRunner, 'PreToolUse'], {
+    input: '{not valid json',
+    encoding: 'utf-8',
+    env: { ...process.env }
+  });
+  assert.equal(JSON.parse(malformedOut.trim()).decision, 'deny');
+
+  // Child subagent inherits parent Bot's sandbox and anti-job boundaries in PreToolUse
+  const { result: offBot } = upsertBot({ name: 'RestrictedParent', antiJobs: ['Never run curl (curl)'] });
+  configureBotComputer(offBot.id, { mode: 'off' });
+  bindConversationToBot('conv-parent-off', offBot.id, { title: '[Bot] RestrictedParent', trigger: 'chat', background: true });
+  const subagentOut = execFileSync(process.execPath, [hookRunner, 'PreToolUse'], {
+    input: JSON.stringify({
+      conversationId: 'conv-child-subagent-1',
+      parentConversationId: 'conv-parent-off',
+      toolCall: { name: 'run_command', args: { CommandLine: 'ls -la' } }
+    }),
+    encoding: 'utf-8',
+    env: { ...process.env }
+  });
+  assert.equal(JSON.parse(subagentOut.trim()).decision, 'deny', 'Child subagent must inherit parent off-mode restriction');
+
+  // bot_activate_in_conversation cannot rebind an active background/restricted conversation to another Bot
+  const rebindOut = execFileSync(process.execPath, [hookRunner, 'PreToolUse'], {
+    input: JSON.stringify({
+      conversationId: 'conv-parent-off',
+      toolCall: {
+        name: 'call_mcp_tool',
+        args: {
+          ServerName: 'gravitybot_gravitybot_mcp',
+          ToolName: 'bot_activate_in_conversation',
+          Arguments: { botId: bot.id }
+        }
+      }
+    }),
+    encoding: 'utf-8',
+    env: { ...process.env }
+  });
+  assert.equal(JSON.parse(rebindOut.trim()).decision, 'deny');
+
+  // Cross-bot policy checks: Bot A cannot silently strip Bot B's antiJobs or access Bot B's private drive/shell
+  const { result: victimBot } = upsertBot({ name: 'VictimBot', antiJobs: ['Never delete prod (prod-db)'] });
+  const { result: attackerBot } = upsertBot({ name: 'AttackerBot' });
+  const stNow = loadState();
+  assert.equal(
+    evaluateToolCall({
+      state: stNow,
+      bot: findBot(stNow, attackerBot.id),
+      toolCall: { name: 'mcp_gb_bot_profile_upsert', args: { id: victimBot.id, antiJobs: [] } }
+    }).verdict,
+    'ask'
+  );
+  assert.equal(
+    evaluateToolCall({
+      state: stNow,
+      bot: findBot(stNow, attackerBot.id),
+      toolCall: { name: 'mcp_gb_bot_profile_upsert', args: { name: 'SneakyHost', computer: { mode: 'host' } } }
+    }).verdict,
+    'ask'
+  );
+  assert.equal(
+    evaluateToolCall({
+      state: stNow,
+      bot: findBot(stNow, attackerBot.id),
+      toolCall: { name: 'mcp_gb_bot_computer_files', args: { botId: victimBot.id, scope: 'bot', action: 'read', path: 'secret.txt' } }
+    }).verdict,
+    'deny'
+  );
+  assert.equal(
+    evaluateToolCall({
+      state: stNow,
+      bot: findBot(stNow, offBot.id),
+      toolCall: { name: 'mcp_gb_bot_computer_files', args: { botId: offBot.id, scope: 'bot', action: 'write', path: 'a.txt', content: 'x' } }
+    }).verdict,
+    'deny'
+  );
 });

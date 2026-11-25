@@ -9,6 +9,9 @@
   "type": "module",
   "private": true,
   "scripts": {
+    "install-plugin": "node bin/gravitybot.mjs install",
+    "uninstall-plugin": "node bin/gravitybot.mjs uninstall",
+    "validate": "agy plugin validate --strict .",
     "test": "node --test test/*.test.mjs",
     "sync-agents": "node bin/gravitybot.mjs sync-agents",
     "status": "node bin/gravitybot.mjs status"

@@ -1,11 +1,11 @@
 {
   "name": "gravitybot",
   "displayName": "GravityBot",
-  "version": "3.0.0",
+  "version": "0.1.0",
   "description": "Persistent AI teammates native to Antigravity. Create a Bot, give it a job in conversation, organize teammates with sections and pinned highlights, and let the model manage memory, approval rules, skills, and routines.",
   "logo": "assets/logo.svg",
   "author": {
-    "name": "Sadlil"
+    "name": "Sadlil Rhythom Kazi & Raihat Neloy"
   },
   "suggestedPrompts": [
     "Open GravityBot Studio and create my first Bot",

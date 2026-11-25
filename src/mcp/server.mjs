@@ -36,7 +36,7 @@ export function createMcpDispatcher() {
         result: {
           protocolVersion: '2024-11-05',
           capabilities: { tools: {} },
-          serverInfo: { name: 'gravitybot_mcp', version: '3.0.0' }
+          serverInfo: { name: 'gravitybot_mcp', version: '0.1.0' }
         }
       };
     }

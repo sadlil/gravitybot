@@ -289,8 +289,63 @@ test('Studio HTTP API E2E: sections, pinned highlights, editing, chat onboarding
     });
     assert.equal(forbiddenEmbed.status, 403);
 
+    // 7e. Security: POST rejects query-only tokens, non-JSON Content-Type, cross-origin/cross-site CSRF, and SVG embeds enforce strict CSP
+    const queryPostRes = await fetch(`${base}/api/settings/update?token=${token}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ autoReview: false })
+    });
+    assert.equal(queryPostRes.status, 401, 'POST must never accept query-string tokens');
+
+    const textPlainPostRes = await fetch(`${base}/api/settings/update`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain', 'X-Sidecar-Token': token },
+      body: JSON.stringify({ autoReview: false })
+    });
+    assert.equal(textPlainPostRes.status, 415, 'POST must require application/json Content-Type');
+
+    const crossOriginPostRes = await fetch(`${base}/api/settings/update`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Sidecar-Token': token, Origin: 'https://evil.example' },
+      body: JSON.stringify({ autoReview: false })
+    });
+    assert.equal(crossOriginPostRes.status, 403, 'POST must reject cross-origin Origin headers');
+
+    const crossSitePostRes = await fetch(`${base}/api/settings/update`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Sidecar-Token': token, 'Sec-Fetch-Site': 'cross-site' },
+      body: JSON.stringify({ autoReview: false })
+    });
+    assert.equal(crossSitePostRes.status, 403, 'POST must reject Sec-Fetch-Site: cross-site');
+
+    // Scoped embedToken authenticates /api/artifact-embed (with strict SVG CSP) but CANNOT access /api/bootstrap or mutations
+    const pageHtmlResp = await fetch(`${base}/?token=${token}`);
+    assert.match(pageHtmlResp.headers.get('content-security-policy') || '', /object-src 'none'/);
+    assert.equal(pageHtmlResp.headers.get('referrer-policy'), 'no-referrer');
+    const pageHtml = await pageHtmlResp.text();
+    const embedTokMatch = /window\.__EMBED_TOKEN__\s*=\s*"([^"]+)"/.exec(pageHtml);
+    assert.ok(embedTokMatch && embedTokMatch[1] && embedTokMatch[1] !== token, 'Embed token is distinct from master sidecar token');
+    const embedTok = embedTokMatch[1];
+
+    const embedOnApi = await fetch(`${base}/api/bootstrap`, { headers: { 'X-Sidecar-Token': embedTok } });
+    assert.equal(embedOnApi.status, 401, 'Embed token cannot authenticate API endpoints');
+
+    const { writeFileSync, mkdirSync } = await import('node:fs');
+    const svgPath = join(env.dataDir, 'computer', 'shared', 'chart.svg');
+    mkdirSync(join(env.dataDir, 'computer', 'shared'), { recursive: true });
+    writeFileSync(svgPath, '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>', 'utf-8');
+    const svgRes = await fetch(`${base}/api/artifact-embed?path=${encodeURIComponent(svgPath)}&embedToken=${encodeURIComponent(embedTok)}`);
+    assert.equal(svgRes.status, 200);
+    assert.match(svgRes.headers.get('content-security-policy') || '', /script-src 'none'/);
+    assert.match(svgRes.headers.get('content-security-policy') || '', /sandbox/);
+
+    const bpSvgPath = join(env.dataDir, 'computer', 'bots', 'bot-maya', 'browser-profile', 'secret.svg');
+    mkdirSync(join(env.dataDir, 'computer', 'bots', 'bot-maya', 'browser-profile'), { recursive: true });
+    writeFileSync(bpSvgPath, '<svg/>', 'utf-8');
+    const bpEmbedRes = await fetch(`${base}/api/artifact-embed?path=${encodeURIComponent(bpSvgPath)}&embedToken=${encodeURIComponent(embedTok)}`);
+    assert.equal(bpEmbedRes.status, 403, 'Artifact embed blocks browser-profile directory');
+
     // 8. Rendered Studio HTML & public brand/app-icon assets resolve cleanly
-    const pageHtml = await (await fetch(`${base}/?token=${token}`)).text();
     assert.match(pageHtml, /Google Sans/);
     assert.match(pageHtml, /Fira Code/);
     assert.match(pageHtml, /closedby="any"/);

@@ -180,6 +180,7 @@ function buildArtifactEmbedUrl(rawSrc, embedId = '') {
   const params = new URLSearchParams({ path: rawSrc, theme: activeStudioThemeName() });
   if (embedId) params.set('embedId', embedId);
   const base = `/api/artifact-embed?${params.toString()}`;
+  if (typeof withEmbedTokenUrl === 'function') return withEmbedTokenUrl(base);
   return typeof withTokenUrl === 'function' ? withTokenUrl(base) : base;
 }
 

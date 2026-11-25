@@ -466,7 +466,7 @@ function renderDrawer(force = false) {
                       </div>
                       ${
                         ui.compPreview.isImage
-                          ? `<img class="gb-comp-preview-img" src="${esc(withTokenUrl(`/api/artifact-embed?path=${encodeURIComponent(ui.compPreview.absPath)}`))}" alt="${esc(ui.compPreview.name)}" />`
+                          ? `<img class="gb-comp-preview-img" src="${esc(withEmbedTokenUrl(`/api/artifact-embed?path=${encodeURIComponent(ui.compPreview.absPath)}`))}" alt="${esc(ui.compPreview.name)}" />`
                           : ui.compPreview.content !== null
                             ? `<pre class="gb-comp-preview-pre" tabindex="0"><code>${esc(ui.compPreview.content.slice(0, 4000))}${ui.compPreview.truncated || ui.compPreview.content.length > 4000 ? '\n…' : ''}</code></pre>`
                             : `<div class="gb-item-sub">${esc(formatFileSize(ui.compPreview.size))} — click Download to open.</div>`

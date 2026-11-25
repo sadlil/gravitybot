@@ -203,9 +203,26 @@ export function validateBrowserUrl(rawUrl, { allowLoopback = false, blockedPorts
 
 const DNS_CACHE_TTL_MS = 20_000;
 const DNS_CACHE_MAX_ENTRIES = 256;
+const DNS_LOOKUP_TIMEOUT_MS = 2500;
 const safeDnsCache = new Map();
 
-export async function assertSafeResolvedHost(urlStr, { allowLoopback = false, blockedPorts = [], lookupFn = dnsLookup } = {}) {
+function lookupWithTimeout(lookupFn, host, timeoutMs = DNS_LOOKUP_TIMEOUT_MS) {
+  let timer = null;
+  return Promise.race([
+    Promise.resolve(lookupFn(host, { all: true })),
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('DNS lookup timed out')), timeoutMs);
+      timer.unref?.();
+    })
+  ]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
+
+export async function assertSafeResolvedHost(
+  urlStr,
+  { allowLoopback = false, blockedPorts = [], lookupFn = dnsLookup, failOpenOnDnsError = false } = {}
+) {
   const checked = validateBrowserUrl(urlStr, { allowLoopback, blockedPorts });
   const effectiveAllowLoopback =
     Boolean(allowLoopback) || /^(1|true|yes)$/i.test(String(process.env.GRAVITYBOT_BROWSER_ALLOW_LOOPBACK || ''));
@@ -222,13 +239,15 @@ export async function assertSafeResolvedHost(urlStr, { allowLoopback = false, bl
 
   let records = [];
   try {
-    records = await lookupFn(host, { all: true });
+    records = await lookupWithTimeout(lookupFn, host);
   } catch {
     safeDnsCache.delete(cacheKey);
+    if (failOpenOnDnsError) return checked;
     throw new Error(`Could not safely resolve host "${host}".`);
   }
   if (!Array.isArray(records) || records.length === 0) {
     safeDnsCache.delete(cacheKey);
+    if (failOpenOnDnsError) return checked;
     throw new Error(`Could not safely resolve host "${host}".`);
   }
   for (const rec of records) {
@@ -590,20 +609,24 @@ class BotBrowserSession {
 
     await this.cdp.send('Page.enable');
     await this.cdp.send('Runtime.enable');
-    // Intercept navigations and redirects at the network layer (including child/popup/worker targets)
-    // to block SSRF to internal/metadata/Studio/CDP endpoints
+    // Intercept HTTP(S) navigations and redirects at the network layer (including child/popup/worker targets)
+    // to block SSRF to internal/metadata/Studio/CDP endpoints without stalling browser-internal frames (about:srcdoc, data:, blob:).
+    const HTTP_FETCH_PATTERNS = [{ urlPattern: 'http://*' }, { urlPattern: 'https://*' }];
+    const PASSIVE_SUBRESOURCE_TYPES = new Set(['Image', 'Font', 'Stylesheet', 'Media', 'Ping', 'Manifest', 'Other']);
     this.cdp.onEvent('Fetch.requestPaused', async (params, sessionId) => {
       const requestId = params?.requestId;
       const reqUrl = String(params?.request?.url || '');
+      const resourceType = String(params?.resourceType || '');
       if (!requestId) return;
       try {
-        if (reqUrl === 'about:blank' || reqUrl.startsWith('data:') || reqUrl.startsWith('blob:')) {
+        if (!/^https?:\/\//i.test(reqUrl)) {
           await this.cdp?.send('Fetch.continueRequest', { requestId }, 12000, sessionId).catch(() => {});
           return;
         }
         await assertSafeResolvedHost(reqUrl, {
           allowLoopback: this.allowLoopback,
-          blockedPorts: this.port ? [this.port] : []
+          blockedPorts: this.port ? [this.port] : [],
+          failOpenOnDnsError: PASSIVE_SUBRESOURCE_TYPES.has(resourceType)
         });
         await this.cdp?.send('Fetch.continueRequest', { requestId }, 12000, sessionId).catch(() => {});
       } catch {
@@ -614,7 +637,7 @@ class BotBrowserSession {
       const childSessionId = params?.sessionId;
       if (!childSessionId) return;
       try {
-        await this.cdp?.send('Fetch.enable', { patterns: [{ urlPattern: '*' }] }, 12000, childSessionId);
+        await this.cdp?.send('Fetch.enable', { patterns: HTTP_FETCH_PATTERNS }, 12000, childSessionId);
       } catch {
         // ignore if child target does not support Fetch
       }
@@ -625,7 +648,7 @@ class BotBrowserSession {
       // ignore if Target.setAutoAttach unavailable
     }
     try {
-      await this.cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*' }] });
+      await this.cdp.send('Fetch.enable', { patterns: HTTP_FETCH_PATTERNS });
     } catch {
       // ignore if Fetch domain unavailable on target
     }

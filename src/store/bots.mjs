@@ -175,9 +175,23 @@ export function reorderSections(orderedIds = []) {
 // ---------------------------------------------------------------------------
 
 const SAFE_BOT_ID_RE = /^bot-[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?$/;
+const SAFE_HEX_COLOR_RE = /^#[0-9a-f]{3}(?:[0-9a-f]{3})?$/i;
+const SAFE_MODEL_ID_RE = /^[a-z0-9][a-z0-9._-]{0,95}$/i;
 
 export function isValidBotId(id) {
   return SAFE_BOT_ID_RE.test(String(id || ''));
+}
+
+export function sanitizeBotColor(raw, fallback = BOT_COLORS[0]) {
+  const s = String(raw || '').trim();
+  return SAFE_HEX_COLOR_RE.test(s) ? s : fallback;
+}
+
+export function sanitizeBotModel(raw, fallback = 'default') {
+  const s = String(raw || '').trim();
+  if (!s || s === 'default' || s === 'auto') return 'default';
+  if (VALID_MODEL_TIERS.has(s) || (SAFE_MODEL_ID_RE.test(s) && s.includes('-'))) return s;
+  return fallback;
 }
 
 function uniqueBotId(state, base) {
@@ -200,7 +214,7 @@ function makeBot(state, input, ts = nowIso()) {
   const id = input.id;
   const avatarSeed = String(input.avatarSeed || id || slugify(name));
   const mascot = BOT_MASCOTS.includes(input.mascot) ? input.mascot : BOT_MASCOTS[0];
-  const color = String(input.color || colorFromSeed(avatarSeed) || BOT_COLORS[0]).trim();
+  const color = sanitizeBotColor(input.color, colorFromSeed(avatarSeed) || BOT_COLORS[0]);
   const sectionId = input.sectionId ? resolveSectionId(state, input.sectionId) : null;
 
   return {
@@ -219,12 +233,7 @@ function makeBot(state, input, ts = nowIso()) {
     approvalBoundaries: input.approvalBoundaries !== undefined ? toStringList(input.approvalBoundaries) : [],
     skills: toStringList(input.skills),
     tools: toStringList(input.tools).length ? toStringList(input.tools) : [...DEFAULT_TOOLS],
-    model:
-      !input.model || input.model === 'default' || input.model === 'auto'
-        ? 'default'
-        : VALID_MODEL_TIERS.has(input.model) || String(input.model).includes('-')
-          ? String(input.model).trim()
-          : 'default',
+    model: sanitizeBotModel(input.model, 'default'),
     pinned: Boolean(input.pinned),
     hidden: Boolean(input.hidden),
     order: typeof input.order === 'number' && Number.isFinite(input.order) ? input.order : (state.bots || []).length,
@@ -318,7 +327,9 @@ export function upsertBot(input = {}) {
     if (input.name !== undefined && String(input.name).trim()) bot.name = String(input.name).trim();
     if (input.mascot !== undefined && BOT_MASCOTS.includes(input.mascot)) bot.mascot = input.mascot;
     if (input.avatar !== undefined) bot.avatar = String(input.avatar).trim();
-    if (input.color !== undefined && String(input.color).trim()) bot.color = String(input.color).trim();
+    if (input.color !== undefined && String(input.color).trim()) {
+      bot.color = sanitizeBotColor(input.color, bot.color || BOT_COLORS[0]);
+    }
     if (input.sectionId !== undefined) bot.sectionId = resolveSectionId(state, input.sectionId);
 
     const label = input.label !== undefined ? input.label : input.role;
@@ -336,7 +347,7 @@ export function upsertBot(input = {}) {
     if (input.tools !== undefined && toStringList(input.tools).length) bot.tools = toStringList(input.tools);
     if (input.model !== undefined) {
       const prevModel = bot.model;
-      bot.model = !input.model || input.model === 'default' || input.model === 'auto' ? 'default' : String(input.model).trim();
+      bot.model = sanitizeBotModel(input.model, prevModel || 'default');
       if (prevModel !== bot.model) {
         bot.activeConversationId = null;
         for (const st of bot.subthreads || []) st.activeConversationId = null;

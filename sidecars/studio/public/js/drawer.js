@@ -178,7 +178,7 @@ function renderDrawer(force = false) {
   if (tab === 'computer') ensureComputerFilesLoaded(bot);
 
   const heroHtml = `
-    <div class="gb-drawer-hero" style="--av-color:${esc(bot.color || '#3B82F6')}">
+    <div class="gb-drawer-hero" style="--av-color:${safeCssColor(bot.color)}">
       <button type="button" class="gb-hero-mascot-btn" id="btnToggleAvatarPick" title="Change icon &amp; color" aria-label="Change ${esc(bot.name)}'s icon and color" aria-expanded="${Boolean(ui.avatarPickerOpen)}">
         ${renderAvatar(bot, 'bot', 66)}
       </button>

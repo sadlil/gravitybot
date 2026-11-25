@@ -874,7 +874,7 @@ function renderTranscript(forceScroll = false) {
       <div class="gb-msg ${isUser ? 'gb-msg-user' : 'gb-msg-bot'} ${joinCls} ${hitCls}" data-msg-id="${esc(m.id)}">
         ${!isUser && type === 'group' && sender ? (samePrev ? '<span style="width:28px;flex-shrink:0"></span>' : renderAvatar(sender, 'bot', 28)) : ''}
         <div class="gb-msg-col">
-          ${!isUser && type === 'group' && sender && !samePrev ? `<div class="gb-msg-sender" style="--sender-color:${esc(sender.color || 'var(--text-2)')}">${esc(sender.name)}</div>` : ''}
+          ${!isUser && type === 'group' && sender && !samePrev ? `<div class="gb-msg-sender" style="--sender-color:${safeCssColor(sender.color, 'var(--text-2)')}">${esc(sender.name)}</div>` : ''}
           ${quoted ? `<div class="gb-reply-quote" dir="auto">${esc(stripMd(quoted.text).slice(0, 80))}</div>` : ''}
           <div class="gb-bubble gb-md" dir="auto">${renderMd(m.text)}</div>
           ${

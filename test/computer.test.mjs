@@ -959,3 +959,18 @@ test('PreToolUse redirects non-Hub Studio browser subagent to bot_browser and St
   const finalBot = finalState.bots.find((b) => b.id === bot.id);
   assert.match(finalBot.messages.at(-1).text, /Thermal Thinsulate Winter Gloves/);
 });
+
+test('validateBrowserUrl blocks .local/.lan/.home.arpa suffixes and mapped-IPv6 loopback on internal ports', async () => {
+  const { validateBrowserUrl } = await import('../src/computer/browser_engine.mjs');
+  assert.throws(() => validateBrowserUrl('http://printer.local/'), /blocked/i);
+  assert.throws(() => validateBrowserUrl('http://router.lan/admin'), /blocked/i);
+  assert.throws(() => validateBrowserUrl('http://nas.home.arpa/'), /blocked/i);
+  assert.throws(
+    () => validateBrowserUrl('http://[::ffff:127.0.0.1]:9222/json', { allowLoopback: true, blockedPorts: [9222] }),
+    /internal GravityBot\/CDP port/i
+  );
+  assert.throws(
+    () => validateBrowserUrl('http://[0:0:0:0:0:0:0:1]:8000/', { allowLoopback: true, blockedPorts: [8000] }),
+    /internal GravityBot\/CDP port/i
+  );
+});

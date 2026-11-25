@@ -132,8 +132,22 @@ test('Studio HTTP API E2E: sections, pinned highlights, editing, chat onboarding
     await post('/api/approvals/decide', { approvalId: apr.id, decision: 'once' });
     await wait(220);
 
-    // 6. Webhook rejects bad key & accepts valid Bearer key
+    // 6. Webhook rejects bad key, hides routine existence (uniform 401), caps payload size, and rate-limits brute force
     const rt = mayaRoutines[0];
+    const unknownWh = await fetch(`${base}/api/webhook/routine_does_not_exist`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer wrong', 'Content-Type': 'application/json' },
+      body: '{}'
+    });
+    assert.equal(unknownWh.status, 401, 'Unknown webhook routine must return uniform 401 (no enumeration)');
+
+    const badUriWh = await fetch(`${base}/api/webhook/%E0%A4%A`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer wrong', 'Content-Type': 'application/json' },
+      body: '{}'
+    });
+    assert.equal(badUriWh.status, 400, 'Malformed webhook URI must return 400');
+
     const badWh = await fetch(`${base}/api/webhook/${rt.id}`, {
       method: 'POST',
       headers: { Authorization: 'Bearer wrong', 'Content-Type': 'application/json' },
@@ -147,6 +161,37 @@ test('Studio HTTP API E2E: sections, pinned highlights, editing, chat onboarding
       body: JSON.stringify({ event: 'push' })
     });
     assert.equal(okWh.status, 200);
+
+    // Oversized webhook payload (>256KB) is rejected
+    const oversizedBody = JSON.stringify({ pad: 'a'.repeat(300 * 1024) });
+    let oversizedRejected = false;
+    try {
+      const bigWh = await fetch(`${base}/api/webhook/${rt.id}`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${rt.webhookKey}`, 'Content-Type': 'application/json' },
+        body: oversizedBody
+      });
+      oversizedRejected = bigWh.status === 413;
+    } catch {
+      // Server destroyed socket immediately upon exceeding cap
+      oversizedRejected = true;
+    }
+    assert.equal(oversizedRejected, true, 'Oversized webhook body must be rejected');
+
+    // Repeated failed webhook attempts trigger 429 rate limit
+    let rateLimited = false;
+    for (let i = 0; i < 12; i++) {
+      const r = await fetch(`${base}/api/webhook/${rt.id}`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer wrong-key', 'Content-Type': 'application/json' },
+        body: '{}'
+      });
+      if (r.status === 429) {
+        rateLimited = true;
+        break;
+      }
+    }
+    assert.equal(rateLimited, true, 'Repeated invalid webhook attempts must be rate-limited with 429');
 
     // 7. Memory, reactions, clone, webhook rotation, and modern HTML/CSS semantics
     const { data: memRes } = await post('/api/memories/upsert', { botId: created.bot.id, content: 'Prefer concise diffs', pinned: true });

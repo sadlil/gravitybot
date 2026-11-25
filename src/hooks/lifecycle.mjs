@@ -235,10 +235,58 @@ function isGravityBotMcpToolCall(toolCall = {}) {
   return /^mcp_.*gravitybot/i.test(name);
 }
 
+function extractParentConversationIdFromTranscript(transcriptPath) {
+  if (!transcriptPath || !existsSync(transcriptPath)) return null;
+  try {
+    const firstLine = readFileSync(transcriptPath, 'utf-8').split(/\r?\n/).find(Boolean);
+    if (!firstLine) return null;
+    const step0 = JSON.parse(firstLine);
+    if (step0?.type !== 'SYSTEM_MESSAGE') return null;
+    const m = /\[Message\]\s+timestamp=[^\s]+\s+sender=([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i.exec(
+      String(step0.content || '')
+    );
+    return m ? m[1] : null;
+  } catch {
+    return null;
+  }
+}
+
+function resolveInheritedBinding(payload, state) {
+  const convId = payload.conversationId || '';
+  if (convId && state.conversationBindings?.[convId]) {
+    return { binding: state.conversationBindings[convId], effectiveConvId: convId, inherited: false };
+  }
+
+  // Walk parentConversationId, subagents metadata files, and transcript sender UUID
+  // so child subagents ALWAYS inherit their parent Bot's sandbox and Auto-Review policy.
+  const visited = new Set([convId].filter(Boolean));
+  let candidate =
+    (typeof payload.parentConversationId === 'string' && payload.parentConversationId.trim()) ||
+    extractParentConversationIdFromTranscript(payload.transcriptPath) ||
+    (convId ? findParentConversationForSubagent(convId, state) : null);
+
+  let depth = 0;
+  while (candidate && depth < 6) {
+    if (state.conversationBindings?.[candidate]) {
+      return { binding: state.conversationBindings[candidate], effectiveConvId: candidate, inherited: true };
+    }
+    const lowerCand = candidate.toLowerCase();
+    const matchedKey = Object.keys(state.conversationBindings || {}).find((k) => k.toLowerCase() === lowerCand);
+    if (matchedKey) {
+      return { binding: state.conversationBindings[matchedKey], effectiveConvId: matchedKey, inherited: true };
+    }
+    if (visited.has(candidate)) break;
+    visited.add(candidate);
+    candidate = findParentConversationForSubagent(candidate, state);
+    depth++;
+  }
+  return { binding: null, effectiveConvId: convId, inherited: false };
+}
+
 function handlePreToolUse(payload) {
   const state = loadState();
   const convId = payload.conversationId || '';
-  const binding = convId ? state.conversationBindings?.[convId] : null;
+  const { binding, effectiveConvId } = resolveInheritedBinding(payload, state);
   const bot = binding ? findBot(state, binding.botId) : null;
 
   if (!bot) return { decision: 'allow' };
@@ -259,7 +307,7 @@ function handlePreToolUse(payload) {
     if (!verdict.silentRedirect) {
       recordAuditEvent({
         botId: bot.id,
-        conversationId: convId,
+        conversationId: effectiveConvId || convId,
         toolName: verdict.toolName,
         target: verdict.target,
         decision: 'deny',
@@ -276,7 +324,7 @@ function handlePreToolUse(payload) {
     const { result: card } = createApprovalCard({
       botId: bot.id,
       threadId: binding.groupId || bot.id,
-      conversationId: convId,
+      conversationId: effectiveConvId || convId,
       toolName: verdict.toolName,
       title: verdict.title,
       target: verdict.target,

@@ -35,12 +35,15 @@ if (!parseFailed || eventType !== 'PreToolUse') {
         output = res;
       }
     }
-    if (eventType === 'Stop') {
+    if (eventType === 'Stop' || eventType === 'PreInvocation') {
       const [{ flushPendingBrowserCleanups }, { flushPendingTurnLaunches }] = await Promise.all([
         import('../src/computer/browser_engine.mjs'),
         import('../src/runtime/executor.mjs')
       ]);
-      await Promise.all([flushPendingBrowserCleanups(1500), flushPendingTurnLaunches(6000)]);
+      await Promise.all([
+        eventType === 'Stop' ? flushPendingBrowserCleanups(1500) : Promise.resolve(),
+        flushPendingTurnLaunches(6000)
+      ]);
     }
   } catch (err) {
     console.error(`[gravitybot hook_runner] ${eventType} error:`, err?.message || err);

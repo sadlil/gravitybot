@@ -483,10 +483,26 @@ export function parseTranscriptTurns(conversationId, options = {}) {
   try {
     const st = statSync(filePath);
     fileMtimeMs = st.mtimeMs;
-    cacheKey = `${st.mtimeMs}:${st.size}:${allowInterimFinalize ? 1 : 0}`;
+    const fullPath = getTranscriptPath(conversationId, { explicitPath, preferFull: true });
+    let fullSig = '';
+    if (fullPath && fullPath !== filePath) {
+      try {
+        const fst = statSync(fullPath);
+        fullSig = `:${fst.mtimeMs}:${fst.size}`;
+      } catch {
+        // full transcript optional
+      }
+    }
+    cacheKey = `${st.mtimeMs}:${st.size}${fullSig}:${allowInterimFinalize ? 1 : 0}`;
     if (!bypassCache) {
       const hit = transcriptCache.get(filePath);
-      if (hit && hit.key === cacheKey) return hit.turns;
+      if (hit && hit.key === cacheKey) {
+        const latestCached = hit.turns.at(-1);
+        if (latestCached) {
+          latestCached.transcriptIdleMs = fileMtimeMs ? Math.max(0, Date.now() - fileMtimeMs) : 0;
+        }
+        return hit.turns;
+      }
     }
   } catch {
     return [];
@@ -862,7 +878,10 @@ export function parseTranscriptTurns(conversationId, options = {}) {
   }
 
   const latestTurn = turns.at(-1);
-  const canCache = !latestTurn?.hasPendingSubagents && !(latestTurn?.silentSubagentOutputs?.length > 0);
+  const canCache =
+    !latestTurn?.hasPendingSubagents &&
+    !(latestTurn?.silentSubagentOutputs?.length > 0) &&
+    !(latestTurn?.lastError && !latestTurn?.sawFinalStep);
   if (cacheKey && canCache) {
     if (transcriptCache.size >= MAX_TRANSCRIPT_CACHE) {
       const oldestKey = transcriptCache.keys().next().value;

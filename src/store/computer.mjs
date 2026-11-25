@@ -915,6 +915,13 @@ export function resolveTakeoverCard(takeoverId, { status = 'completed' } = {}) {
     card.status = status === 'dismissed' ? 'dismissed' : 'completed';
     card.resolvedAt = nowIso();
 
+    const convBinding = card.conversationId ? state.conversationBindings?.[card.conversationId] : null;
+    if (convBinding && Array.isArray(convBinding.turns)) {
+      for (const t of convBinding.turns) {
+        if (t && t.status === 'running') t.lastActivityAt = card.resolvedAt;
+      }
+    }
+
     const bot = findBot(state, card.botId);
     if (bot) {
       bot.computer = normalizeBotComputer(bot.computer);

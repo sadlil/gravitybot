@@ -90,24 +90,54 @@ export class RoutineScheduler {
     const bindings = Object.values(state.conversationBindings || {});
     const dueItems = [];
 
+    // Reconcile any orphaned 'running' routines that no longer have an active running turn
+    const orphanedRoutineIds = [];
     for (const r of state.routines || []) {
+      if (r.lastRunStatus !== 'running') continue;
+      const hasLiveTurn = bindings.some((b) => (b.turns || []).some((t) => t.status === 'running' && t.routineId === r.id));
+      const lastRunMs = r.lastRunAt ? Date.parse(r.lastRunAt) : 0;
+      if (!hasLiveTurn && (!lastRunMs || nowMs - lastRunMs > 2 * 60_000)) {
+        orphanedRoutineIds.push(r.id);
+      }
+    }
+    if (orphanedRoutineIds.length > 0) {
+      mutateState((s) => {
+        for (const rid of orphanedRoutineIds) {
+          const r = (s.routines || []).find((x) => x.id === rid);
+          if (!r || r.lastRunStatus !== 'running') continue;
+          r.lastRunStatus = 'failed';
+          for (const h of r.history || []) {
+            if (h.status === 'running') {
+              h.status = 'failed';
+              h.finishedAt = nowIsoStr;
+              h.error = h.error || 'Recovered interrupted routine run.';
+            }
+          }
+        }
+      });
+    }
+
+    const freshState = orphanedRoutineIds.length > 0 ? loadState() : state;
+    const freshBindings = Object.values(freshState.conversationBindings || {});
+
+    for (const r of freshState.routines || []) {
       if (!r.enabled || r.triggerType === 'webhook' || r.exportNativeSidecar) continue;
       if (r.lastFiredSlot === slot) continue;
 
       // Prevent overlapping runs of the same routine
       const routineRunning =
         r.lastRunStatus === 'running' ||
-        bindings.some((b) => (b.turns || []).some((t) => t.status === 'running' && t.routineId === r.id));
+        freshBindings.some((b) => (b.turns || []).some((t) => t.status === 'running' && t.routineId === r.id));
       if (routineRunning) continue;
 
       // Defer routine while owning Bot is busy in an interactive foreground chat
-      const botBusyForeground = bindings.some(
+      const botBusyForeground = freshBindings.some(
         (b) => b.botId === r.botId && b.kind !== 'routine' && (b.turns || []).some((t) => t.status === 'running')
       );
       if (botBusyForeground) continue;
 
       if (r.triggerType === 'cron') {
-        const tz = routineTimezone(r, state.settings);
+        const tz = routineTimezone(r, freshState.settings);
         if (matchesCron(r.cronExpression, now, tz)) dueItems.push({ id: r.id, trigger: 'cron' });
       } else if (r.triggerType === 'interval') {
         const stepMs = Math.max(5, Number(r.intervalMinutes) || 60) * 60_000;

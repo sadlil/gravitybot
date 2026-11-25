@@ -1,7 +1,7 @@
 // GravityBot Studio HTTP sidecar server.
 
 import { createServer } from 'node:http';
-import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { extname, join, resolve, sep } from 'node:path';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import {
@@ -27,7 +27,8 @@ import {
   resolveStudioProjectId,
   resolveTimezone,
   STUDIO_PROJECT_NAME,
-  suggestOnboardingOptions
+  suggestOnboardingOptions,
+  writeJsonAtomic
 } from '../store/index.mjs';
 import { getBotBrowserSession, getStudioBridgeRuntimePath, stopAllBotBrowsers } from '../computer/browser_engine.mjs';
 import { syncAllBotAgents } from '../runtime/agent_sync.mjs';
@@ -410,7 +411,7 @@ export function createStudioServer({ port, token, host, allowedOrigins } = {}) {
             'Content-Type': 'text/html; charset=utf-8',
             'Cache-Control': 'no-store',
             'Content-Security-Policy':
-              "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'self';"
+              "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'self';"
           });
           res.end(html);
           return;
@@ -655,11 +656,12 @@ html,body{margin:0;padding:0;background:transparent;color:var(--foreground);font
         server.listen(listenPort, targetHost, () => {
           const actualPort = server.address()?.port || listenPort;
           try {
-            writeFileSync(
-              getStudioBridgeRuntimePath(),
-              JSON.stringify({ pid: process.pid, port: actualPort, token: internalBridgeToken, startedAt: nowIso() }, null, 2),
-              { encoding: 'utf-8', mode: 0o600 }
-            );
+            writeJsonAtomic(getStudioBridgeRuntimePath(), {
+              pid: process.pid,
+              port: actualPort,
+              token: internalBridgeToken,
+              startedAt: nowIso()
+            });
           } catch {
             // ignore best-effort runtime file write
           }

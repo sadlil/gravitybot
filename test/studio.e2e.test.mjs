@@ -379,7 +379,9 @@ test('Studio HTTP API E2E: sections, pinned highlights, editing, chat onboarding
 
     // Scoped embedToken authenticates /api/artifact-embed (with strict SVG CSP) but CANNOT access /api/bootstrap or mutations
     const pageHtmlResp = await fetch(`${base}/?token=${token}`);
-    assert.match(pageHtmlResp.headers.get('content-security-policy') || '', /object-src 'none'/);
+    const pageCsp = pageHtmlResp.headers.get('content-security-policy') || '';
+    assert.match(pageCsp, /object-src 'none'/);
+    assert.match(pageCsp, /img-src 'self' data: blob:;/, 'Studio CSP img-src must not allow arbitrary external https: tracking pixels');
     assert.equal(pageHtmlResp.headers.get('referrer-policy'), 'no-referrer');
     const pageHtml = await pageHtmlResp.text();
     const embedTokMatch = /window\.__EMBED_TOKEN__\s*=\s*"([^"]+)"/.exec(pageHtml);

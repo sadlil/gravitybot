@@ -201,7 +201,11 @@ export function validateBrowserUrl(rawUrl, { allowLoopback = false, blockedPorts
   return parsed.toString();
 }
 
-async function assertSafeResolvedHost(urlStr, { allowLoopback = false, blockedPorts = [] } = {}) {
+const DNS_CACHE_TTL_MS = 20_000;
+const DNS_CACHE_MAX_ENTRIES = 256;
+const safeDnsCache = new Map();
+
+export async function assertSafeResolvedHost(urlStr, { allowLoopback = false, blockedPorts = [], lookupFn = dnsLookup } = {}) {
   const checked = validateBrowserUrl(urlStr, { allowLoopback, blockedPorts });
   const effectiveAllowLoopback =
     Boolean(allowLoopback) || /^(1|true|yes)$/i.test(String(process.env.GRAVITYBOT_BROWSER_ALLOW_LOOPBACK || ''));
@@ -209,19 +213,39 @@ async function assertSafeResolvedHost(urlStr, { allowLoopback = false, blockedPo
   const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
   if (isIP(host) || host === 'localhost' || host.endsWith('.localhost')) return checked;
 
+  const cacheKey = `${host}|${effectiveAllowLoopback ? '1' : '0'}`;
+  const now = Date.now();
+  const cachedUntil = lookupFn === dnsLookup ? safeDnsCache.get(cacheKey) : undefined;
+  if (cachedUntil && cachedUntil > now) {
+    return checked;
+  }
+
   let records = [];
   try {
-    records = await dnsLookup(host, { all: true });
+    records = await lookupFn(host, { all: true });
   } catch {
+    safeDnsCache.delete(cacheKey);
     throw new Error(`Could not safely resolve host "${host}".`);
   }
   if (!Array.isArray(records) || records.length === 0) {
+    safeDnsCache.delete(cacheKey);
     throw new Error(`Could not safely resolve host "${host}".`);
   }
   for (const rec of records) {
     if (isBlockedIpAddress(rec.address, { allowLoopback: effectiveAllowLoopback })) {
+      safeDnsCache.delete(cacheKey);
       throw new Error(`Resolved address "${rec.address}" for "${host}" is in a blocked private/loopback/metadata range.`);
     }
+  }
+
+  if (lookupFn === dnsLookup) {
+    if (safeDnsCache.size >= DNS_CACHE_MAX_ENTRIES) {
+      for (const [k, exp] of safeDnsCache) {
+        if (exp <= now || safeDnsCache.size >= DNS_CACHE_MAX_ENTRIES) safeDnsCache.delete(k);
+        if (safeDnsCache.size < DNS_CACHE_MAX_ENTRIES) break;
+      }
+    }
+    safeDnsCache.set(cacheKey, now + DNS_CACHE_TTL_MS);
   }
   return checked;
 }

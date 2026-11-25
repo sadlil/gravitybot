@@ -77,6 +77,21 @@ test('Studio HTTP API E2E: sections, pinned highlights, editing, chat onboarding
     assert.doesNotMatch(unauthHtml, new RegExp(token));
     assert.match(unauthHtml, /window\.__INITIAL_BOOTSTRAP__ = null/);
 
+    // 0b. First authenticated open seeds Atlas as the default bot with an enabled daily Morning Briefing routine
+    const { data: firstBoot } = await get('/api/bootstrap');
+    const defaultAtlas = firstBoot.bots.find((b) => b.id === 'bot-atlas');
+    assert.ok(defaultAtlas, 'Expected Atlas to be seeded as the default bot on first open');
+    assert.equal(defaultAtlas.name, 'Atlas');
+    assert.equal(defaultAtlas.label, 'Chief of Staff');
+    assert.match(defaultAtlas.messages[0].text, /Morning Briefing/i);
+    const morningBrief = firstBoot.routines.find((r) => r.botId === 'bot-atlas' && r.name === 'Morning Briefing');
+    assert.ok(morningBrief, 'Expected Atlas to have a Morning Briefing routine');
+    assert.equal(morningBrief.cronExpression, '0 9 * * *');
+    assert.equal(morningBrief.accessMode, 'read_only');
+    assert.equal(morningBrief.enabled, true);
+    assert.match(morningBrief.prompt, /top active needs/i);
+    assert.match(morningBrief.scheduleText, /Every day at 9:00 AM/i);
+
     // 1. Create a section and a Bot assigned to it + pinned
     const { data: secRes } = await post('/api/sections/upsert', { name: 'Engineering' });
     assert.equal(secRes.section.name, 'Engineering');
@@ -631,4 +646,211 @@ test('Studio SSE broadcasts out-of-process state updates and chat busy helper re
     () => []
   );
   assert.equal(helpersWorking.isThreadBusy(), true, 'Thread with active working activity card is treated as busy');
+});
+
+test('Studio UI selects Atlas by default on first open and does not re-seed Atlas after deletion', async () => {
+  const { existsSync } = await import('node:fs');
+  const mainSrc = readFileSync(join(process.cwd(), 'sidecars', 'studio', 'public', 'js', 'main.js'), 'utf-8');
+  const getDefaultMatch = mainSrc.match(/function getDefaultBot[\s\S]*?^function getSelected[\s\S]*?^\}/m);
+  assert.ok(getDefaultMatch, 'Expected getDefaultBot and getSelected in main.js');
+
+  const buildSelector = (bots, groups = [], selectedId = null) => {
+    const fn = new Function(
+      'bots',
+      'groups',
+      'initialSelectedId',
+      `
+      const ui = { selectedId: initialSelectedId };
+      const getBots = () => bots;
+      const getGroups = () => groups;
+      const getBot = (id) => bots.find((b) => b.id === id) || null;
+      const getGroup = (id) => groups.find((g) => g.id === id) || null;
+      const resolveThreadById = (id) => {
+        if (!id) return null;
+        const g = getGroup(id);
+        if (g) return { type: 'group', item: g, bot: null };
+        const b = getBot(id);
+        if (b) return { type: 'bot', item: b, bot: b };
+        return null;
+      };
+      ${getDefaultMatch[0]}
+      return { getDefaultBot, getSelected, ui };
+      `
+    );
+    return fn(bots, groups, selectedId);
+  };
+
+  // Prefers visible Atlas even when another bot appears earlier or is pinned
+  const selWithAtlas = buildSelector([
+    { id: 'bot-maya', name: 'Maya', pinned: true, hidden: false },
+    { id: 'bot-atlas', name: 'Atlas', pinned: false, hidden: false }
+  ]);
+  assert.equal(selWithAtlas.getSelected().item.id, 'bot-atlas');
+
+  // Respects explicit user selection when already stored
+  const selExplicit = buildSelector(
+    [
+      { id: 'bot-maya', name: 'Maya', pinned: false, hidden: false },
+      { id: 'bot-atlas', name: 'Atlas', pinned: false, hidden: false }
+    ],
+    [],
+    'bot-maya'
+  );
+  assert.equal(selExplicit.getSelected().item.id, 'bot-maya');
+
+  // Falls back cleanly to pinned / first visible bot when Atlas is hidden or deleted
+  const selHiddenAtlas = buildSelector([
+    { id: 'bot-atlas', name: 'Atlas', pinned: false, hidden: true },
+    { id: 'bot-vera', name: 'Vera', pinned: true, hidden: false }
+  ]);
+  assert.equal(selHiddenAtlas.getSelected().item.id, 'bot-vera');
+
+  // Fresh isolated Studio server: first open seeds Atlas + syncs bot-atlas.md, and deleting Atlas stays deleted
+  const prevEnv = {
+    GRAVITYBOT_DATA_DIR: process.env.GRAVITYBOT_DATA_DIR,
+    GRAVITYBOT_AGENTS_DIR: process.env.GRAVITYBOT_AGENTS_DIR,
+    GRAVITYBOT_SKILLS_DIR: process.env.GRAVITYBOT_SKILLS_DIR,
+    GRAVITYBOT_BRAIN_DIR: process.env.GRAVITYBOT_BRAIN_DIR
+  };
+  const freshEnv = setupTestEnv('gb-default-atlas-');
+  const studio = createStudioServer({ port: 0, token: 'fresh-atlas-token' });
+  try {
+    const { port } = await studio.start(0);
+    const base = `http://127.0.0.1:${port}`;
+    const headers = { 'Content-Type': 'application/json', 'X-Sidecar-Token': 'fresh-atlas-token' };
+
+    const htmlRes = await fetch(`${base}/?token=fresh-atlas-token`);
+    assert.equal(htmlRes.status, 200);
+    const html = await htmlRes.text();
+    assert.match(html, /"id":"bot-atlas"/);
+    assert.match(html, /"name":"Morning Briefing"/);
+    assert.equal(existsSync(join(freshEnv.agentsDir, 'bot-atlas.md')), true, 'Expected bot-atlas.md to be synced on first open');
+
+    const delRes = await fetch(`${base}/api/bots/delete`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ botId: 'bot-atlas' })
+    }).then((r) => r.json());
+    assert.equal(delRes.ok, true);
+    assert.equal(delRes.snapshot.bots.length, 0);
+
+    const afterDeleteBoot = await fetch(`${base}/api/bootstrap`, { headers }).then((r) => r.json());
+    assert.equal(afterDeleteBoot.bots.length, 0, 'Deleting default Atlas must not re-seed Atlas on subsequent opens');
+    assert.equal(afterDeleteBoot.routines.length, 0);
+  } finally {
+    await studio.stop();
+    freshEnv.cleanup();
+    Object.assign(process.env, prevEnv);
+  }
+});
+
+test('Studio transcript opens at the bottom (latest messages) on load, thread switch, and async reflow', () => {
+  const chatSrc = readFileSync(join(process.cwd(), 'sidecars', 'studio', 'public', 'js', 'chat.js'), 'utf-8');
+  const css = readStudioCss();
+  assert.match(css, /\.gb-transcript\s*\{[\s\S]*overflow-anchor:\s*none;/);
+
+  const rafQueue = [];
+  const scrollEl = { scrollTop: 0, scrollHeight: 2400, clientHeight: 500 };
+  const innerEl = { innerHTML: '', contains: () => false };
+  const jumpBtn = { hidden: false };
+  const els = { transcriptScroll: scrollEl, transcriptInner: innerEl, btnJumpLatest: jumpBtn };
+
+  const makeBot = (id, count) => ({
+    id,
+    name: id === 'bot-atlas' ? 'Atlas' : 'Vera',
+    instructions: 'Help user',
+    onboardingDismissed: true,
+    computer: { mode: 'workspace' },
+    messages: Array.from({ length: count }, (_, i) => ({
+      id: `${id}-m${i}`,
+      role: i % 2 === 0 ? 'user' : 'bot',
+      fromBotId: id,
+      text: `Message ${i + 1}`,
+      timestamp: '2026-11-25T10:00:00.000Z'
+    }))
+  });
+
+  const atlas = makeBot('bot-atlas', 30);
+  const vera = makeBot('bot-vera', 25);
+  let active = { type: 'bot', item: atlas, bot: atlas };
+  const ui = {
+    expandedAct: new Set(),
+    lastTranscriptSig: '',
+    lastTranscriptThreadId: null,
+    transcriptStickToBottom: true,
+    lastTranscriptScrollTop: 0,
+    programmaticScroll: false,
+    scrollBottomRaf: 0,
+    findQuery: '',
+    findMatches: [],
+    findIdx: 0,
+    unreadAnchor: null
+  };
+
+  const fn = new Function(
+    '$',
+    'ui',
+    'snapshot',
+    'window',
+    'document',
+    'getSelected',
+    'getBot',
+    'getGroups',
+    'esc',
+    'dayLabel',
+    'renderMd',
+    'stripMd',
+    'safeCssColor',
+    'iconSvg',
+    'renderAvatar',
+    'mascotSvg',
+    'durationText',
+    `${chatSrc}\nreturn { renderTranscript, scrollTranscriptToBottom };`
+  );
+
+  const helpers = fn(
+    (id) => els[id] || null,
+    ui,
+    { approvals: [], takeovers: [], questions: [], receipts: [] },
+    {
+      requestAnimationFrame: (cb) => { rafQueue.push(cb); return rafQueue.length; },
+      cancelAnimationFrame: () => {},
+      getSelection: () => null
+    },
+    { activeElement: null },
+    () => active,
+    (id) => (id === 'bot-atlas' ? atlas : vera),
+    () => [],
+    (s) => String(s || ''),
+    () => 'Today',
+    (s) => String(s || ''),
+    (s) => String(s || ''),
+    (c) => c || '#3B82F6',
+    () => '',
+    () => '',
+    () => '',
+    () => '1s'
+  );
+
+  // 1. Initial open (even without explicit forceScroll) scrolls immediately to the bottom
+  helpers.renderTranscript(false);
+  assert.equal(scrollEl.scrollTop, 2400);
+  assert.equal(jumpBtn.hidden, true);
+  assert.equal(ui.lastTranscriptThreadId, 'bot-atlas');
+
+  // 2. Async font/image/layout growth followed by rAF frames keeps transcript pinned at the new bottom
+  scrollEl.scrollHeight = 3100;
+  while (rafQueue.length) rafQueue.shift()();
+  assert.equal(scrollEl.scrollTop, 3100);
+  assert.equal(jumpBtn.hidden, true);
+
+  // 3. Switching to another thread while previously scrolled up at the top still opens the new thread at the bottom
+  scrollEl.scrollTop = 0;
+  ui.transcriptStickToBottom = false;
+  active = { type: 'bot', item: vera, bot: vera };
+  scrollEl.scrollHeight = 1800;
+  helpers.renderTranscript(false);
+  assert.equal(scrollEl.scrollTop, 1800);
+  assert.equal(ui.transcriptStickToBottom, true);
+  assert.equal(ui.lastTranscriptThreadId, 'bot-vera');
 });

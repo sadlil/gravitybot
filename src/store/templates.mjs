@@ -4,6 +4,8 @@ import { nowIso, shortId } from '../core/utils.mjs';
 import { deleteBot, upsertBot } from './bots.mjs';
 import { loadState, makeRoutine, mutateState } from './persistence.mjs';
 
+export const DEFAULT_STARTER_TEMPLATE_ID = 'chief-of-staff';
+
 export const BOT_TEMPLATES = [
   {
     id: 'bot-maker',
@@ -55,7 +57,9 @@ export const BOT_TEMPLATES = [
     label: 'Chief of Staff',
     mascot: 'crown',
     color: '#3B82F6',
-    summary: 'Coordinates teammates, prioritizes work, and prepares daily briefs.',
+    summary: 'Coordinates teammates, prioritizes work, and prepares daily morning briefings.',
+    greeting:
+      "Hey — I'm Atlas, your Chief of Staff. Tell me what you're focused on and I'll help prioritize, coordinate teammates, and send you a daily Morning Briefing highlighting your top active needs.",
     instructions: [
       'Own project coordination, task triage, priority briefs, and cross-Bot delegation.',
       '- Check your roster, recent work across threads, and active routines before assigning work so nothing is duplicated.',
@@ -66,9 +70,15 @@ export const BOT_TEMPLATES = [
     approvalBoundaries: ['delete branches or repositories', 'publish external announcements'],
     starterRoutines: [
       {
-        name: 'Weekday Morning Priorities',
-        cronExpression: '0 9 * * 1-5',
-        prompt: 'Check recent workspace activity, open tasks, and teammate worklogs, then post a concise top-3 priority brief.'
+        name: 'Morning Briefing',
+        description: 'Daily morning briefing highlighting your top active needs, blockers, and pending decisions.',
+        cronExpression: '0 9 * * *',
+        accessMode: 'read_only',
+        prompt: [
+          'Prepare a concise Morning Briefing highlighting the user\'s top active needs for today.',
+          'Review saved memories, recent work across threads, teammate worklogs, pending approvals or questions, active routines, and any connected services (such as Calendar, Gmail, or GitHub).',
+          'Lead with the top 1–3 active needs requiring the user\'s attention right now, followed by urgent deadlines, blockers, or decisions waiting on them, with concrete links where available.'
+        ].join(' ')
       }
     ]
   },
@@ -271,12 +281,15 @@ export function createBotFromTemplate(templateId, overrides = {}) {
             {
               id: shortId('routine'),
               name: sr.name,
+              description: sr.description || '',
               botId: bot.id,
               prompt: sr.prompt,
-              triggerType: 'cron',
+              triggerType: sr.triggerType || 'cron',
               cronExpression: sr.cronExpression || '0 9 * * 1-5',
-              // Starter routines always arrive paused so nothing runs unexpectedly
-              enabled: false
+              accessMode: sr.accessMode || 'standard',
+              quietWhenIdle: Boolean(sr.quietWhenIdle),
+              // Starter routines arrive paused by default unless explicitly enabled (e.g. default Atlas seed)
+              enabled: overrides.enableStarterRoutines === true ? true : Boolean(sr.enabled)
             },
             ts
           );
@@ -304,6 +317,50 @@ export function createBotFromTemplate(templateId, overrides = {}) {
       } catch {
         // ignore rollback cleanup error
       }
+    }
+    throw err;
+  }
+}
+
+export function ensureDefaultBotSeeded() {
+  const current = loadState();
+  if (current.defaultBotSeeded || (current.bots || []).length > 0 || (current.groups || []).length > 0) {
+    return { seeded: false, bot: null, routines: [] };
+  }
+
+  let shouldSeed = false;
+  mutateState((state) => {
+    if (state.defaultBotSeeded || (state.bots || []).length > 0 || (state.groups || []).length > 0) {
+      state.defaultBotSeeded = true;
+      return;
+    }
+    state.defaultBotSeeded = true;
+    shouldSeed = true;
+  });
+
+  if (!shouldSeed) {
+    return { seeded: false, bot: null, routines: [] };
+  }
+
+  try {
+    const created = createBotFromTemplate(DEFAULT_STARTER_TEMPLATE_ID, {
+      enableStarterRoutines: true
+    });
+    return {
+      seeded: true,
+      state: created.state,
+      bot: created.bot,
+      routines: created.routines
+    };
+  } catch (err) {
+    try {
+      mutateState((state) => {
+        if ((state.bots || []).length === 0 && (state.groups || []).length === 0) {
+          state.defaultBotSeeded = false;
+        }
+      });
+    } catch {
+      // ignore rollback errors
     }
     throw err;
   }

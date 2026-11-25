@@ -10,6 +10,7 @@ import {
   BOT_TEMPLATES,
   COMPUTER_MODE_DETAILS,
   discoverAntigravityConnectors,
+  ensureDefaultBotSeeded,
   findBot,
   getCandidateBrainDirs,
   getComputerRootDir,
@@ -111,6 +112,14 @@ export function maybeSyncPendingTurns(minIntervalMs = 750) {
 }
 
 export function buildBootstrapSnapshot({ forceSync = false } = {}) {
+  const seed = ensureDefaultBotSeeded();
+  if (seed.seeded && seed.state) {
+    try {
+      syncAllBotAgents(seed.state);
+    } catch (err) {
+      console.error('[gravitybot studio] default bot agent sync warning:', err);
+    }
+  }
   maybeSyncPendingTurns(forceSync ? 0 : 750);
   const state = loadState();
   return {

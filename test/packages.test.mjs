@@ -11,6 +11,8 @@ const {
   BOT_MASCOTS,
   colorFromSeed,
   createBotFromTemplate,
+  deleteBot,
+  ensureDefaultBotSeeded,
   exportTeamPackage,
   findBot,
   importTeamPackage,
@@ -58,8 +60,13 @@ test('Ready-Bot template creation, profile revision rollback, and dry-run reset 
   const created = createBotFromTemplate('chief-of-staff', { pinned: true });
   assert.equal(created.bot.mascot, 'crown');
   assert.equal(created.bot.pinned, true);
-  // Starter routines are always created paused
+  assert.match(created.bot.messages[0].text, /Morning Briefing/i);
+  // Starter routines arrive paused when installed from templates gallery
   assert.equal(created.routines.length, 1);
+  assert.equal(created.routines[0].name, 'Morning Briefing');
+  assert.equal(created.routines[0].cronExpression, '0 9 * * *');
+  assert.equal(created.routines[0].accessMode, 'read_only');
+  assert.match(created.routines[0].prompt, /top active needs/i);
   assert.equal(created.routines[0].enabled, false);
 
   // Editing instructions captures a profile revision snapshot that can be restored
@@ -176,4 +183,41 @@ test('inline config receipts append to thread and undo cleanly', () => {
   assert.equal(undone.undone, true);
   assert.equal(findBot(loadState(), bot.id).label, 'Initial');
   assert.equal(findBot(loadState(), bot.id).instructions, 'Initial instructions');
+});
+
+test('ensureDefaultBotSeeded seeds Atlas once with enabled daily Morning Briefing and respects deletion', () => {
+  const prevEnv = {
+    GRAVITYBOT_DATA_DIR: process.env.GRAVITYBOT_DATA_DIR,
+    GRAVITYBOT_AGENTS_DIR: process.env.GRAVITYBOT_AGENTS_DIR,
+    GRAVITYBOT_SKILLS_DIR: process.env.GRAVITYBOT_SKILLS_DIR,
+    GRAVITYBOT_BRAIN_DIR: process.env.GRAVITYBOT_BRAIN_DIR
+  };
+  const fresh = setupTestEnv('gb-seed-atlas-');
+  try {
+    const first = ensureDefaultBotSeeded();
+    assert.equal(first.seeded, true);
+    assert.equal(first.bot.id, 'bot-atlas');
+    assert.equal(first.bot.name, 'Atlas');
+    assert.equal(first.bot.label, 'Chief of Staff');
+    assert.equal(first.routines.length, 1);
+    assert.equal(first.routines[0].name, 'Morning Briefing');
+    assert.equal(first.routines[0].cronExpression, '0 9 * * *');
+    assert.equal(first.routines[0].accessMode, 'read_only');
+    assert.equal(first.routines[0].enabled, true);
+    assert.match(first.routines[0].prompt, /top active needs/i);
+
+    // Calling again is a no-op
+    const second = ensureDefaultBotSeeded();
+    assert.equal(second.seeded, false);
+    assert.equal(loadState().bots.length, 1);
+
+    // Deleting Atlas keeps defaultBotSeeded = true so Atlas is not forced back
+    deleteBot('bot-atlas');
+    const afterDelete = ensureDefaultBotSeeded();
+    assert.equal(afterDelete.seeded, false);
+    assert.equal(loadState().bots.length, 0);
+  } finally {
+    fresh.cleanup();
+    Object.assign(process.env, prevEnv);
+  }
 });

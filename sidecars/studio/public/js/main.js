@@ -44,6 +44,11 @@ const ui = {
   hiddenOpen: false,
   expandedAct: new Set(),
   lastTranscriptSig: '',
+  lastTranscriptThreadId: null,
+  transcriptStickToBottom: true,
+  lastTranscriptScrollTop: 0,
+  programmaticScroll: false,
+  scrollBottomRaf: 0,
   replyToId: null,
   skillSlug: null,
   showAllLib: false,
@@ -102,10 +107,22 @@ function resolveThreadById(id) {
   return null;
 }
 
+function getDefaultBot(bots = getBots()) {
+  const visible = bots.filter((x) => !x.hidden);
+  return (
+    visible.find((x) => x.id === 'bot-atlas') ||
+    visible.find((x) => String(x.name || '').trim().toLowerCase() === 'atlas') ||
+    visible.find((x) => x.pinned) ||
+    visible[0] ||
+    bots[0] ||
+    null
+  );
+}
+
 function getSelected() {
   const found = resolveThreadById(ui.selectedId);
   if (found) return found;
-  const first = getBots().find((x) => !x.hidden && x.pinned) || getBots().find((x) => !x.hidden) || getBots()[0] || getGroups()[0] || null;
+  const first = getDefaultBot() || getGroups()[0] || null;
   if (!first) return null;
   ui.selectedId = first.id;
   return getGroup(first.id) ? { type: 'group', item: first, bot: null } : { type: 'bot', item: first, bot: first };
@@ -250,6 +267,7 @@ function selectThread(id) {
   ui.compPreview = null;
   ui.compFrameIdx = null;
   ui.mobileView = 'chat';
+  ui.transcriptStickToBottom = true;
   savePref('selectedId', id);
   const cur = getSelected();
   if (cur && Number(cur.item.unreadCount) > 0) {
@@ -312,6 +330,8 @@ function applySnapshot(next) {
   ) {
     return;
   }
+  const isInitialSnapshot = !snapshot;
+  const prevSelectedId = ui.selectedId;
   const bootChanged = Boolean(snapshot?.bootId && next.bootId && next.bootId !== snapshot.bootId);
   snapshot = next;
   if (bootChanged) {
@@ -322,7 +342,8 @@ function applySnapshot(next) {
     cur.item.unreadCount = 0;
     api('/api/threads/mark-read', { threadId: cur.item.id }).catch(() => {});
   }
-  renderAll();
+  const threadChanged = Boolean(cur && cur.item.id !== prevSelectedId);
+  renderAll(isInitialSnapshot || threadChanged);
   drainChatQueues().catch(() => {});
 }
 
@@ -1450,13 +1471,52 @@ function bindEvents() {
   $('btnFindNext')?.addEventListener('click', () => runFindInChat(1));
   $('btnFindClose')?.addEventListener('click', closeFindInChat);
   $('btnJumpLatest').addEventListener('click', () => {
-    const s = $('transcriptScroll');
-    s.scrollTop = s.scrollHeight;
-    $('btnJumpLatest').hidden = true;
+    scrollTranscriptToBottom();
   });
-  $('transcriptScroll').addEventListener('scroll', () => {
-    const s = $('transcriptScroll');
-    $('btnJumpLatest').hidden = s.scrollHeight - s.scrollTop - s.clientHeight < 120;
+  $('transcriptScroll').addEventListener(
+    'scroll',
+    () => {
+      const s = $('transcriptScroll');
+      const distFromBottom = s.scrollHeight - s.scrollTop - s.clientHeight;
+      const scrolledUp = typeof ui.lastTranscriptScrollTop === 'number' && s.scrollTop < ui.lastTranscriptScrollTop - 2;
+      ui.lastTranscriptScrollTop = s.scrollTop;
+      if (s.clientHeight > 0 && !ui.programmaticScroll) {
+        if (distFromBottom < 90) {
+          ui.transcriptStickToBottom = true;
+        } else if (scrolledUp) {
+          ui.transcriptStickToBottom = false;
+        }
+      }
+      $('btnJumpLatest').hidden = ui.transcriptStickToBottom || distFromBottom < 120;
+    },
+    { passive: true }
+  );
+  if (typeof window.ResizeObserver === 'function') {
+    const keepBottomOnResize = () => {
+      if (ui.transcriptStickToBottom && !ui.findQuery) {
+        const s = $('transcriptScroll');
+        if (s && s.clientHeight > 0) {
+          ui.programmaticScroll = true;
+          s.scrollTop = s.scrollHeight;
+          ui.lastTranscriptScrollTop = s.scrollTop;
+          if ($('btnJumpLatest')) $('btnJumpLatest').hidden = true;
+          queueMicrotask(() => { ui.programmaticScroll = false; });
+        }
+      }
+    };
+    const transcriptRo = new window.ResizeObserver(keepBottomOnResize);
+    if ($('transcriptInner')) transcriptRo.observe($('transcriptInner'));
+    if ($('transcriptScroll')) transcriptRo.observe($('transcriptScroll'));
+  }
+  $('transcriptInner')?.addEventListener(
+    'load',
+    () => {
+      if (ui.transcriptStickToBottom && !ui.findQuery) scrollTranscriptToBottom();
+    },
+    true
+  );
+  document.fonts?.ready?.then(() => {
+    if (ui.transcriptStickToBottom && !ui.findQuery) scrollTranscriptToBottom();
   });
 
   // Dismiss manual context menu on primary outside pointerdown or sidebar scroll (never on right-click pointerup)
@@ -2029,7 +2089,10 @@ function bindEvents() {
     if (ev.data?.type !== 'gb-embed-resize' || !ev.data.embedId) return;
     const h = Math.max(60, Math.min(520, Number(ev.data.height) || 220));
     const frame = document.querySelector(`iframe.gb-agent-embed[data-embed-id="${CSS.escape(String(ev.data.embedId))}"]`);
-    if (frame && ev.source === frame.contentWindow) frame.style.height = `${h}px`;
+    if (frame && ev.source === frame.contentWindow) {
+      frame.style.height = `${h}px`;
+      if (ui.transcriptStickToBottom && !ui.findQuery) scrollTranscriptToBottom();
+    }
   });
 
   mediaDark?.addEventListener?.('change', applyTheme);
@@ -2180,6 +2243,7 @@ document.addEventListener('visibilitychange', () => {
     liveReconnectDelayMs = 1500;
     connectLiveEvents(false);
     poll({ force: true });
+    if (ui.transcriptStickToBottom && !ui.findQuery) scrollTranscriptToBottom();
   }
 });
 window.addEventListener('focus', () => {

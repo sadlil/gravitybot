@@ -62,6 +62,9 @@ test('platform spawn specs generate macOS Seatbelt, Linux bwrap, and Windows res
   assert.match(sbpl, /\(deny default\)/);
   assert.match(sbpl, /\(deny network\*\)/);
   assert.match(sbpl, /browser-profile/);
+  assert.doesNotMatch(sbpl, /\(allow mach-lookup\)\n/, 'Must not grant wildcard mach-lookup in Seatbelt');
+  assert.doesNotMatch(sbpl, /com\.apple\.pasteboard/, 'Must not allow Pasteboard Mach service');
+  assert.doesNotMatch(sbpl, /com\.apple\.SecurityServer/, 'Must not allow Keychain SecurityServer');
 
   const sbplNet = buildMacosSeatbeltProfile({
     botRoot: '/tmp/bot-a',
@@ -70,6 +73,8 @@ test('platform spawn specs generate macOS Seatbelt, Linux bwrap, and Windows res
     allowNetwork: true
   });
   assert.match(sbplNet, /\(allow network-outbound\)/);
+  assert.match(sbplNet, /\(deny network-outbound \(remote ip "localhost:\*"\)\)/);
+  assert.match(sbplNet, /\(deny network-inbound\)/);
 
   const bwrapArgs = buildLinuxBwrapArgs({
     command: 'ls -la',
@@ -83,6 +88,8 @@ test('platform spawn specs generate macOS Seatbelt, Linux bwrap, and Windows res
   assert.ok(bwrapArgs.includes('--unshare-net'));
   assert.ok(bwrapArgs.includes('--unshare-pid'));
   assert.ok(bwrapArgs.includes('--ro-bind'));
+  assert.ok(bwrapArgs.includes('--cap-drop'));
+  assert.ok(bwrapArgs.includes('/tmp/bot-a/browser-profile'), 'Linux bwrap unconditionally masks browser-profile');
   assert.equal(bwrapArgs.at(-1), 'ls -la');
 
   const winSpec = buildSandboxSpawnSpec({
@@ -99,6 +106,27 @@ test('platform spawn specs generate macOS Seatbelt, Linux bwrap, and Windows res
   assert.equal(winSpec.file, 'powershell.exe');
   assert.equal(winSpec.env.USERPROFILE, 'C:\\bots\\win');
   assert.ok(winSpec.args.includes('-NoProfile'));
+  assert.ok(!winSpec.args.includes('Bypass'), 'Windows restricted runner must not pass -ExecutionPolicy Bypass');
+});
+
+test('runSandboxedBotCommand fails closed on Windows without OS sandbox and rejects unknown bots', async () => {
+  const { result: bot } = upsertBot({ name: 'WinFailClosed' });
+  await assert.rejects(
+    () =>
+      runSandboxedBotCommand(
+        { botId: bot.id, command: 'echo hi' },
+        {
+          forceReal: true,
+          platform: 'win32',
+          backendInfo: { platform: 'win32', backend: 'windows-restricted', binary: 'powershell.exe', enforcedOsBoundary: false }
+        }
+      ),
+    /without an OS-enforced sandbox/
+  );
+  await assert.rejects(
+    () => runSandboxedBotCommand({ botId: 'bot-does-not-exist', command: 'echo hi' }, { forceReal: true }),
+    /Bot not found/
+  );
 });
 
 test('runSandboxedBotCommand rejects cwd traversal outside Bot Drive', async () => {

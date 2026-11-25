@@ -4,7 +4,8 @@
 // - Windows: restricted PowerShell / cmd runner with isolated HOME/USERPROFILE/TEMP and sanitized env
 
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, realpathSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, realpathSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { getBotComputerDir, getSharedComputerDir, isDryRun } from '../core/paths.mjs';
 import { ensureBotComputerDirs, findBot, loadState, recordBotComputerTelemetry, resolveSafeDrivePath } from '../store/index.mjs';
@@ -175,11 +176,29 @@ export function buildSanitizedEnv({
   return env;
 }
 
+const MACOS_SAFE_MACH_SERVICES = [
+  'com.apple.system.logger',
+  'com.apple.system.notification_center',
+  'com.apple.system.opendirectoryd.libinfo',
+  'com.apple.system.opendirectoryd.membership',
+  'com.apple.diagnosticd',
+  'com.apple.bsd.dirhelper',
+  'com.apple.CoreServices.coreservicesd'
+];
+
+const MACOS_NETWORK_MACH_SERVICES = [
+  'com.apple.SystemConfiguration.configd',
+  'com.apple.DNSService.mDNSResponder',
+  'com.apple.trustd',
+  'com.apple.trustd.agent'
+];
+
 export function buildMacosSeatbeltProfile({
   botRoot,
   sharedRoot,
   sandboxTmpDir,
   allowNetwork = false,
+  readOnly = false,
   extraReadOnlyPaths = []
 }) {
   const realBotRoot = safeRealpath(botRoot);
@@ -187,17 +206,31 @@ export function buildMacosSeatbeltProfile({
   const realTmpDir = safeRealpath(sandboxTmpDir);
   const browserProfilePath = join(realBotRoot, 'browser-profile');
 
-  // Include current Node runtime prefix (e.g. nvm/volta/asdf) read-only so `node` works inside sandbox
+  // Include current Node runtime prefix read-only so `node` works inside sandbox,
+  // but NEVER expose `/` or the user's home directory (e.g., if node lives in ~/bin/node).
+  const userHome = safeRealpath(homedir());
   const nodeBinDir = dirname(safeRealpath(process.execPath));
   const nodePrefixDir = dirname(nodeBinDir);
+  const isTooBroad = (p) => {
+    const norm = String(p || '').replace(/\/+$/, '') || '/';
+    return norm === '/' || norm === '/Users' || norm === '/home' || norm === userHome || userHome.startsWith(`${norm}/`);
+  };
+  const safeNodePath = !isTooBroad(nodePrefixDir) ? nodePrefixDir : !isTooBroad(nodeBinDir) ? nodeBinDir : null;
 
   const readOnlyPaths = Array.from(
     new Set(
-      [...MACOS_READ_ONLY_SYSTEM_SUBPATHS, nodePrefixDir, ...extraReadOnlyPaths]
+      [...MACOS_READ_ONLY_SYSTEM_SUBPATHS, ...(safeNodePath ? [safeNodePath] : []), ...extraReadOnlyPaths]
         .filter((p) => typeof p === 'string' && p.startsWith('/'))
         .map((p) => p.replace(/\/+$/, '') || '/')
+        .filter((p) => !isTooBroad(p))
     )
   );
+
+  const machServices = allowNetwork
+    ? [...MACOS_SAFE_MACH_SERVICES, ...MACOS_NETWORK_MACH_SERVICES]
+    : MACOS_SAFE_MACH_SERVICES;
+  const machRules = machServices.map((svc) => `(global-name "${escapeSbplString(svc)}")`).join(' ');
+  const driveOps = readOnly ? 'file-read*' : 'file-read* file-write*';
 
   const lines = [
     '(version 1)',
@@ -206,15 +239,14 @@ export function buildMacosSeatbeltProfile({
     '(allow process-fork)',
     '(allow signal (target self))',
     '(allow sysctl-read)',
-    '(allow mach-lookup)',
-    '(allow ipc-posix-shm)',
+    `(allow mach-lookup ${machRules})`,
     '(allow file-read-metadata)',
     '(allow file-read-data (literal "/"))',
     '(allow file-read* file-write* (literal "/dev/null") (literal "/dev/zero") (literal "/dev/random") (literal "/dev/urandom") (literal "/dev/tty") (literal "/dev/dtracehelper"))',
     '(allow file-ioctl (literal "/dev/tty") (literal "/dev/null"))',
-    // Confined read-write drives for this Bot
-    `(allow file-read* file-write* (subpath "${escapeSbplString(realBotRoot)}"))`,
-    `(allow file-read* file-write* (subpath "${escapeSbplString(realSharedRoot)}"))`,
+    // Confined drives for this Bot (read-only when routineAccess === 'read_only')
+    `(allow ${driveOps} (subpath "${escapeSbplString(realBotRoot)}"))`,
+    `(allow ${driveOps} (subpath "${escapeSbplString(realSharedRoot)}"))`,
     `(allow file-read* file-write* (subpath "${escapeSbplString(realTmpDir)}"))`,
     // Block access to internal browser session cookies/profile inside Bot Drive
     `(deny file-read* file-write* (subpath "${escapeSbplString(browserProfilePath)}"))`
@@ -226,8 +258,11 @@ export function buildMacosSeatbeltProfile({
 
   if (allowNetwork) {
     lines.push('(allow network-outbound)');
-    lines.push('(allow network-inbound (local ip "localhost:*"))');
     lines.push('(allow system-socket)');
+    // Block loopback and link-local metadata even when outbound network is enabled
+    lines.push('(deny network-outbound (remote ip "localhost:*"))');
+    lines.push('(deny network-outbound (remote ip "127.0.0.1:*"))');
+    lines.push('(deny network-inbound)');
   } else {
     lines.push('(deny network*)');
   }
@@ -242,6 +277,7 @@ export function buildLinuxBwrapArgs({
   sandboxTmpDir,
   cwd,
   allowNetwork = false,
+  readOnly = false,
   existingSystemPaths = null
 }) {
   const realBotRoot = safeRealpath(botRoot);
@@ -253,6 +289,8 @@ export function buildLinuxBwrapArgs({
   const args = [
     '--die-with-parent',
     '--new-session',
+    '--cap-drop',
+    'ALL',
     '--unshare-pid',
     '--unshare-ipc',
     '--unshare-uts'
@@ -270,14 +308,13 @@ export function buildLinuxBwrapArgs({
     args.push('--ro-bind', sp, sp);
   }
 
+  const bindFlag = readOnly ? '--ro-bind' : '--bind';
   args.push('--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp');
-  args.push('--bind', realBotRoot, realBotRoot);
-  args.push('--bind', realSharedRoot, realSharedRoot);
+  args.push(bindFlag, realBotRoot, realBotRoot);
+  args.push(bindFlag, realSharedRoot, realSharedRoot);
   args.push('--bind', realTmpDir, realTmpDir);
-
-  if (existsSync(browserProfilePath)) {
-    args.push('--tmpfs', browserProfilePath);
-  }
+  // Unconditionally mask browser-profile inside the container so pre-creation races cannot expose or poison cookies
+  args.push('--tmpfs', browserProfilePath);
 
   args.push('--chdir', realCwd, '--', '/bin/sh', '-lc', command);
   return args;
@@ -291,6 +328,7 @@ export function buildSandboxSpawnSpec({
   sandboxTmpDir,
   cwd,
   allowNetwork = false,
+  readOnly = false,
   platform = process.platform,
   backendInfo = null
 }) {
@@ -299,7 +337,7 @@ export function buildSandboxSpawnSpec({
   const realCwd = safeRealpath(cwd || botRoot);
 
   if (info.backend === 'macos-seatbelt') {
-    const profile = buildMacosSeatbeltProfile({ botRoot, sharedRoot, sandboxTmpDir, allowNetwork });
+    const profile = buildMacosSeatbeltProfile({ botRoot, sharedRoot, sandboxTmpDir, allowNetwork, readOnly });
     return {
       backend: info.backend,
       enforcedOsBoundary: true,
@@ -311,7 +349,7 @@ export function buildSandboxSpawnSpec({
   }
 
   if (info.backend === 'linux-bwrap') {
-    const args = buildLinuxBwrapArgs({ command, botRoot, sharedRoot, sandboxTmpDir, cwd: realCwd, allowNetwork });
+    const args = buildLinuxBwrapArgs({ command, botRoot, sharedRoot, sandboxTmpDir, cwd: realCwd, allowNetwork, readOnly });
     return {
       backend: info.backend,
       enforcedOsBoundary: true,
@@ -338,7 +376,7 @@ export function buildSandboxSpawnSpec({
     const isCmd = lowerBin.endsWith('cmd.exe');
     const args = isCmd
       ? ['/d', '/s', '/c', command]
-      : ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', command];
+      : ['-NoProfile', '-NonInteractive', '-Command', command];
     return {
       backend: info.backend,
       enforcedOsBoundary: false,
@@ -381,9 +419,10 @@ export async function runSandboxedBotCommand(
     scope = 'bot',
     timeoutMs = DEFAULT_SHELL_TIMEOUT_MS,
     allowNetwork = false,
+    readOnly = false,
     conversationId = null
   } = {},
-  { forceReal = false } = {}
+  { forceReal = false, allowUnsandboxedFallback = false, platform = process.platform, backendInfo = null } = {}
 ) {
   const trimmedCmd = String(command || '').trim();
   if (!trimmedCmd) throw new Error('command is required.');
@@ -391,11 +430,22 @@ export async function runSandboxedBotCommand(
 
   const state = loadState();
   const bot = findBot(state, botId);
-  const resolvedBotId = bot ? bot.id : String(botId).trim();
+  if (!bot) throw new Error(`Bot not found: ${botId}`);
+  const resolvedBotId = bot.id;
 
   const { botRoot, sharedRoot } = ensureBotComputerDirs(resolvedBotId);
   const sandboxTmpDir = join(botRoot, '.tmp');
-  mkdirSync(sandboxTmpDir, { recursive: true });
+  mkdirSync(sandboxTmpDir, { recursive: true, mode: 0o700 });
+
+  // Pre-create browser-profile safely (rejecting symlinks) so Linux bwrap always mounts --tmpfs over it
+  const browserProfilePath = join(botRoot, 'browser-profile');
+  if (existsSync(browserProfilePath)) {
+    if (lstatSync(browserProfilePath).isSymbolicLink()) {
+      throw new Error('Internal browser-profile directory cannot be a symbolic link.');
+    }
+  } else {
+    mkdirSync(browserProfilePath, { recursive: true, mode: 0o700 });
+  }
 
   const normScope = scope === 'shared' ? 'shared' : 'bot';
   const safeCwd = resolveSafeDrivePath({ botId: resolvedBotId, scope: normScope, relPath: cwd || '' });
@@ -444,8 +494,20 @@ export async function runSandboxedBotCommand(
     sharedRoot,
     sandboxTmpDir,
     cwd: safeCwd.targetPath,
-    allowNetwork: Boolean(allowNetwork)
+    allowNetwork: Boolean(allowNetwork),
+    readOnly: Boolean(readOnly),
+    platform,
+    backendInfo
   });
+
+  const allowUnsandboxed =
+    Boolean(allowUnsandboxedFallback) ||
+    /^(1|true|yes)$/i.test(String(process.env.GRAVITYBOT_ALLOW_UNSANDBOXED_WINDOWS || ''));
+  if (!spec.enforcedOsBoundary && !allowUnsandboxed) {
+    throw new Error(
+      `Refusing to run Bot Computer shell without an OS-enforced sandbox on ${platform}. Configure GRAVITYBOT_WIN_SANDBOX_EXE or switch to an OS with sandbox-exec / bwrap.`
+    );
+  }
 
   const startedAt = Date.now();
   recordBotComputerTelemetry(resolvedBotId, {
@@ -460,12 +522,27 @@ export async function runSandboxedBotCommand(
     ]
   });
 
+  const isPosix = process.platform !== 'win32';
   const execResult = await new Promise((resolvePromise, rejectPromise) => {
     const child = spawn(spec.file, spec.args, {
       cwd: spec.cwd,
       env: spec.env,
+      detached: isPosix,
       stdio: ['ignore', 'pipe', 'pipe']
     });
+
+    const killTree = (sig) => {
+      try {
+        if (isPosix && child.pid) process.kill(-child.pid, sig);
+        else child.kill(sig);
+      } catch {
+        try {
+          child.kill(sig);
+        } catch {
+          // ignore kill error
+        }
+      }
+    };
 
     const outState = { chunks: [], bytes: 0, truncated: false };
     const errState = { chunks: [], bytes: 0, truncated: false };
@@ -473,17 +550,9 @@ export async function runSandboxedBotCommand(
 
     const timer = setTimeout(() => {
       timedOut = true;
-      try {
-        child.kill('SIGTERM');
-      } catch {
-        // ignore kill error
-      }
+      killTree('SIGTERM');
       setTimeout(() => {
-        try {
-          child.kill('SIGKILL');
-        } catch {
-          // ignore
-        }
+        killTree('SIGKILL');
       }, 1500).unref?.();
     }, clampedTimeout);
     timer.unref?.();

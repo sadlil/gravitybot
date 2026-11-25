@@ -260,6 +260,21 @@ export function extractEffectiveToolName(toolCall = {}) {
   return name.replace(/^mcp_[^_]+_/, '');
 }
 
+function matchesAllowRule(toolName, target, rule) {
+  if (rule.toolName && rule.toolName !== toolName) return false;
+  // Never auto-allow chained/injected shell commands via saved allow rules
+  if (isShellTool(toolName) && hasShellControlOperators(target)) return false;
+  const pat = String(rule.pattern || rule.description || '').trim().toLowerCase();
+  if (!pat) return false;
+  const hayTarget = String(target || '').trim().toLowerCase();
+  const hayCombined = `${toolName} ${hayTarget}`.toLowerCase();
+  // Require contiguous phrase match (never loose unordered 2-token matching) for allow rules
+  if (hayTarget === pat || hayCombined === pat) return true;
+  if (hayTarget.startsWith(`${pat} `) || hayTarget.startsWith(`${pat}/`) || hayTarget.startsWith(`${pat}:`)) return true;
+  const escaped = pat.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?:^|[\\s/:'"])${escaped}(?:$|[\\s/:'"])`, 'i').test(hayCombined);
+}
+
 export function matchesPattern(text, pattern) {
   const pat = String(pattern || '').trim().toLowerCase();
   if (!pat) return false;
@@ -783,7 +798,7 @@ export function evaluateToolCall({ state, bot, toolCall, binding = null }) {
   }
 
   for (const rule of rules.filter((r) => r.action === 'allow')) {
-    if (matchesPattern(combined, rule.pattern || rule.description)) {
+    if (matchesAllowRule(toolName, target, rule)) {
       return { verdict: 'allow', toolName, target, matchedRuleId: rule.id };
     }
   }

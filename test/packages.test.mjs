@@ -92,7 +92,7 @@ test('Ready-Bot template creation, profile revision rollback, and dry-run reset 
   assert.equal(eggbot.routines[0].enabled, false);
 });
 
-test('portable Team Markdown package export strips secrets/memories and imports transactionally', () => {
+test('portable Team Markdown package export strips secrets/memories and imports transactionally', async () => {
   const { result: sec } = upsertSection({
     name: 'Core Platform',
     instructions: 'Follow zero-dependency Node ESM conventions.'
@@ -141,10 +141,18 @@ test('portable Team Markdown package export strips secrets/memories and imports 
   assert.equal(preview.groupCount, 1);
   assert.equal(preview.routineCount, 1);
 
-  // Import into a clean section target
+  // Import into a clean section target (existing user skill "release-audit" must NOT be overwritten silently)
+  const { readFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { getSkillsDir } = await import('../src/store/index.mjs');
+  const origSkillPath = join(getSkillsDir(), 'release-audit', 'SKILL.md');
+  const origSkillContent = readFileSync(origSkillPath, 'utf-8');
+
   const { result: importedSec } = upsertSection({ name: 'Imported Squad' });
   const imported = importTeamPackage(exported.markdown, { targetSectionId: importedSec.id });
   assert.equal(imported.bots.length, 2);
+  assert.ok(Array.isArray(imported.skippedSkills) && imported.skippedSkills.includes('release-audit'));
+  assert.equal(readFileSync(origSkillPath, 'utf-8'), origSkillContent);
   const importedRoutine = loadState().routines.find((r) => r.id === imported.routineIds[0]);
   assert.equal(importedRoutine.enabled, false);
   assert.notEqual(importedRoutine.webhookKey, whRoutine.webhookKey);

@@ -510,11 +510,12 @@ export function updateSettings(patch = {}) {
   });
 }
 
-export function upsertCustomRule({ id, description, pattern, action = 'ask', botId = null, source = 'user' } = {}) {
+export function upsertCustomRule({ id, description, pattern, action = 'ask', botId = null, toolName = null, source = 'user' } = {}) {
   return mutateState((state) => {
     const desc = String(description || pattern || '').trim();
     if (!desc) throw new Error('Describe the action this rule applies to.');
     const scopedBot = botId ? findBot(state, botId)?.id || null : null;
+    const scopedTool = toolName ? String(toolName).trim() : null;
     let rule = id ? state.settings.customRules.find((r) => r.id === id) : null;
     if (!rule) {
       rule = {
@@ -523,6 +524,7 @@ export function upsertCustomRule({ id, description, pattern, action = 'ask', bot
         pattern: String(pattern || desc).trim(),
         action: action === 'allow' ? 'allow' : 'ask',
         botId: scopedBot,
+        toolName: scopedTool,
         source,
         createdAt: nowIso()
       };
@@ -532,6 +534,7 @@ export function upsertCustomRule({ id, description, pattern, action = 'ask', bot
       if (pattern !== undefined) rule.pattern = String(pattern || desc).trim();
       rule.action = action === 'allow' ? 'allow' : 'ask';
       rule.botId = scopedBot;
+      if (toolName !== undefined) rule.toolName = scopedTool;
     }
     return rule;
   });

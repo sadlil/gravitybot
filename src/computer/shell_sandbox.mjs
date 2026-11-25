@@ -188,9 +188,12 @@ const MACOS_SAFE_MACH_SERVICES = [
 
 const MACOS_NETWORK_MACH_SERVICES = [
   'com.apple.SystemConfiguration.configd',
+  'com.apple.SystemConfiguration.DNSConfiguration',
   'com.apple.DNSService.mDNSResponder',
   'com.apple.trustd',
-  'com.apple.trustd.agent'
+  'com.apple.trustd.agent',
+  'com.apple.TrustEvaluationAgent',
+  'com.apple.ocspd'
 ];
 
 export function buildMacosSeatbeltProfile({
@@ -257,12 +260,15 @@ export function buildMacosSeatbeltProfile({
   }
 
   if (allowNetwork) {
-    // Allow outbound IP only (never local Unix domain sockets like docker.sock) and block loopback + inbound
+    // Allow outbound IP + macOS DNS resolver socket (other local Unix sockets like docker.sock stay denied by default),
+    // allow ICMP/UDP replies via network-inbound while denying listening sockets (network-bind) and loopback.
     lines.push('(allow network-outbound (remote ip))');
+    lines.push('(allow network-outbound (literal "/private/var/run/mDNSResponder"))');
+    lines.push('(allow network-outbound (literal "/var/run/mDNSResponder"))');
+    lines.push('(allow network-inbound (local ip))');
     lines.push('(allow system-socket)');
+    lines.push('(deny network-bind)');
     lines.push('(deny network-outbound (remote ip "localhost:*"))');
-    lines.push('(deny network-outbound (local unix))');
-    lines.push('(deny network-inbound)');
   } else {
     lines.push('(deny network*)');
   }

@@ -73,9 +73,10 @@ test('platform spawn specs generate macOS Seatbelt, Linux bwrap, and Windows res
     allowNetwork: true
   });
   assert.match(sbplNet, /\(allow network-outbound \(remote ip\)\)/);
+  assert.match(sbplNet, /\(allow network-outbound \(literal "\/private\/var\/run\/mDNSResponder"\)\)/);
+  assert.match(sbplNet, /\(deny network-bind\)/);
   assert.match(sbplNet, /\(deny network-outbound \(remote ip "localhost:\*"\)\)/);
-  assert.match(sbplNet, /\(deny network-outbound \(local unix\)\)/);
-  assert.match(sbplNet, /\(deny network-inbound\)/);
+  assert.match(sbplNet, /com\.apple\.TrustEvaluationAgent/);
 
   const bwrapArgs = buildLinuxBwrapArgs({
     command: 'ls -la',
@@ -205,17 +206,19 @@ test(
     );
     assert.equal(hostHomeRead.ok, false);
 
-    // 6. allowNetwork: true compiles cleanly in real Seatbelt, blocks loopback TCP, and blocks local Unix sockets
+    // 6. allowNetwork: true compiles cleanly in real Seatbelt, blocks loopback TCP, blocks arbitrary Unix sockets, blocks listening, and allows DNS
     const netCheck = await runSandboxedBotCommand(
       {
         botId: botA.id,
         allowNetwork: true,
-        command: `${JSON.stringify(process.execPath)} -e "const net=require('net'); const s=net.connect(9,'127.0.0.1'); s.on('error',(e)=>{console.log('LOOPBACK_ERR:'+e.code); process.exit(0);});"`
+        command: `${JSON.stringify(process.execPath)} -e "const net=require('net'); const s=net.connect(9,'127.0.0.1'); s.on('error',(e)=>{console.log('LOOPBACK_ERR:'+e.code); const u=net.connect('/var/run/syslog'); u.on('error',(e2)=>{console.log('UNIX_ERR:'+e2.code); const srv=net.createServer(); srv.on('error',(e3)=>{console.log('BIND_ERR:'+e3.code); process.exit(0);}); srv.listen(0,'127.0.0.1');});});"`
       },
       { forceReal: true }
     );
     assert.equal(netCheck.ok, true, `Expected allowNetwork Seatbelt profile to execute cleanly, stderr: ${netCheck.stderr}`);
     assert.match(netCheck.stdout, /LOOPBACK_ERR:(EPERM|EACCES|ECONNREFUSED)/);
+    assert.match(netCheck.stdout, /UNIX_ERR:(EPERM|EACCES|ENOENT)/);
+    assert.match(netCheck.stdout, /BIND_ERR:(EPERM|EACCES)/);
   }
 );
 

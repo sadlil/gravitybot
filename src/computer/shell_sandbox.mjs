@@ -284,7 +284,8 @@ export function buildLinuxBwrapArgs({
   cwd,
   allowNetwork = false,
   readOnly = false,
-  existingSystemPaths = null
+  existingSystemPaths = null,
+  resolvConfTarget = null
 }) {
   const realBotRoot = safeRealpath(botRoot);
   const realSharedRoot = safeRealpath(sharedRoot);
@@ -312,6 +313,27 @@ export function buildLinuxBwrapArgs({
 
   for (const sp of sysPaths) {
     args.push('--ro-bind', sp, sp);
+  }
+
+  // On systemd-resolved hosts, /etc/resolv.conf symlinks into /run/systemd/resolve/*.
+  // Bind only that single resolved file read-only when network is enabled, without exposing /run.
+  if (allowNetwork) {
+    const resolvedResolvConf =
+      typeof resolvConfTarget === 'string'
+        ? resolvConfTarget.trim()
+        : existsSync('/etc/resolv.conf')
+          ? safeRealpath('/etc/resolv.conf')
+          : '';
+    if (resolvedResolvConf && resolvedResolvConf.startsWith('/')) {
+      const coveredBySysPath = sysPaths.some((sp) => {
+        const cleanSp = sp.replace(/\/+$/, '') || '/';
+        return resolvedResolvConf === cleanSp || resolvedResolvConf.startsWith(`${cleanSp}/`);
+      });
+      const targetExists = typeof resolvConfTarget === 'string' ? true : existsSync(resolvedResolvConf);
+      if (!coveredBySysPath && targetExists) {
+        args.push('--ro-bind', resolvedResolvConf, resolvedResolvConf);
+      }
+    }
   }
 
   const bindFlag = readOnly ? '--ro-bind' : '--bind';

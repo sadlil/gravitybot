@@ -85,14 +85,46 @@ test('platform spawn specs generate macOS Seatbelt, Linux bwrap, and Windows res
     sandboxTmpDir: '/tmp/bot-a/.tmp',
     cwd: '/tmp/bot-a',
     allowNetwork: false,
-    existingSystemPaths: ['/usr', '/bin', '/etc']
+    existingSystemPaths: ['/usr', '/bin', '/etc'],
+    resolvConfTarget: '/run/systemd/resolve/stub-resolv.conf'
   });
   assert.ok(bwrapArgs.includes('--unshare-net'));
   assert.ok(bwrapArgs.includes('--unshare-pid'));
   assert.ok(bwrapArgs.includes('--ro-bind'));
   assert.ok(bwrapArgs.includes('--cap-drop'));
   assert.ok(bwrapArgs.includes('/tmp/bot-a/browser-profile'), 'Linux bwrap unconditionally masks browser-profile');
+  assert.equal(bwrapArgs.includes('/run/systemd/resolve/stub-resolv.conf'), false);
   assert.equal(bwrapArgs.at(-1), 'ls -la');
+
+  // When allowNetwork is true and /etc/resolv.conf symlinks outside mounted system paths, bind only that single target file ro
+  const bwrapNetArgs = buildLinuxBwrapArgs({
+    command: 'getent hosts example.com',
+    botRoot: '/tmp/bot-a',
+    sharedRoot: '/tmp/shared',
+    sandboxTmpDir: '/tmp/bot-a/.tmp',
+    cwd: '/tmp/bot-a',
+    allowNetwork: true,
+    existingSystemPaths: ['/usr', '/bin', '/etc'],
+    resolvConfTarget: '/run/systemd/resolve/stub-resolv.conf'
+  });
+  assert.equal(bwrapNetArgs.includes('--unshare-net'), false);
+  const resolvIdx = bwrapNetArgs.indexOf('/run/systemd/resolve/stub-resolv.conf');
+  assert.ok(resolvIdx > 0);
+  assert.equal(bwrapNetArgs[resolvIdx - 1], '--ro-bind');
+  assert.equal(bwrapNetArgs[resolvIdx + 1], '/run/systemd/resolve/stub-resolv.conf');
+
+  // Regular /etc/resolv.conf already covered by /etc should not be bound twice
+  const bwrapNetEtcResolv = buildLinuxBwrapArgs({
+    command: 'getent hosts example.com',
+    botRoot: '/tmp/bot-a',
+    sharedRoot: '/tmp/shared',
+    sandboxTmpDir: '/tmp/bot-a/.tmp',
+    cwd: '/tmp/bot-a',
+    allowNetwork: true,
+    existingSystemPaths: ['/usr', '/bin', '/etc'],
+    resolvConfTarget: '/etc/resolv.conf'
+  });
+  assert.equal(bwrapNetEtcResolv.includes('/etc/resolv.conf'), false);
 
   const winSpec = buildSandboxSpawnSpec({
     command: 'Write-Output hello',

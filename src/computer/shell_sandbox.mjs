@@ -11,8 +11,8 @@ import { getBotComputerDir, getSharedComputerDir, isDryRun } from '../core/paths
 import {
   ensureBotComputerDirs,
   expandHostDirInput,
+  filterSafeActiveMounts,
   findBot,
-  isBlockedMountPath,
   loadState,
   recordBotComputerTelemetry,
   resolveSafeDrivePath
@@ -315,15 +315,22 @@ export function buildMacosSeatbeltProfile({
     ...readOnlyPaths.map((roPath) => `(allow file-read* (subpath "${escapeSbplString(roPath)}"))`),
     // Confined drives for this Bot (read-only when routineAccess === 'read_only')
     `(allow ${driveOps} (subpath "${escapeSbplString(realBotRoot)}"))`,
+    `(deny file-write-unlink (literal "${escapeSbplString(realBotRoot)}"))`,
     `(allow ${driveOps} (subpath "${escapeSbplString(realSharedRoot)}"))`,
+    `(deny file-write-unlink (literal "${escapeSbplString(realSharedRoot)}"))`,
     `(allow ${driveOps} (subpath "${escapeSbplString(realTmpDir)}"))`,
-    // Emit extra mounts in shallow-to-deep order so multi-level nested ro/rw overrides win cleanly in Seatbelt
+    // Emit extra mounts in shallow-to-deep order so multi-level nested ro/rw overrides win cleanly in Seatbelt,
+    // while preventing mount-root deletion/symlink-swap and protecting .git/hooks, .git/config, and .envrc
     ...sortedExtraMounts.flatMap((m) => {
       const escaped = escapeSbplString(m.realMount);
       if (m.access === 'ro' || readOnly) {
         return [`(allow file-read* (subpath "${escaped}"))`, `(deny file-write* (subpath "${escaped}"))`];
       }
-      return [`(allow file-read* file-write* (subpath "${escaped}"))`];
+      return [
+        `(allow file-read* file-write* (subpath "${escaped}"))`,
+        `(deny file-write-unlink (literal "${escaped}"))`,
+        `(deny file-write* (subpath "${escaped}/.git/hooks") (literal "${escaped}/.git/config") (literal "${escaped}/.envrc"))`
+      ];
     }),
     // Block access to internal browser session cookies/profile inside Bot Drive
     `(deny file-read* file-write* (subpath "${escapeSbplString(browserProfilePath)}"))`
@@ -434,7 +441,20 @@ export function buildLinuxBwrapArgs({
   // Sort parents before children by path segment depth so nested ro/rw overrides take precedence in bwrap
   sortedMounts.sort((a, b) => compareMountDepth(a.realMount, b.realMount));
   for (const m of sortedMounts) {
-    args.push(m.access === 'ro' || readOnly ? '--ro-bind' : '--bind', m.realMount, m.realMount);
+    const isRoMount = m.access === 'ro' || readOnly;
+    args.push(isRoMount ? '--ro-bind' : '--bind', m.realMount, m.realMount);
+    if (!isRoMount) {
+      for (const guardedRel of [join('.git', 'hooks'), join('.git', 'config'), '.envrc']) {
+        const guardedPath = join(m.realMount, guardedRel);
+        try {
+          if (existsSync(guardedPath) && !lstatSync(guardedPath).isSymbolicLink()) {
+            args.push('--ro-bind', guardedPath, guardedPath);
+          }
+        } catch {
+          // ignore transient stat errors
+        }
+      }
+    }
   }
 
   // Unconditionally mask browser-profile inside the container so pre-creation races cannot expose or poison cookies
@@ -576,14 +596,10 @@ export async function runSandboxedBotCommand(
   const rawCwd = String(cwd || '').trim();
   if (rawCwd.includes('\0')) throw new Error('Invalid working directory path.');
 
-  const extraMounts = (bot?.computer?.mountedDirs || []).filter((m) => {
-    if (!m?.path || !existsSync(m.path) || isBlockedMountPath(m.path)) return false;
-    try {
-      return statSync(m.path).isDirectory();
-    } catch {
-      return false;
-    }
-  });
+  const extraMounts = filterSafeActiveMounts(bot?.computer?.mountedDirs).map((m) => ({
+    path: m.realPath,
+    access: m.access
+  }));
 
   const isAbsCwd =
     rawCwd.startsWith('/') || rawCwd === '~' || rawCwd.startsWith('~/') || /^[a-zA-Z]:[\\/]/.test(rawCwd);

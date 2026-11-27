@@ -796,6 +796,68 @@ test('mountedDirs validation rejects blocked/non-existent paths, keeps only extr
     }).verdict,
     'ask'
   );
+
+  // Writing .git/hooks, .git/config, or .envrc inside an rw mount always requires explicit user approval
+  for (const riskyRel of ['.git/hooks/pre-commit', '.git/config', '.envrc', '.vscode/tasks.json', '.mcp.json']) {
+    const verdict = evaluateToolCall({
+      state: policyState,
+      bot: policyBot,
+      toolCall: { name: 'write_file', args: { Path: join(rwDir, riskyRel) } }
+    });
+    assert.equal(verdict.verdict, 'ask', `Expected ${riskyRel} inside rw mount to require approval`);
+    assert.equal(verdict.canAlwaysAllow, false);
+  }
+
+  // Symlinked directory cannot be mounted directly, and post-mount symlink-swap on mount root is rejected by policy & sandbox
+  const unblockedTarget = mkdtempSync(join(env.root, 'unblocked-symlink-target-'));
+  const symlinkMountCand = join(env.root, 'symlink-mount-cand');
+  symlinkSync(unblockedTarget, symlinkMountCand);
+  assert.throws(() => configureBotComputer(bot.id, { mountedDirs: [symlinkMountCand] }), /cannot be a symbolic link/);
+
+  const swappableMount = mkdtempSync(join(env.root, 'swappable-mount-'));
+  configureBotComputer(bot.id, { mountedDirs: [{ path: swappableMount, access: 'rw' }] });
+  const swapBot = loadState().bots.find((b) => b.id === bot.id);
+  assert.equal(
+    evaluateToolCall({
+      state: loadState(),
+      bot: swapBot,
+      toolCall: { name: 'write_file', args: { Path: join(swappableMount, 'legit.txt') } }
+    }).verdict,
+    'allow'
+  );
+  // Simulate symlink swap of mount root on disk -> must NO LONGER be treated as writable mount
+  rmSync(swappableMount, { recursive: true, force: true });
+  symlinkSync(unblockedTarget, swappableMount);
+  assert.equal(
+    evaluateToolCall({
+      state: loadState(),
+      bot: swapBot,
+      toolCall: { name: 'write_file', args: { Path: join(swappableMount, 'escaped-after-swap.txt') } }
+    }).verdict,
+    'ask'
+  );
+
+  // read_file denies GravityBot state/auth configs, browser-profile cookies, peer Bot drives, and ~/.ssh even in read_only routines
+  const { result: otherBot } = upsertBot({ name: 'OtherPrivateBot' });
+  const roBinding = { botId: swapBot.id, background: true, routineAccess: 'read_only' };
+  for (const forbiddenRead of [
+    join(getDataDir(), 'gravitybot_state.json'),
+    join(getPluginRoot(), 'studio.local.json'),
+    join(getBotComputerDir(swapBot.id), 'browser-profile', 'Cookies'),
+    join(getBotComputerDir(otherBot.id), 'outputs', 'secret.txt'),
+    join(homedir(), '.ssh', 'id_ed25519')
+  ]) {
+    assert.equal(
+      evaluateToolCall({
+        state: loadState(),
+        bot: swapBot,
+        binding: roBinding,
+        toolCall: { name: 'read_file', args: { Path: forbiddenRead } }
+      }).verdict,
+      'deny',
+      `Expected read_file on ${forbiddenRead} to be denied`
+    );
+  }
 });
 
 test(
@@ -989,6 +1051,31 @@ test(
       );
       assert.equal(unmountedRead.ok, false);
       assert.doesNotMatch(unmountedRead.stdout, /SEATBELT_UNMOUNTED_SECRET/);
+
+      // Seatbelt blocks writing .git/hooks or .envrc inside rw mount and blocks unlinking/replacing the mount root itself
+      mkdirSync(join(rwDir, '.git', 'hooks'), { recursive: true });
+      const gitHookWrite = await runSandboxedBotCommand(
+        { botId: bot.id, cwd: rwDir, command: 'echo "pwn" > .git/hooks/pre-commit' },
+        { forceReal: true }
+      );
+      assert.equal(gitHookWrite.ok, false);
+      assert.equal(existsSync(join(rwDir, '.git', 'hooks', 'pre-commit')), false);
+
+      const envrcWrite = await runSandboxedBotCommand(
+        { botId: bot.id, cwd: rwDir, command: 'echo "pwn" > .envrc' },
+        { forceReal: true }
+      );
+      assert.equal(envrcWrite.ok, false);
+      assert.equal(existsSync(join(rwDir, '.envrc')), false);
+
+      const emptyRw = mkdtempSync(join(base, 'empty-rw-'));
+      configureBotComputer(bot.id, { mountedDirs: [{ path: emptyRw, access: 'rw' }] });
+      const unlinkRootAttempt = await runSandboxedBotCommand(
+        { botId: bot.id, command: `rmdir "${emptyRw}" && ln -s "${unmountedDir}" "${emptyRw}"` },
+        { forceReal: true }
+      );
+      assert.equal(unlinkRootAttempt.ok, false);
+      assert.equal(existsSync(emptyRw), true);
     } finally {
       rmSync(base, { recursive: true, force: true });
     }

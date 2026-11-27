@@ -12,6 +12,7 @@ import {
 } from '../core/constants.mjs';
 import { getStatePath } from '../core/paths.mjs';
 import { cleanReplyText, newWebhookKey, nowIso, shortId, toStringList } from '../core/utils.mjs';
+import { normalizeMountedDirs } from './computer.mjs';
 
 const LOCK_STALE_MS = 10_000;
 const LOCK_WAIT_MS = 12_000;
@@ -298,12 +299,7 @@ export function normalizeState(state) {
       b.computer.visitedOrigins = toStringList(b.computer.visitedOrigins).slice(-20);
       b.computer.blockedOrigins = toStringList(b.computer.blockedOrigins).slice(-12);
       b.computer.allowedPaths = toStringList(b.computer.allowedPaths).slice(0, 20);
-      b.computer.mountedDirs = Array.isArray(b.computer.mountedDirs)
-        ? b.computer.mountedDirs
-            .filter((m) => m && typeof m === 'object' && typeof m.path === 'string' && m.path.trim())
-            .slice(0, 20)
-            .map((m) => ({ path: m.path.trim(), access: m.access === 'ro' ? 'ro' : 'rw' }))
-        : [];
+      b.computer.mountedDirs = normalizeMountedDirs(b.computer.mountedDirs, { strict: false });
       if (b.computer.hostConsentGrantedAt === undefined) b.computer.hostConsentGrantedAt = null;
       if (b.computer.containerTarget === undefined) b.computer.containerTarget = null;
     }

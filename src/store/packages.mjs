@@ -6,6 +6,7 @@ import { MAX_RECEIPTS } from '../core/constants.mjs';
 import { getSkillsDir } from '../core/paths.mjs';
 import { nowIso, shortId, slugify } from '../core/utils.mjs';
 import { deleteBot, findBot, findSection, upsertBot, upsertGroup, upsertSection } from './bots.mjs';
+import { normalizeBotComputer } from './computer.mjs';
 import { deleteBotMemory, deleteCustomRule } from './memory.mjs';
 import { pushMessage } from './messages.mjs';
 import { loadState, makeMessage, makeRoutine, mutateState } from './persistence.mjs';
@@ -345,7 +346,7 @@ export function undoConfigReceipt(receiptId) {
     mutateState((s) => {
       const b = findBot(s, receipt.botId);
       if (b) {
-        b.computer = { ...(b.computer || {}), ...act.previous };
+        b.computer = normalizeBotComputer({ ...(b.computer || {}), ...act.previous });
         b.updatedAt = nowIso();
       }
     });

@@ -1,11 +1,19 @@
 // Pure Auto-Review risk evaluation policy for GravityBot tool calls.
 
 import { existsSync, lstatSync, realpathSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { COMPUTER_MODE_LABELS } from '../core/constants.mjs';
 import { isReadOnlyExternalMcpTool, matchConnectorCliCommand } from '../core/connectors.mjs';
-import { getBotComputerDir, getCandidateBrainDirs, getSharedComputerDir } from '../core/paths.mjs';
-import { inspectComputerConfigEscalation } from '../store/computer.mjs';
+import {
+  getBotComputerDir,
+  getCandidateBrainDirs,
+  getComputerRootDir,
+  getPluginRoot,
+  getSharedComputerDir,
+  getStatePath
+} from '../core/paths.mjs';
+import { filterSafeActiveMounts, inspectComputerConfigEscalation } from '../store/computer.mjs';
 
 const INTERNAL_SAFE_TOOLS = new Set([
   'bot_roster_list',
@@ -144,12 +152,32 @@ function isPathInsideAny(rawPath, allowedDirs = []) {
 function isPathWritableInMounts(rawPath, mountedDirs = []) {
   const cleaned = cleanFilePathInput(rawPath);
   if (!cleaned || !Array.isArray(mountedDirs) || !mountedDirs.length) return false;
+  const safeMounts = filterSafeActiveMounts(mountedDirs);
+  if (!safeMounts.length) return false;
   const abs = resolveNearestRealpath(cleaned);
   if (abs.split(sep).includes('browser-profile')) return false;
+
+  // Reject dangling symlinks along the target path
+  let cur = resolve(cleaned);
+  for (;;) {
+    try {
+      const st = lstatSync(cur);
+      if (st.isSymbolicLink() && !existsSync(cur)) return false;
+      break;
+    } catch (err) {
+      if (err && err.code === 'ENOENT') {
+        const parent = dirname(cur);
+        if (parent === cur) return false;
+        cur = parent;
+        continue;
+      }
+      return false;
+    }
+  }
+
   let best = null;
-  for (const m of mountedDirs) {
-    if (!m?.path) continue;
-    const root = resolveNearestRealpath(m.path);
+  for (const m of safeMounts) {
+    const root = m.realPath;
     if (abs === root || abs.startsWith(`${root}${sep}`)) {
       if (!best || root.length > best.root.length) {
         best = { root, access: m.access === 'ro' ? 'ro' : 'rw' };
@@ -157,6 +185,48 @@ function isPathWritableInMounts(rawPath, mountedDirs = []) {
     }
   }
   return Boolean(best && best.access === 'rw');
+}
+
+function checkForbiddenFileRead(bot, rawPath) {
+  const cleaned = cleanFilePathInput(rawPath);
+  if (!cleaned) return null;
+  const abs = resolveNearestRealpath(cleaned);
+  const rawResolved = resolve(cleaned);
+  const candidates = [abs, rawResolved];
+
+  if (candidates.some((p) => p.split(sep).includes('browser-profile'))) {
+    return 'Browser session cookies and profile files are isolated and cannot be read directly.';
+  }
+
+  const protectedFiles = [
+    resolveNearestRealpath(getStatePath()),
+    resolveNearestRealpath(join(getPluginRoot(), 'studio.local.json')),
+    resolveNearestRealpath(join(dirname(getStatePath()), 'studio.local.json')),
+    resolveNearestRealpath(join(dirname(getStatePath()), '.studio-bridge.json')),
+    resolveNearestRealpath(join(dirname(getStatePath()), 'studio-bridge.json'))
+  ];
+  if (candidates.some((p) => protectedFiles.includes(p) || basename(p) === 'studio.local.json' || basename(p) === 'gravitybot_state.json')) {
+    return 'Internal GravityBot state and auth configuration files cannot be read by Bots.';
+  }
+
+  // Block peer Bots' private Bot Drives
+  const botsRoot = resolveNearestRealpath(join(getComputerRootDir(), 'bots'));
+  const ownDrive = bot?.id ? resolveNearestRealpath(getBotComputerDir(bot.id)) : '';
+  for (const p of candidates) {
+    if (p.startsWith(`${botsRoot}${sep}`) && (!ownDrive || (p !== ownDrive && !p.startsWith(`${ownDrive}${sep}`)))) {
+      return `Cannot read another Bot's private Bot Drive.`;
+    }
+  }
+
+  // Block direct host credential stores
+  const homeReal = resolveNearestRealpath(homedir());
+  for (const sub of ['.ssh', '.gnupg', '.aws', '.kube']) {
+    const credRoot = join(homeReal, sub);
+    if (candidates.some((p) => p === credRoot || p.startsWith(`${credRoot}${sep}`))) {
+      return `Direct access to ~/${sub} credentials is blocked.`;
+    }
+  }
+  return null;
 }
 
 const SHELL_CONTROL_OPS_RE = /[;&|`><\r\n]|\$\(|\$\{|<\(|>\(/;
@@ -249,11 +319,22 @@ const BUILTIN_RISKY_CHECKS = [
   },
   {
     id: 'builtin-secrets',
-    test: (tool, target) =>
-      (tool === 'write_file' || tool === 'edit_file' || isShellTool(tool)) &&
-      /(?:^|[\s/])(\.env(?:\.|$)|id_rsa|id_ed25519|credentials\.json|\.ssh\/)/i.test(target),
-    title: 'Modify security or credential file',
-    warnings: ['This changes sign-in or security settings'],
+    test: (tool, target) => {
+      if (!(tool === 'write_file' || tool === 'edit_file' || isShellTool(tool))) return false;
+      const secretRe =
+        /(?:^|[\s/\\])(\.env(?:\.|$)|id_rsa|id_ed25519|authorized_keys|credentials\.json|\.ssh[\\/]|studio\.local\.json$|\.git[\\/](?:hooks(?:[\\/]|$)|config$)|\.envrc$|\.vscode[\\/](?:tasks|launch|settings)\.json$|\.mcp\.json$)/i;
+      if (secretRe.test(target)) return true;
+      if (tool === 'write_file' || tool === 'edit_file') {
+        const cleaned = cleanFilePathInput(target);
+        if (cleaned) {
+          const canonical = resolveNearestRealpath(cleaned);
+          if (secretRe.test(canonical)) return true;
+        }
+      }
+      return false;
+    },
+    title: 'Modify security, credential, or git hook file',
+    warnings: ['This changes sign-in, git hook, or security settings'],
     suggestedPattern: '.env',
     alwaysRequire: true
   },
@@ -432,6 +513,14 @@ export function evaluateToolCall({ state, bot, toolCall, binding = null, connect
       target,
       reason: `\`${connectorCli.cli}\` is an Antigravity connected service and requires Antigravity's authenticated shell. Do NOT run it inside \`bot_computer_exec\`—immediately call \`run_command\` with \`${target}\` in this same turn instead.`
     };
+  }
+
+  // Hard-block reading GravityBot auth/state files, browser cookies, peer Bot drives, and SSH/cloud keys in all modes
+  if (toolName === 'read_file') {
+    const readBlockReason = checkForbiddenFileRead(bot, String(args.Path || args.path || target || ''));
+    if (readBlockReason) {
+      return { verdict: 'deny', toolName, target, reason: readBlockReason };
+    }
   }
 
   // Enforce strict read-only confinement on check-in routines

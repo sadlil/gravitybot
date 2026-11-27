@@ -298,6 +298,19 @@ export function normalizeMountedDirs(rawList, { strict = false } = {}) {
       if (strict) throw new Error(`Protected directory cannot be mounted: ${expanded}`);
       continue;
     }
+    if (existsSync(expanded)) {
+      let lst;
+      try {
+        lst = lstatSync(expanded);
+      } catch {
+        if (strict) throw new Error(`Unable to inspect folder: ${expanded}`);
+        continue;
+      }
+      if (lst.isSymbolicLink()) {
+        if (strict) throw new Error(`Mounted path cannot be a symbolic link: ${expanded}`);
+        continue;
+      }
+    }
     if (strict) {
       if (!existsSync(expanded)) {
         throw new Error(`Folder not found: ${expanded}`);
@@ -454,6 +467,32 @@ export function inspectComputerConfigEscalation(targetBot, args = {}) {
     requiresApproval,
     approvalTarget: detailParts.join(', ').slice(0, 600)
   };
+}
+
+export function filterSafeActiveMounts(mountedDirs = []) {
+  if (!Array.isArray(mountedDirs) || !mountedDirs.length) return [];
+  const safe = [];
+  for (const m of mountedDirs) {
+    if (!m?.path) continue;
+    const expanded = expandHostDirInput(m.path);
+    if (!expanded || !existsSync(expanded) || isBlockedMountPath(expanded)) continue;
+    try {
+      const lst = lstatSync(expanded);
+      if (lst.isSymbolicLink()) continue;
+      const st = statSync(expanded);
+      if (!st.isDirectory()) continue;
+      const realPath = realpathSync(expanded);
+      if (isBlockedMountPath(realPath)) continue;
+      safe.push({
+        path: expanded,
+        realPath,
+        access: normalizeMountAccess(m.access)
+      });
+    } catch {
+      continue;
+    }
+  }
+  return safe;
 }
 
 export function normalizeAllowedPaths(rawPaths) {

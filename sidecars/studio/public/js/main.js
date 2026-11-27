@@ -1231,6 +1231,37 @@ function bindEvents() {
       }
       return;
     }
+    const rmMountPath = t.closest('[data-rm-mount-path]');
+    if (rmMountPath) {
+      const b = activeBot();
+      if (b) {
+        const nextMounts = (b.computer?.mountedDirs || []).filter((m) => m.path !== rmMountPath.dataset.rmMountPath);
+        api('/api/computer/configure', { botId: b.id, mountedDirs: nextMounts })
+          .then(() => {
+            renderDrawer(true);
+            showToast('Unmounted folder');
+          })
+          .catch((err) => showToast(err.message));
+      }
+      return;
+    }
+    const toggleMountBtn = t.closest('[data-toggle-mount-access]');
+    if (toggleMountBtn) {
+      const b = activeBot();
+      if (b) {
+        const targetPath = toggleMountBtn.dataset.toggleMountAccess;
+        const nextMounts = (b.computer?.mountedDirs || []).map((m) =>
+          m.path === targetPath ? { path: m.path, access: m.access === 'ro' ? 'rw' : 'ro' } : m
+        );
+        api('/api/computer/configure', { botId: b.id, mountedDirs: nextMounts })
+          .then(() => {
+            renderDrawer(true);
+            showToast('Updated mount access');
+          })
+          .catch((err) => showToast(err.message));
+      }
+      return;
+    }
     if (t.closest('#btnCaptureHostScreen')) {
       const b = activeBot();
       if (b) {
@@ -1850,6 +1881,23 @@ function bindEvents() {
       api('/api/rules/upsert', { description: desc, action: $('newRuleAction').value })
         .then(() => { $('newRuleDesc').value = ''; showToast('Safety rule saved'); })
         .catch((err) => showToast(err.message));
+    } else if (f.id === 'formCompMountDir') {
+      e.preventDefault();
+      const cur = getSelected();
+      const b = cur?.bot || (cur?.type === 'bot' ? cur.item : null);
+      const val = $('compMountPathInput')?.value.trim();
+      const accessRadio = f.querySelector('input[name="compMountAccess"]:checked');
+      const access = accessRadio?.value === 'ro' ? 'ro' : 'rw';
+      if (b && val) {
+        const nextMounts = [...(b.computer?.mountedDirs || []), { path: val, access }];
+        api('/api/computer/configure', { botId: b.id, mountedDirs: nextMounts })
+          .then(() => {
+            if ($('compMountPathInput')) $('compMountPathInput').value = '';
+            renderDrawer(true);
+            showToast('Mounted folder');
+          })
+          .catch((err) => showToast(err.message));
+      }
     } else if (f.id === 'formCompHostPath') {
       e.preventDefault();
       const cur = getSelected();

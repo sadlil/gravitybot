@@ -259,6 +259,7 @@ function makeBot(state, input, ts = nowIso()) {
       visitedOrigins: [],
       blockedOrigins: [],
       allowedPaths: [],
+      mountedDirs: [],
       hostConsentGrantedAt: null,
       containerTarget: null
     },

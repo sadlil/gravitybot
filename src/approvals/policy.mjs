@@ -1,7 +1,8 @@
 // Pure Auto-Review risk evaluation policy for GravityBot tool calls.
 
 import { existsSync, lstatSync, realpathSync } from 'node:fs';
-import { dirname, resolve, sep } from 'node:path';
+import { homedir } from 'node:os';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import { COMPUTER_MODE_LABELS } from '../core/constants.mjs';
 import { isReadOnlyExternalMcpTool, matchConnectorCliCommand } from '../core/connectors.mjs';
 import { getBotComputerDir, getCandidateBrainDirs, getSharedComputerDir } from '../core/paths.mjs';
@@ -44,17 +45,50 @@ function safeRealpathIfExists(p) {
   }
 }
 
-function isPathInsideAny(rawPath, allowedDirs = []) {
-  if (!rawPath || typeof rawPath !== 'string') return false;
+function resolveNearestRealpath(targetPath) {
+  const resolved = resolve(targetPath);
+  if (existsSync(resolved)) {
+    try {
+      return realpathSync(resolved);
+    } catch {
+      return resolved;
+    }
+  }
+  let cur = resolved;
+  const tail = [];
+  for (;;) {
+    if (existsSync(cur)) {
+      try {
+        const base = realpathSync(cur);
+        return tail.length ? join(base, ...tail.reverse()) : base;
+      } catch {
+        return resolved;
+      }
+    }
+    const parent = dirname(cur);
+    if (parent === cur) return resolved;
+    tail.push(basename(cur));
+    cur = parent;
+  }
+}
+
+function cleanFilePathInput(rawPath) {
+  if (!rawPath || typeof rawPath !== 'string') return '';
   let cleaned = rawPath.trim();
-  if (!cleaned || cleaned.includes('\0')) return false;
+  if (!cleaned || cleaned.includes('\0')) return '';
   if (cleaned.startsWith('file://')) {
     try {
       cleaned = decodeURIComponent(new URL(cleaned).pathname);
     } catch {
-      return false;
+      return '';
     }
   }
+  return cleaned;
+}
+
+function isPathInsideAny(rawPath, allowedDirs = []) {
+  const cleaned = cleanFilePathInput(rawPath);
+  if (!cleaned) return false;
   const abs = resolve(cleaned);
   if (abs.split(sep).includes('browser-profile')) return false;
 
@@ -105,6 +139,24 @@ function isPathInsideAny(rawPath, allowedDirs = []) {
       abs.startsWith(`${realDir}${sep}`)
     );
   });
+}
+
+function isPathWritableInMounts(rawPath, mountedDirs = []) {
+  const cleaned = cleanFilePathInput(rawPath);
+  if (!cleaned || !Array.isArray(mountedDirs) || !mountedDirs.length) return false;
+  const abs = resolveNearestRealpath(cleaned);
+  if (abs.split(sep).includes('browser-profile')) return false;
+  let best = null;
+  for (const m of mountedDirs) {
+    if (!m?.path) continue;
+    const root = resolveNearestRealpath(m.path);
+    if (abs === root || abs.startsWith(`${root}${sep}`)) {
+      if (!best || root.length > best.root.length) {
+        best = { root, access: m.access === 'ro' ? 'ro' : 'rw' };
+      }
+    }
+  }
+  return Boolean(best && best.access === 'rw');
 }
 
 const SHELL_CONTROL_OPS_RE = /[;&|`><\r\n]|\$\(|\$\{|<\(|>\(/;
@@ -611,13 +663,33 @@ export function evaluateToolCall({ state, bot, toolCall, binding = null, connect
     const curRank = COMPUTER_PRIVILEGE_RANK[curMode] ?? 2;
     const nextRank = COMPUTER_PRIVILEGE_RANK[nextMode] ?? curRank;
     const addsHostPaths = Array.isArray(args.allowedPaths) && args.allowedPaths.length > (targetBot?.computer?.allowedPaths?.length || 0);
-    if (isCrossBot || nextMode === 'host' || nextMode === 'container' || nextRank > curRank || addsHostPaths || args.grantHostConsent === true) {
+    const curMounts = new Map(
+      (targetBot?.computer?.mountedDirs || [])
+        .filter((m) => m?.path)
+        .map((m) => [resolve(m.path), m.access === 'ro' ? 'ro' : 'rw'])
+    );
+    const addsMounts =
+      Array.isArray(args.mountedDirs) &&
+      args.mountedDirs.some((entry) => {
+        const rawP = typeof entry === 'string' ? entry : entry?.path;
+        const trimmed = String(rawP || '').trim();
+        if (!trimmed) return false;
+        const abs = resolve(trimmed.startsWith('~/') ? join(homedir(), trimmed.slice(2)) : trimmed);
+        const nextAccess = typeof entry === 'object' && entry?.access === 'ro' ? 'ro' : 'rw';
+        const prevAccess = curMounts.get(abs);
+        return !prevAccess || (prevAccess === 'ro' && nextAccess === 'rw');
+      });
+    if (isCrossBot || nextMode === 'host' || nextMode === 'container' || nextRank > curRank || addsHostPaths || addsMounts || args.grantHostConsent === true) {
       const label = COMPUTER_MODE_LABELS[nextMode] || nextMode;
+      const title =
+        (addsMounts || addsHostPaths) && nextMode === curMode
+          ? `Mount folder(s) in ${targetBot.name}'s Bot Computer`
+          : `Switch "${targetBot.name}" computer to ${label}`;
       return {
         verdict: 'ask',
         toolName,
         target: `${label}${args.containerTarget ? ` (${args.containerTarget})` : ''}`,
-        title: `Switch "${targetBot.name}" computer to ${label}`,
+        title,
         reason: 'Expanding computer or folder access requires your OK.',
         warnings: nextMode === 'host' ? ['Acts directly on your computer'] : ['Changes computer access boundary'],
         ruleId: null,
@@ -732,9 +804,11 @@ export function evaluateToolCall({ state, bot, toolCall, binding = null, connect
       };
     }
     const rawFilePath = isFileWrite ? String(args.Path || args.path || '').trim() : '';
+    const mountedDirs = Array.isArray(bot?.computer?.mountedDirs) ? bot.computer.mountedDirs : [];
     const isOutsideSandbox =
       Boolean(rawFilePath) &&
-      !isPathInsideAny(rawFilePath, [...safeSandboxRoots, ...(bot?.computer?.allowedPaths || [])]);
+      !isPathInsideAny(rawFilePath, [...safeSandboxRoots, ...(bot?.computer?.allowedPaths || [])]) &&
+      !isPathWritableInMounts(rawFilePath, mountedDirs);
     if (isOutsideSandbox) {
       return {
         verdict: 'ask',

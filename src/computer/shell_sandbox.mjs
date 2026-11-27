@@ -4,11 +4,19 @@
 // - Windows: restricted PowerShell / cmd runner with isolated HOME/USERPROFILE/TEMP and sanitized env
 
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, realpathSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, resolve, sep } from 'node:path';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import { getBotComputerDir, getSharedComputerDir, isDryRun } from '../core/paths.mjs';
-import { ensureBotComputerDirs, findBot, loadState, recordBotComputerTelemetry, resolveSafeDrivePath } from '../store/index.mjs';
+import {
+  ensureBotComputerDirs,
+  expandHostDirInput,
+  findBot,
+  isBlockedMountPath,
+  loadState,
+  recordBotComputerTelemetry,
+  resolveSafeDrivePath
+} from '../store/index.mjs';
 
 export const DEFAULT_SHELL_TIMEOUT_MS = 30_000;
 export const MAX_SHELL_TIMEOUT_MS = 120_000;
@@ -68,6 +76,23 @@ function safeRealpath(targetPath) {
     return realpathSync(targetPath);
   } catch {
     return resolve(targetPath);
+  }
+}
+
+function nearestRealpath(targetPath) {
+  const resolved = resolve(targetPath);
+  if (existsSync(resolved)) return safeRealpath(resolved);
+  let cur = resolved;
+  const tail = [];
+  for (;;) {
+    if (existsSync(cur)) {
+      const base = safeRealpath(cur);
+      return tail.length ? join(base, ...tail.reverse()) : base;
+    }
+    const parent = dirname(cur);
+    if (parent === cur) return resolved;
+    tail.push(basename(cur));
+    cur = parent;
   }
 }
 
@@ -137,6 +162,7 @@ export function buildSanitizedEnv({
   botRoot,
   sharedRoot,
   sandboxTmpDir,
+  extraMounts = [],
   platform = process.platform,
   baseEnv = process.env
 }) {
@@ -153,6 +179,19 @@ export function buildSanitizedEnv({
       platform === 'win32'
         ? 'C:\\Windows\\System32;C:\\Windows'
         : '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin';
+  }
+
+  const extraBinDirs = [];
+  for (const m of extraMounts || []) {
+    const raw = String(m?.path || '').trim().replace(/[\\/]+$/, '');
+    if (raw && (raw.endsWith('/bin') || raw.endsWith('\\bin'))) {
+      extraBinDirs.push(safeRealpath(raw));
+    }
+  }
+  if (extraBinDirs.length) {
+    const sepChar = platform === 'win32' ? ';' : ':';
+    const merged = [...extraBinDirs, ...String(env.PATH || '').split(sepChar)].filter(Boolean);
+    env.PATH = Array.from(new Set(merged)).join(sepChar);
   }
 
   env.HOME = botRoot;
@@ -202,7 +241,8 @@ export function buildMacosSeatbeltProfile({
   sandboxTmpDir,
   allowNetwork = false,
   readOnly = false,
-  extraReadOnlyPaths = []
+  extraReadOnlyPaths = [],
+  extraMounts = []
 }) {
   const realBotRoot = safeRealpath(botRoot);
   const realSharedRoot = safeRealpath(sharedRoot);
@@ -220,9 +260,21 @@ export function buildMacosSeatbeltProfile({
   };
   const safeNodePath = !isTooBroad(nodePrefixDir) ? nodePrefixDir : !isTooBroad(nodeBinDir) ? nodeBinDir : null;
 
+  const mountedRo = [];
+  const mountedRw = [];
+  const seenMounts = new Set([realBotRoot, realSharedRoot, realTmpDir]);
+  for (const m of extraMounts || []) {
+    if (!m?.path || !existsSync(m.path)) continue;
+    const realMount = safeRealpath(m.path);
+    if (!realMount.startsWith('/') || seenMounts.has(realMount)) continue;
+    seenMounts.add(realMount);
+    if (m.access === 'ro') mountedRo.push(realMount);
+    else mountedRw.push(realMount);
+  }
+
   const readOnlyPaths = Array.from(
     new Set(
-      [...MACOS_READ_ONLY_SYSTEM_SUBPATHS, ...(safeNodePath ? [safeNodePath] : []), ...extraReadOnlyPaths]
+      [...MACOS_READ_ONLY_SYSTEM_SUBPATHS, ...(safeNodePath ? [safeNodePath] : []), ...extraReadOnlyPaths, ...mountedRo]
         .filter((p) => typeof p === 'string' && p.startsWith('/'))
         .map((p) => p.replace(/\/+$/, '') || '/')
         .filter((p) => !isTooBroad(p))
@@ -234,6 +286,9 @@ export function buildMacosSeatbeltProfile({
     : MACOS_SAFE_MACH_SERVICES;
   const machRules = machServices.map((svc) => `(global-name "${escapeSbplString(svc)}")`).join(' ');
   const driveOps = readOnly ? 'file-read*' : 'file-read* file-write*';
+  const nestedRoDenies = mountedRo.filter((roPath) =>
+    mountedRw.some((rwPath) => roPath === rwPath || roPath.startsWith(`${rwPath}/`))
+  );
 
   const lines = [
     '(version 1)',
@@ -251,6 +306,9 @@ export function buildMacosSeatbeltProfile({
     `(allow ${driveOps} (subpath "${escapeSbplString(realBotRoot)}"))`,
     `(allow ${driveOps} (subpath "${escapeSbplString(realSharedRoot)}"))`,
     `(allow file-read* file-write* (subpath "${escapeSbplString(realTmpDir)}"))`,
+    ...mountedRw.map((rwPath) => `(allow ${driveOps} (subpath "${escapeSbplString(rwPath)}"))`),
+    // Revoke writes on read-only mounts nested inside read-write mounts
+    ...nestedRoDenies.map((roPath) => `(deny file-write* (subpath "${escapeSbplString(roPath)}"))`),
     // Block access to internal browser session cookies/profile inside Bot Drive
     `(deny file-read* file-write* (subpath "${escapeSbplString(browserProfilePath)}"))`
   ];
@@ -285,7 +343,8 @@ export function buildLinuxBwrapArgs({
   allowNetwork = false,
   readOnly = false,
   existingSystemPaths = null,
-  resolvConfTarget = null
+  resolvConfTarget = null,
+  extraMounts = []
 }) {
   const realBotRoot = safeRealpath(botRoot);
   const realSharedRoot = safeRealpath(sharedRoot);
@@ -341,6 +400,21 @@ export function buildLinuxBwrapArgs({
   args.push(bindFlag, realBotRoot, realBotRoot);
   args.push(bindFlag, realSharedRoot, realSharedRoot);
   args.push('--bind', realTmpDir, realTmpDir);
+  const boundRoots = new Set([realBotRoot, realSharedRoot, realTmpDir]);
+  const sortedMounts = [];
+  for (const m of extraMounts || []) {
+    if (!m?.path || !existsSync(m.path)) continue;
+    const realMount = safeRealpath(m.path);
+    if (boundRoots.has(realMount)) continue;
+    boundRoots.add(realMount);
+    sortedMounts.push({ realMount, access: m.access === 'ro' ? 'ro' : 'rw' });
+  }
+  // Sort parents before children so nested ro/rw overrides take precedence in bwrap
+  sortedMounts.sort((a, b) => a.realMount.length - b.realMount.length);
+  for (const m of sortedMounts) {
+    args.push(m.access === 'ro' || readOnly ? '--ro-bind' : '--bind', m.realMount, m.realMount);
+  }
+
   // Unconditionally mask browser-profile inside the container so pre-creation races cannot expose or poison cookies
   args.push('--tmpfs', browserProfilePath);
 
@@ -357,15 +431,16 @@ export function buildSandboxSpawnSpec({
   cwd,
   allowNetwork = false,
   readOnly = false,
+  extraMounts = [],
   platform = process.platform,
   backendInfo = null
 }) {
   const info = backendInfo || detectSandboxBackend({ platform });
-  const env = buildSanitizedEnv({ botId, botRoot, sharedRoot, sandboxTmpDir, platform });
+  const env = buildSanitizedEnv({ botId, botRoot, sharedRoot, sandboxTmpDir, extraMounts, platform });
   const realCwd = safeRealpath(cwd || botRoot);
 
   if (info.backend === 'macos-seatbelt') {
-    const profile = buildMacosSeatbeltProfile({ botRoot, sharedRoot, sandboxTmpDir, allowNetwork, readOnly });
+    const profile = buildMacosSeatbeltProfile({ botRoot, sharedRoot, sandboxTmpDir, allowNetwork, readOnly, extraMounts });
     return {
       backend: info.backend,
       enforcedOsBoundary: true,
@@ -377,7 +452,7 @@ export function buildSandboxSpawnSpec({
   }
 
   if (info.backend === 'linux-bwrap') {
-    const args = buildLinuxBwrapArgs({ command, botRoot, sharedRoot, sandboxTmpDir, cwd: realCwd, allowNetwork, readOnly });
+    const args = buildLinuxBwrapArgs({ command, botRoot, sharedRoot, sandboxTmpDir, cwd: realCwd, allowNetwork, readOnly, extraMounts });
     return {
       backend: info.backend,
       enforcedOsBoundary: true,
@@ -476,8 +551,63 @@ export async function runSandboxedBotCommand(
   }
 
   const normScope = scope === 'shared' ? 'shared' : 'bot';
-  const safeCwd = resolveSafeDrivePath({ botId: resolvedBotId, scope: normScope, relPath: cwd || '' });
-  mkdirSync(safeCwd.targetPath, { recursive: true });
+  const rawCwd = String(cwd || '').trim();
+  if (rawCwd.includes('\0')) throw new Error('Invalid working directory path.');
+
+  const extraMounts = (bot?.computer?.mountedDirs || []).filter((m) => {
+    if (!m?.path || !existsSync(m.path) || isBlockedMountPath(m.path)) return false;
+    try {
+      return statSync(m.path).isDirectory();
+    } catch {
+      return false;
+    }
+  });
+
+  const isAbsCwd =
+    rawCwd.startsWith('/') || rawCwd === '~' || rawCwd.startsWith('~/') || /^[a-zA-Z]:[\\/]/.test(rawCwd);
+  let targetCwd = '';
+  let cwdLabel = '';
+  if (isAbsCwd) {
+    const expandedCwd = expandHostDirInput(rawCwd);
+    const canonicalCwd = nearestRealpath(expandedCwd);
+    const realBotRoot = safeRealpath(botRoot);
+    const realSharedRoot = safeRealpath(sharedRoot);
+    const browserProfilePath = join(realBotRoot, 'browser-profile');
+    if (canonicalCwd === browserProfilePath || canonicalCwd.startsWith(`${browserProfilePath}${sep}`)) {
+      throw new Error('Cannot use browser-profile as working directory.');
+    }
+    const allowedRoots = [
+      { root: realBotRoot, access: 'rw' },
+      { root: realSharedRoot, access: 'rw' },
+      ...extraMounts.map((m) => ({ root: safeRealpath(m.path), access: m.access === 'ro' ? 'ro' : 'rw' }))
+    ];
+    let bestMatch = null;
+    for (const entry of allowedRoots) {
+      if (canonicalCwd === entry.root || canonicalCwd.startsWith(`${entry.root}${sep}`)) {
+        if (!bestMatch || entry.root.length > bestMatch.root.length) bestMatch = entry;
+      }
+    }
+    if (!bestMatch) {
+      throw new Error('Path must stay inside the Bot Computer drive or a mounted directory.');
+    }
+    if (existsSync(canonicalCwd) && !statSync(canonicalCwd).isDirectory()) {
+      throw new Error(`Working directory is not a folder: ${canonicalCwd}`);
+    }
+    if (bestMatch.access === 'ro') {
+      if (!existsSync(canonicalCwd)) {
+        throw new Error(`Directory does not exist inside read-only mount: ${canonicalCwd}`);
+      }
+    } else {
+      mkdirSync(canonicalCwd, { recursive: true });
+    }
+    targetCwd = canonicalCwd;
+    cwdLabel = canonicalCwd;
+  } else {
+    const safeCwd = resolveSafeDrivePath({ botId: resolvedBotId, scope: normScope, relPath: rawCwd });
+    mkdirSync(safeCwd.targetPath, { recursive: true });
+    targetCwd = safeCwd.targetPath;
+    cwdLabel = safeCwd.relPath || '~';
+  }
 
   const clampedTimeout = Math.min(Math.max(Number(timeoutMs) || DEFAULT_SHELL_TIMEOUT_MS, 1_000), MAX_SHELL_TIMEOUT_MS);
 
@@ -489,7 +619,7 @@ export async function runSandboxedBotCommand(
         {
           command: trimmedCmd,
           summary: 'Sandboxed shell (dry-run)',
-          cwd: safeCwd.relPath || '~',
+          cwd: cwdLabel,
           status: 'done',
           exitCode: 0,
           stdout: dryStdout,
@@ -505,7 +635,7 @@ export async function runSandboxedBotCommand(
       exitCode: 0,
       signal: null,
       timedOut: false,
-      cwd: safeCwd.targetPath,
+      cwd: targetCwd,
       botRoot,
       sharedRoot,
       stdout: dryStdout,
@@ -521,9 +651,10 @@ export async function runSandboxedBotCommand(
     botRoot,
     sharedRoot,
     sandboxTmpDir,
-    cwd: safeCwd.targetPath,
+    cwd: targetCwd,
     allowNetwork: Boolean(allowNetwork),
     readOnly: Boolean(readOnly),
+    extraMounts,
     platform,
     backendInfo
   });
@@ -544,7 +675,7 @@ export async function runSandboxedBotCommand(
       {
         command: trimmedCmd,
         summary: 'Running…',
-        cwd: safeCwd.relPath || '~',
+        cwd: cwdLabel,
         status: 'running'
       }
     ]
@@ -613,7 +744,7 @@ export async function runSandboxedBotCommand(
       {
         command: trimmedCmd,
         summary: `Sandbox (${spec.backend}) exit ${execResult.exitCode}`,
-        cwd: safeCwd.relPath || '~',
+        cwd: cwdLabel,
         status: 'done',
         exitCode: execResult.exitCode,
         stdout: execResult.stdout,

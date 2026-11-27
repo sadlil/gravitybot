@@ -339,6 +339,7 @@ function renderDrawer(force = false) {
     const entries = (fileList?.entries || []).filter((ent) => ent && ent.name !== 'browser-profile' && !String(ent.name || '').startsWith('.'));
     const recentCmds = (comp.recentCommands || []).slice(-5).reverse();
     const visitedUrls = (comp.visitedOrigins || []).slice(-5).reverse();
+    const mountedDirs = Array.isArray(comp.mountedDirs) ? comp.mountedDirs : [];
 
     const normalizedChoice = comp.mode === 'off' ? 'off' : 'workspace';
 
@@ -399,6 +400,55 @@ function renderDrawer(force = false) {
           </div>
         </fieldset>
       </div>
+
+      ${
+        comp.mode !== 'off'
+          ? `<div class="gb-panel-section">
+              <div class="gb-panel-section-head">
+                <span class="gb-sec-title">Mount directories${mountedDirs.length ? ` (${mountedDirs.length})` : ''}</span>
+              </div>
+              ${
+                mountedDirs.length
+                  ? `<div class="gb-list-stack">
+                      ${mountedDirs
+                        .map((m) => {
+                          const isRo = m.access === 'ro';
+                          const folderName = String(m.path || '').split(/[\\/]/).filter(Boolean).pop() || m.path;
+                          return `<div class="gb-item-row gb-mount-item">
+                            <div class="gb-mount-item-meta">
+                              <div class="gb-mount-item-name">${iconSvg('folder', 13)}<span>${esc(folderName)}</span></div>
+                              <div class="gb-mount-item-path gb-mono" title="${esc(m.path)}">${esc(m.path)}</div>
+                            </div>
+                            <div class="gb-receipt-actions">
+                              <button type="button" class="gb-mount-badge ${isRo ? 'ro' : 'rw'}" data-toggle-mount-access="${esc(m.path)}" title="Switch between Read-write and Read-only">${isRo ? 'RO' : 'RW'}</button>
+                              <button type="button" class="gb-mini-btn danger" data-rm-mount-path="${esc(m.path)}" title="Unmount folder" aria-label="Unmount ${esc(m.path)}">${iconSvg('trash', 12)}</button>
+                            </div>
+                          </div>`;
+                        })
+                        .join('')}
+                    </div>`
+                  : `<p class="gb-muted-copy">Mount extra local folders into ${esc(bot.name)}'s sandbox.</p>`
+              }
+              <form id="formCompMountDir" class="gb-mount-card">
+                <label for="compMountPathInput" class="visually-hidden">Folder path to mount</label>
+                <input type="text" id="compMountPathInput" class="gb-input gb-mono gb-mount-input" placeholder="/path/to/folder" autocomplete="off" required />
+                <div class="gb-mount-actions-row">
+                  <div class="gb-comp-seg-group gb-mount-seg" role="radiogroup" aria-label="Mount access">
+                    <label class="gb-comp-seg-opt" for="mountAccessRw">
+                      <input type="radio" id="mountAccessRw" name="compMountAccess" value="rw" checked />
+                      <span>Read-write</span>
+                    </label>
+                    <label class="gb-comp-seg-opt" for="mountAccessRo">
+                      <input type="radio" id="mountAccessRo" name="compMountAccess" value="ro" />
+                      <span>Read-only</span>
+                    </label>
+                  </div>
+                  <button type="submit" class="gb-btn gb-btn-primary gb-btn-sm">Mount</button>
+                </div>
+              </form>
+            </div>`
+          : ''
+      }
 
       ${
         comp.mode !== 'off'

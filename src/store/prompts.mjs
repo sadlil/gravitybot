@@ -392,6 +392,15 @@ function formatComputerContext(bot, { computerModeOverride = null, hubAttached =
     lines.push(
       `- Sandboxed shell (Bot Computer): ALWAYS run local shell commands with GravityBot's \`bot_computer_exec\` MCP tool (\`botId: "${bot.id}"\`, \`command: "..."\`) rather than raw \`run_command\`. Commands run inside an OS sandbox confined to your Private Bot Drive and Shared Team Drive with sanitized environment variables. Exception: connected Antigravity plugin CLIs (e.g. \`gmail\`, \`gcalendar\`) MUST be run via native \`run_command\` so Antigravity injects the user's sign-in.`
     );
+    const mountedDirs = Array.isArray(bot.computer?.mountedDirs) ? bot.computer.mountedDirs : [];
+    if (mountedDirs.length) {
+      const mountSummary = mountedDirs
+        .map((m) => `\`${m.path}\` (${m.access === 'ro' ? 'read-only' : 'read-write'})`)
+        .join(', ');
+      lines.push(
+        `- Extra mounted directories in sandbox: ${mountSummary}. Pass \`cwd: "/abs/path"\` to \`bot_computer_exec\` to run commands directly inside any mounted folder.`
+      );
+    }
   } else if (effectiveMode === 'host') {
     const allowed = Array.isArray(bot.computer?.allowedPaths) ? bot.computer.allowedPaths : [];
     lines.push(

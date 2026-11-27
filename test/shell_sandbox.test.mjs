@@ -436,6 +436,56 @@ test('MCP server prioritizes authenticated conversationId, blocks cross-bot comp
   });
   assert.equal(bgCrossProfile.result.isError, true);
   assert.match(bgCrossProfile.result.content[0].text, /explicit user approval/);
+
+  // 9. Background MCP bot_computer_configure adding mounts requires explicit target-matched approval
+  const { createApprovalCard, decideApproval } = await import('../src/approvals/index.mjs');
+  const bgMountDirA = mkdtempSync(join(env.root, 'bg-mount-a-'));
+  const bgMountDirB = mkdtempSync(join(env.root, 'bg-mount-b-'));
+  const bgMountNoApproval = await dispatch({
+    id: 11,
+    method: 'tools/call',
+    params: {
+      name: 'bot_computer_configure',
+      arguments: { botId: botA.id, mountedDirs: [{ path: bgMountDirA, access: 'ro' }] },
+      _meta: { 'antigravity.google/conversation_id': bgConvId }
+    }
+  });
+  assert.equal(bgMountNoApproval.result.isError, true);
+  assert.match(bgMountNoApproval.result.content[0].text, /explicit user approval/);
+
+  // Approving bgMountDirA (read-only) must NOT authorize bgMountDirB (read-write) or mode: 'host'
+  const { result: aprA } = createApprovalCard({
+    botId: botA.id,
+    threadId: botA.id,
+    conversationId: bgConvId,
+    toolName: 'bot_computer_configure',
+    title: 'Mount folder',
+    target: `${bgMountDirA} (read-only)`,
+    canAlwaysAllow: false
+  });
+  decideApproval(aprA.id, 'once');
+
+  const bgReplayWrongDir = await dispatch({
+    id: 12,
+    method: 'tools/call',
+    params: {
+      name: 'bot_computer_configure',
+      arguments: { botId: botA.id, mountedDirs: [{ path: bgMountDirB, access: 'rw' }] },
+      _meta: { 'antigravity.google/conversation_id': bgConvId }
+    }
+  });
+  assert.equal(bgReplayWrongDir.result.isError, true);
+
+  const bgMatchingDir = await dispatch({
+    id: 13,
+    method: 'tools/call',
+    params: {
+      name: 'bot_computer_configure',
+      arguments: { botId: botA.id, mountedDirs: [{ path: bgMountDirA, access: 'ro' }] },
+      _meta: { 'antigravity.google/conversation_id': bgConvId }
+    }
+  });
+  assert.ok(!bgMatchingDir.result.isError);
 });
 
 test('mountedDirs validation rejects blocked/non-existent paths, keeps only extra mounts, and extends bwrap/seatbelt/PATH', () => {
@@ -631,14 +681,31 @@ test('mountedDirs validation rejects blocked/non-existent paths, keeps only extr
   assert.equal(pathParts[0], '/usr/bin');
   assert.equal(pathParts.at(-1), realpathSync(binDir));
 
-  // Auto-Review policy asks approval when Bot attempts to add mounts or upgrade ro -> rw
+  // Auto-Review policy asks approval when Bot attempts to add mounts or upgrade ro -> rw, and shows exact paths on card
   const latestBot = loadState().bots.find((b) => b.id === bot.id);
   const newDir = mkdtempSync(join(env.root, 'mount-new-'));
+  const askAdd = evaluateToolCall({
+    state: loadState(),
+    bot: latestBot,
+    toolCall: { name: 'bot_computer_configure', args: { botId: bot.id, mountedDirs: [...extraMounts, { path: newDir, access: 'ro' }] } }
+  });
+  assert.equal(askAdd.verdict, 'ask');
+  assert.ok(askAdd.target.includes(`${newDir} (read-only)`), `Expected approval target to name ${newDir}, got: ${askAdd.target}`);
+
+  const askUpgrade = evaluateToolCall({
+    state: loadState(),
+    bot: latestBot,
+    toolCall: { name: 'bot_computer_configure', args: { botId: bot.id, mountedDirs: [{ path: roDir, access: 'rw' }] } }
+  });
+  assert.equal(askUpgrade.verdict, 'ask');
+  assert.ok(askUpgrade.target.includes(`${roDir} (read-write)`));
+
+  // Non-array mountedDirs (object or string) cannot bypass Auto-Review policy and are rejected strictly
   assert.equal(
     evaluateToolCall({
       state: loadState(),
       bot: latestBot,
-      toolCall: { name: 'bot_computer_configure', args: { botId: bot.id, mountedDirs: [...extraMounts, { path: newDir, access: 'ro' }] } }
+      toolCall: { name: 'bot_computer_configure', args: { botId: bot.id, mountedDirs: { path: newDir, access: 'rw' } } }
     }).verdict,
     'ask'
   );
@@ -646,10 +713,32 @@ test('mountedDirs validation rejects blocked/non-existent paths, keeps only extr
     evaluateToolCall({
       state: loadState(),
       bot: latestBot,
-      toolCall: { name: 'bot_computer_configure', args: { botId: bot.id, mountedDirs: [{ path: roDir, access: 'rw' }] } }
+      toolCall: { name: 'bot_computer_configure', args: { botId: bot.id, mountedDirs: newDir } }
     }).verdict,
     'ask'
   );
+  assert.throws(() => configureBotComputer(bot.id, { mountedDirs: { path: newDir, access: 'rw' } }), /must be an array/);
+
+  // Replacing allowedPaths with equal length or string allowedPaths also requires approval
+  configureBotComputer(bot.id, { allowedPaths: [roDir] });
+  const hostPathBot = loadState().bots.find((b) => b.id === bot.id);
+  assert.equal(
+    evaluateToolCall({
+      state: loadState(),
+      bot: hostPathBot,
+      toolCall: { name: 'bot_computer_configure', args: { botId: bot.id, allowedPaths: [newDir] } }
+    }).verdict,
+    'ask'
+  );
+  assert.equal(
+    evaluateToolCall({
+      state: loadState(),
+      bot: hostPathBot,
+      toolCall: { name: 'bot_computer_configure', args: { botId: bot.id, allowedPaths: newDir } }
+    }).verdict,
+    'ask'
+  );
+
   // Removing or keeping existing mounts without escalation is allowed
   assert.equal(
     evaluateToolCall({
@@ -667,12 +756,21 @@ test('mountedDirs validation rejects blocked/non-existent paths, keeps only extr
   const escapeLink = join(rwDir, 'escape-link');
   symlinkSync(outsideForPolicy, escapeLink);
   configureBotComputer(bot.id, {
+    allowedPaths: [],
     mountedDirs: [
       { path: rwDir, access: 'rw' },
       { path: nestedRoForPolicy, access: 'ro' }
     ]
   });
   const policyBot = loadState().bots.find((b) => b.id === bot.id);
+  // Dropping nested ro sub-mount while keeping parent rw mount escalates write access -> must ask!
+  const askUnmaskRo = evaluateToolCall({
+    state: loadState(),
+    bot: policyBot,
+    toolCall: { name: 'bot_computer_configure', args: { botId: bot.id, mountedDirs: [{ path: rwDir, access: 'rw' }] } }
+  });
+  assert.equal(askUnmaskRo.verdict, 'ask');
+  assert.ok(askUnmaskRo.target.includes(nestedRoForPolicy));
   const policyState = loadState();
   assert.equal(
     evaluateToolCall({

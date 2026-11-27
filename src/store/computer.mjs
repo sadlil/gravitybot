@@ -271,7 +271,15 @@ export function isBlockedMountPath(absPath) {
   return false;
 }
 
+export function normalizeMountAccess(rawAccess) {
+  const norm = String(rawAccess || '').trim().toLowerCase();
+  return norm === 'ro' || norm === 'readonly' || norm === 'read-only' ? 'ro' : 'rw';
+}
+
 export function normalizeMountedDirs(rawList, { strict = false } = {}) {
+  if (strict && rawList !== undefined && !Array.isArray(rawList)) {
+    throw new Error('mountedDirs must be an array.');
+  }
   const items = Array.isArray(rawList) ? rawList : rawList !== undefined && rawList !== null ? [rawList] : [];
   const byPath = new Map();
 
@@ -305,9 +313,7 @@ export function normalizeMountedDirs(rawList, { strict = false } = {}) {
       }
     }
 
-    const rawAccess =
-      typeof item === 'object' && item !== null ? String(item.access || '').trim().toLowerCase() : 'rw';
-    const access = rawAccess === 'ro' || rawAccess === 'readonly' || rawAccess === 'read-only' ? 'ro' : 'rw';
+    const access = typeof item === 'object' && item !== null ? normalizeMountAccess(item.access) : 'rw';
     // Last-wins deduplication by expanded path so re-submitting with a new access mode updates cleanly
     byPath.set(expanded, { path: expanded, access });
   }
@@ -317,6 +323,137 @@ export function normalizeMountedDirs(rawList, { strict = false } = {}) {
     throw new Error('Up to 20 mounted folders are supported per Bot.');
   }
   return out.slice(0, 20);
+}
+
+const COMPUTER_PRIVILEGE_RANK = {
+  off: 0,
+  browser: 1,
+  workspace: 2,
+  container: 3,
+  host: 4
+};
+
+export function inspectComputerConfigEscalation(targetBot, args = {}) {
+  const curMode = targetBot?.computer?.mode || 'workspace';
+  const nextMode = args.mode ? String(args.mode).trim().toLowerCase() : curMode;
+  const curRank = COMPUTER_PRIVILEGE_RANK[curMode] ?? 2;
+  const nextRank = COMPUTER_PRIVILEGE_RANK[nextMode] ?? curRank;
+
+  // 1. Check host allowedPaths additions/replacements (including string/non-array inputs)
+  const curAllowedList = normalizeAllowedPaths(targetBot?.computer?.allowedPaths);
+  const curAllowedSet = new Set(curAllowedList);
+  const curAllowedCanon = new Set(curAllowedList.map((p) => resolveCanonicalMountPath(p)));
+  const addedHostPaths = [];
+  let invalidHostPathsType = false;
+  if (args.allowedPaths !== undefined && args.allowedPaths !== null) {
+    if (!Array.isArray(args.allowedPaths) && typeof args.allowedPaths !== 'string') {
+      invalidHostPathsType = true;
+    } else {
+      for (const p of normalizeAllowedPaths(args.allowedPaths)) {
+        const canon = resolveCanonicalMountPath(p);
+        if (!curAllowedSet.has(p) || !curAllowedCanon.has(canon)) {
+          addedHostPaths.push(p);
+        }
+      }
+    }
+  }
+  const addsHostPaths = invalidHostPathsType || addedHostPaths.length > 0;
+
+  // 2. Check mountedDirs additions, ro -> rw upgrades, non-array coercion, and dropped nested ro masks
+  const curByExpanded = new Map();
+  const curByCanon = new Map();
+  const curList = [];
+  for (const m of targetBot?.computer?.mountedDirs || []) {
+    if (!m?.path) continue;
+    const exp = expandHostDirInput(m.path) || resolve(String(m.path));
+    const canon = resolveCanonicalMountPath(exp);
+    const acc = normalizeMountAccess(m.access);
+    curByExpanded.set(exp, acc);
+    curByCanon.set(canon, acc);
+    curList.push({ path: exp, canon, access: acc });
+  }
+
+  const mountChanges = [];
+  let nonArrayMounts = false;
+  if (args.mountedDirs !== undefined && args.mountedDirs !== null) {
+    if (!Array.isArray(args.mountedDirs)) {
+      nonArrayMounts = true;
+    }
+    const rawItems = Array.isArray(args.mountedDirs) ? args.mountedDirs : [args.mountedDirs];
+    const dedupedNext = new Map();
+    for (const entry of rawItems) {
+      const rawP = typeof entry === 'string' ? entry : entry && typeof entry === 'object' ? entry.path : '';
+      const rawStr = String(rawP || '').trim();
+      const expanded = expandHostDirInput(rawP);
+      const displayPath = expanded || rawStr || '(invalid path)';
+      const canon = expanded ? resolveCanonicalMountPath(expanded) : displayPath;
+      const nextAccess = typeof entry === 'object' && entry !== null ? normalizeMountAccess(entry.access) : 'rw';
+      dedupedNext.set(canon, { displayPath, canon, expanded, nextAccess });
+    }
+
+    for (const item of dedupedNext.values()) {
+      const prevExp = item.expanded ? curByExpanded.get(item.expanded) : undefined;
+      const prevCanon = item.expanded ? curByCanon.get(item.canon) : undefined;
+      const prevAccess =
+        prevExp === 'ro' || prevCanon === 'ro'
+          ? 'ro'
+          : prevExp && prevCanon
+            ? prevExp
+            : undefined;
+      if (!prevAccess || (prevAccess === 'ro' && item.nextAccess === 'rw')) {
+        mountChanges.push({ path: item.displayPath, access: item.nextAccess });
+      }
+    }
+
+    // Detect removing a nested read-only mount while keeping a parent read-write mount
+    for (const cur of curList) {
+      if (cur.access !== 'ro') continue;
+      const kept = dedupedNext.get(cur.canon);
+      if (kept && kept.nextAccess === 'ro') continue;
+      const coveredByRwParent = Array.from(dedupedNext.values()).some(
+        (n) => n.nextAccess === 'rw' && isSameOrChildPath(cur.canon, n.canon)
+      );
+      if (coveredByRwParent) {
+        mountChanges.push({ path: cur.path, access: 'rw' });
+      }
+    }
+  }
+
+  const addsMounts = nonArrayMounts || mountChanges.length > 0;
+  const modeEscalates = nextMode === 'host' || nextMode === 'container' || nextRank > curRank || args.grantHostConsent === true;
+  const requiresApproval = Boolean(modeEscalates || addsHostPaths || addsMounts);
+
+  const label = COMPUTER_MODE_LABELS[nextMode] || nextMode;
+  const detailParts = [];
+  if (modeEscalates || nextMode !== curMode || (!mountChanges.length && !addedHostPaths.length)) {
+    detailParts.push(`${label}${args.containerTarget ? ` (${args.containerTarget})` : ''}`);
+  }
+  if (mountChanges.length) {
+    detailParts.push(
+      ...mountChanges.map((m) => `${m.path} (${m.access === 'ro' ? 'read-only' : 'read-write'})`)
+    );
+  } else if (nonArrayMounts) {
+    detailParts.push('non-array mountedDirs');
+  }
+  if (addedHostPaths.length) {
+    detailParts.push(...addedHostPaths.map((p) => `${p} (approved host path)`));
+  } else if (invalidHostPathsType) {
+    detailParts.push('non-array allowedPaths');
+  }
+
+  return {
+    curMode,
+    nextMode,
+    curRank,
+    nextRank,
+    addsHostPaths,
+    addedHostPaths,
+    addsMounts,
+    mountChanges,
+    modeEscalates,
+    requiresApproval,
+    approvalTarget: detailParts.join(', ').slice(0, 600)
+  };
 }
 
 export function normalizeAllowedPaths(rawPaths) {

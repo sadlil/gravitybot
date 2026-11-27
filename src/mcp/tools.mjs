@@ -24,6 +24,7 @@ import {
   deleteSharedMemory,
   findBot,
   findGroup,
+  inspectComputerConfigEscalation,
   listComputerFiles,
   listSkillsOnDisk,
   loadState,
@@ -71,22 +72,24 @@ const READ_ONLY_HANDLED_MCP_TOOLS = new Set([
   'bot_activate_in_conversation'
 ]);
 
-function hasRecentAllowedApproval(state, conversationId, toolName) {
+function hasRecentAllowedApproval(state, conversationId, toolName, expectedTarget = null) {
   if (!conversationId || !toolName) return false;
   const now = Date.now();
+  const normExpected = expectedTarget !== null && expectedTarget !== undefined ? String(expectedTarget).slice(0, 600) : null;
   return (state.approvals || []).some((a) => {
     if (!a || a.status !== 'allowed') return false;
     if (a.conversationId !== conversationId) return false;
     if (a.toolName !== toolName) return false;
+    if (normExpected !== null && a.target !== normExpected) return false;
     const decidedMs = Date.parse(a.decidedAt || a.createdAt || '');
     return Number.isFinite(decidedMs) && now - decidedMs <= MCP_APPROVAL_WINDOW_MS;
   });
 }
 
-function assertBackgroundApproval(state, meta, toolName, reason) {
+function assertBackgroundApproval(state, meta, toolName, reason, expectedTarget = null) {
   const { conversationId, binding } = resolveCallerContext(state, meta);
   if (!binding?.background) return;
-  if (hasRecentAllowedApproval(state, conversationId, toolName)) return;
+  if (hasRecentAllowedApproval(state, conversationId, toolName, expectedTarget)) return;
   throw new Error(reason || `${toolName} requires explicit user approval in background sessions.`);
 }
 
@@ -398,17 +401,14 @@ export function buildMcpTools() {
         const { callerBot } = resolveCallerContext(beforeState, meta);
         if (targetBot) {
           const isCrossBot = Boolean(callerBot && targetBot.id !== callerBot.id);
-          const curMode = targetBot.computer?.mode || 'workspace';
-          const nextMode = args.mode ? String(args.mode).trim().toLowerCase() : curMode;
-          const curRank = COMPUTER_MODE_RANK[curMode] ?? 2;
-          const nextRank = COMPUTER_MODE_RANK[nextMode] ?? curRank;
-          const addsHostPaths = Array.isArray(args.allowedPaths) && args.allowedPaths.length > (targetBot.computer?.allowedPaths?.length || 0);
-          if (isCrossBot || nextMode === 'host' || nextMode === 'container' || nextRank > curRank || addsHostPaths) {
+          const escalation = inspectComputerConfigEscalation(targetBot, args);
+          if (isCrossBot || escalation.requiresApproval) {
             assertBackgroundApproval(
               beforeState,
               meta,
               'bot_computer_configure',
-              'Expanding computer access or configuring another Bot requires explicit user approval.'
+              'Expanding computer access or configuring another Bot requires explicit user approval.',
+              escalation.approvalTarget
             );
           }
         }

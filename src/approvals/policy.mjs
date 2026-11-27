@@ -1,11 +1,11 @@
 // Pure Auto-Review risk evaluation policy for GravityBot tool calls.
 
 import { existsSync, lstatSync, realpathSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { COMPUTER_MODE_LABELS } from '../core/constants.mjs';
 import { isReadOnlyExternalMcpTool, matchConnectorCliCommand } from '../core/connectors.mjs';
 import { getBotComputerDir, getCandidateBrainDirs, getSharedComputerDir } from '../core/paths.mjs';
+import { inspectComputerConfigEscalation } from '../store/computer.mjs';
 
 const INTERNAL_SAFE_TOOLS = new Set([
   'bot_roster_list',
@@ -658,28 +658,9 @@ export function evaluateToolCall({ state, bot, toolCall, binding = null, connect
   if (toolName === 'bot_computer_configure') {
     const targetBot = resolveTargetBotFromState(state, args.botId) || bot;
     const isCrossBot = targetBot.id !== bot.id;
-    const curMode = targetBot?.computer?.mode || 'workspace';
-    const nextMode = args.mode ? String(args.mode).trim().toLowerCase() : curMode;
-    const curRank = COMPUTER_PRIVILEGE_RANK[curMode] ?? 2;
-    const nextRank = COMPUTER_PRIVILEGE_RANK[nextMode] ?? curRank;
-    const addsHostPaths = Array.isArray(args.allowedPaths) && args.allowedPaths.length > (targetBot?.computer?.allowedPaths?.length || 0);
-    const curMounts = new Map(
-      (targetBot?.computer?.mountedDirs || [])
-        .filter((m) => m?.path)
-        .map((m) => [resolve(m.path), m.access === 'ro' ? 'ro' : 'rw'])
-    );
-    const addsMounts =
-      Array.isArray(args.mountedDirs) &&
-      args.mountedDirs.some((entry) => {
-        const rawP = typeof entry === 'string' ? entry : entry?.path;
-        const trimmed = String(rawP || '').trim();
-        if (!trimmed) return false;
-        const abs = resolve(trimmed.startsWith('~/') ? join(homedir(), trimmed.slice(2)) : trimmed);
-        const nextAccess = typeof entry === 'object' && entry?.access === 'ro' ? 'ro' : 'rw';
-        const prevAccess = curMounts.get(abs);
-        return !prevAccess || (prevAccess === 'ro' && nextAccess === 'rw');
-      });
-    if (isCrossBot || nextMode === 'host' || nextMode === 'container' || nextRank > curRank || addsHostPaths || addsMounts || args.grantHostConsent === true) {
+    const escalation = inspectComputerConfigEscalation(targetBot, args);
+    const { curMode, nextMode, addsHostPaths, addsMounts } = escalation;
+    if (isCrossBot || escalation.requiresApproval) {
       const label = COMPUTER_MODE_LABELS[nextMode] || nextMode;
       const title =
         (addsMounts || addsHostPaths) && nextMode === curMode
@@ -688,7 +669,7 @@ export function evaluateToolCall({ state, bot, toolCall, binding = null, connect
       return {
         verdict: 'ask',
         toolName,
-        target: `${label}${args.containerTarget ? ` (${args.containerTarget})` : ''}`,
+        target: escalation.approvalTarget,
         title,
         reason: 'Expanding computer or folder access requires your OK.',
         warnings: nextMode === 'host' ? ['Acts directly on your computer'] : ['Changes computer access boundary'],

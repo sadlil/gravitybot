@@ -81,12 +81,14 @@ test('platform spawn specs generate macOS Seatbelt, Linux bwrap, and Windows res
     botRoot: '/tmp/bot-a',
     sharedRoot: '/tmp/shared',
     sandboxTmpDir: '/tmp/bot-a/.tmp',
-    allowNetwork: true
+    allowNetwork: true,
+    blockedOutboundPorts: [4518]
   });
   assert.match(sbplNet, /\(allow network-outbound \(remote ip\)\)/);
   assert.match(sbplNet, /\(allow network-outbound \(literal "\/private\/var\/run\/mDNSResponder"\)\)/);
   assert.match(sbplNet, /\(deny network-bind\)/);
   assert.match(sbplNet, /\(deny network-outbound \(remote ip "localhost:\*"\)\)/);
+  assert.match(sbplNet, /\(deny network-outbound \(remote ip "\*:4518"\)\)/);
   assert.match(sbplNet, /com\.apple\.TrustEvaluationAgent/);
 
   const bwrapArgs = buildLinuxBwrapArgs({
@@ -249,7 +251,8 @@ test(
     );
     assert.equal(hostHomeRead.ok, false);
 
-    // 6. allowNetwork: true compiles cleanly in real Seatbelt, blocks loopback TCP, blocks arbitrary Unix sockets, blocks listening, and allows DNS
+    // 6. allowNetwork: true compiles cleanly in real Seatbelt, blocks loopback TCP, blocks configured LAN port, blocks arbitrary Unix sockets, blocks listening, and allows DNS
+    process.env.GRAVITYBOT_LAN_PORT = '4518';
     const netCheck = await runSandboxedBotCommand(
       {
         botId: botA.id,
@@ -258,6 +261,7 @@ test(
       },
       { forceReal: true }
     );
+    delete process.env.GRAVITYBOT_LAN_PORT;
     assert.equal(netCheck.ok, true, `Expected allowNetwork Seatbelt profile to execute cleanly, stderr: ${netCheck.stderr}`);
     assert.match(netCheck.stdout, /LOOPBACK_ERR:(EPERM|EACCES|ECONNREFUSED)/);
     assert.match(netCheck.stdout, /UNIX_ERR:(EPERM|EACCES|ENOENT)/);

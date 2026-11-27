@@ -1,9 +1,11 @@
 // GravityBot Studio HTTP sidecar server.
 
 import { createServer } from 'node:http';
+import { createServer as createHttpsServer } from 'node:https';
 import { existsSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { networkInterfaces } from 'node:os';
 import { extname, join, resolve, sep } from 'node:path';
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import {
   BOT_COLORS,
   BOT_MASCOTS,
@@ -44,18 +46,67 @@ import { listInstalledPlugins } from './plugins.mjs';
 import { createStudioRoutes } from './routes.mjs';
 
 const SERVER_BOOT_ID = Date.now().toString(36);
+export const MIN_LAN_TOKEN_LENGTH = 32;
 
 function safeTokenCompare(a, b) {
-  const bufA = Buffer.from(String(a || ''), 'utf-8');
-  const bufB = Buffer.from(String(b || ''), 'utf-8');
-  if (bufA.length !== bufB.length || bufA.length === 0) return false;
-  return timingSafeEqual(bufA, bufB);
+  const strA = typeof a === 'string' ? a : '';
+  const strB = typeof b === 'string' ? b : '';
+  if (!strA || !strB) return false;
+  // Compare fixed-size SHA-256 digests so token byte length is never leaked via timing
+  const digestA = createHash('sha256').update(strA, 'utf-8').digest();
+  const digestB = createHash('sha256').update(strB, 'utf-8').digest();
+  return timingSafeEqual(digestA, digestB) && strA.length === strB.length;
 }
 
 const MAX_JSON_BODY_BYTES = 5 * 1024 * 1024;
 const MAX_WEBHOOK_BODY_BYTES = 256 * 1024;
 const WEBHOOK_FAIL_WINDOW_MS = 60_000;
 const WEBHOOK_MAX_FAILS_PER_WINDOW = 10;
+const AUTH_FAIL_WINDOW_MS = 60_000;
+const AUTH_MAX_FAILS_PER_WINDOW = 15;
+const MAX_RATE_LIMIT_BUCKETS = 1024;
+
+function normalizeRateLimitIpKey(remoteAddress) {
+  let raw = String(remoteAddress || 'unknown').trim().toLowerCase();
+  if (raw.startsWith('::ffff:')) raw = raw.slice('::ffff:'.length);
+  // Collapse IPv6 addresses to /64 subnet prefix so LAN IPv6 address rotation cannot evade rate limits
+  if (raw.includes(':')) {
+    const expanded = raw.split('%')[0];
+    const groups = expanded.split(':');
+    return `${groups.slice(0, 4).join(':')}::/64`;
+  }
+  return raw || 'unknown';
+}
+
+function getLocalInterfaceAddresses() {
+  const out = new Set();
+  try {
+    const nets = networkInterfaces();
+    for (const entries of Object.values(nets || {})) {
+      for (const info of entries || []) {
+        if (!info?.address) continue;
+        const addr = String(info.address).split('%')[0].trim().toLowerCase();
+        if (addr) out.add(addr);
+      }
+    }
+  } catch {
+    // ignore interface enumeration failures
+  }
+  return out;
+}
+
+function parseCookies(cookieHeader) {
+  const map = new Map();
+  if (!cookieHeader || typeof cookieHeader !== 'string') return map;
+  for (const pair of cookieHeader.split(';')) {
+    const eq = pair.indexOf('=');
+    if (eq <= 0) continue;
+    const k = pair.slice(0, eq).trim();
+    const v = pair.slice(eq + 1).trim();
+    if (k) map.set(k, v);
+  }
+  return map;
+}
 
 function readJsonBody(req, maxBytes = MAX_JSON_BODY_BYTES) {
   return new Promise((resolvePromise, rejectPromise) => {
@@ -111,7 +162,7 @@ export function maybeSyncPendingTurns(minIntervalMs = 750) {
   }
 }
 
-export function buildBootstrapSnapshot({ forceSync = false } = {}) {
+export function buildBootstrapSnapshot({ forceSync = false, redactSecretsForLan = false } = {}) {
   const seed = ensureDefaultBotSeeded();
   if (seed.seeded && seed.state) {
     try {
@@ -133,7 +184,14 @@ export function buildBootstrapSnapshot({ forceSync = false } = {}) {
     bots: state.bots || [],
     groups: state.groups || [],
     sharedMemory: state.sharedMemory || [],
-    routines: (state.routines || []).map((r) => decorateRoutine(r, state.settings, state.bots)),
+    routines: (state.routines || []).map((r) => {
+      const decorated = decorateRoutine(r, state.settings, state.bots);
+      if (redactSecretsForLan) {
+        const { webhookKey: _redacted, ...safeRoutine } = decorated;
+        return safeRoutine;
+      }
+      return decorated;
+    }),
     approvals: state.approvals || [],
     takeovers: (state.takeovers || []).slice(0, 60),
     questions: (state.questions || []).slice(0, 60),
@@ -175,7 +233,18 @@ function extractHostHeaderName(hostHeader) {
   return colon > 0 ? raw.slice(0, colon) : raw;
 }
 
-export function createStudioServer({ port, token, host, lanPort, lanHost, lanToken, allowedOrigins } = {}) {
+export function createStudioServer({
+  port,
+  token,
+  host,
+  lanPort,
+  lanHost,
+  lanToken,
+  lanTlsCert,
+  lanTlsKey,
+  allowLanWebhooks,
+  allowedOrigins
+} = {}) {
   const studioConfig = loadStudioConfig();
   const resolvedPort = port ?? studioConfig.port;
   const resolvedHost = String(host ?? studioConfig.host).trim() || '127.0.0.1';
@@ -184,11 +253,21 @@ export function createStudioServer({ port, token, host, lanPort, lanHost, lanTok
   const resolvedLanPort = lanPort ?? studioConfig.lanPort;
   const resolvedLanHost = String(lanHost ?? studioConfig.lanHost ?? '').trim() || '0.0.0.0';
   const resolvedLanToken = String(lanToken ?? studioConfig.lanToken ?? '').trim();
+  const resolvedLanTlsCert = String(lanTlsCert ?? studioConfig.lanTlsCert ?? '').trim();
+  const resolvedLanTlsKey = String(lanTlsKey ?? studioConfig.lanTlsKey ?? '').trim();
+  const resolvedAllowLanWebhooks = Boolean(allowLanWebhooks ?? studioConfig.allowLanWebhooks);
   const configuredOrigins = allowedOrigins ?? studioConfig.allowedOrigins;
   let activeHost = resolvedHost;
   let lanServer = null;
   const internalBridgeToken = randomBytes(18).toString('hex');
   const embedReadToken = randomBytes(18).toString('hex');
+  const sessionCookieKey = randomBytes(32);
+
+  function deriveSessionCookieValue(portNum, listenerTag, matchedToken) {
+    return createHmac('sha256', sessionCookieKey)
+      .update(`${SERVER_BOOT_ID}:${listenerTag}:${portNum}:${matchedToken}`)
+      .digest('hex');
+  }
 
   try {
     syncAllBotAgents(loadState());
@@ -198,21 +277,45 @@ export function createStudioServer({ port, token, host, lanPort, lanHost, lanTok
 
   const sseClients = new Set();
   const webhookFailures = new Map();
+  const authFailures = new Map();
 
-  function isWebhookRateLimited(ipKey) {
+  function checkWindowRateLimit(bucketMap, rawIp, windowMs, maxFails) {
+    const ipKey = normalizeRateLimitIpKey(rawIp);
     const now = Date.now();
-    const list = (webhookFailures.get(ipKey) || []).filter((ts) => now - ts < WEBHOOK_FAIL_WINDOW_MS);
-    if (list.length) webhookFailures.set(ipKey, list);
-    else webhookFailures.delete(ipKey);
-    return list.length >= WEBHOOK_MAX_FAILS_PER_WINDOW;
+    const list = (bucketMap.get(ipKey) || []).filter((ts) => now - ts < windowMs);
+    if (list.length) bucketMap.set(ipKey, list);
+    else bucketMap.delete(ipKey);
+    return list.length >= maxFails;
   }
 
-  function recordWebhookFailure(ipKey) {
+  function recordWindowFailure(bucketMap, rawIp, windowMs) {
+    const ipKey = normalizeRateLimitIpKey(rawIp);
     const now = Date.now();
-    if (webhookFailures.size > 500) webhookFailures.clear();
-    const list = (webhookFailures.get(ipKey) || []).filter((ts) => now - ts < WEBHOOK_FAIL_WINDOW_MS);
+    if (!bucketMap.has(ipKey) && bucketMap.size >= MAX_RATE_LIMIT_BUCKETS) {
+      // Evict oldest bucket rather than clearing all rate limits globally
+      const oldestKey = bucketMap.keys().next().value;
+      if (oldestKey !== undefined) bucketMap.delete(oldestKey);
+    }
+    const list = (bucketMap.get(ipKey) || []).filter((ts) => now - ts < windowMs);
     list.push(now);
-    webhookFailures.set(ipKey, list);
+    bucketMap.delete(ipKey);
+    bucketMap.set(ipKey, list);
+  }
+
+  function isWebhookRateLimited(rawIp) {
+    return checkWindowRateLimit(webhookFailures, rawIp, WEBHOOK_FAIL_WINDOW_MS, WEBHOOK_MAX_FAILS_PER_WINDOW);
+  }
+
+  function recordWebhookFailure(rawIp) {
+    recordWindowFailure(webhookFailures, rawIp, WEBHOOK_FAIL_WINDOW_MS);
+  }
+
+  function isAuthRateLimited(rawIp) {
+    return checkWindowRateLimit(authFailures, rawIp, AUTH_FAIL_WINDOW_MS, AUTH_MAX_FAILS_PER_WINDOW);
+  }
+
+  function recordAuthFailure(rawIp) {
+    recordWindowFailure(authFailures, rawIp, AUTH_FAIL_WINDOW_MS);
   }
   let lastBroadcastVersion = readStateVersion();
   const broadcastVersion = (version = readStateVersion()) => {
@@ -289,10 +392,22 @@ export function createStudioServer({ port, token, host, lanPort, lanHost, lanTok
       `http://127.0.0.1:${portNum}`,
       `http://localhost:${portNum}`,
       `http://[::1]:${portNum}`,
+      `https://127.0.0.1:${portNum}`,
+      `https://localhost:${portNum}`,
+      `https://[::1]:${portNum}`,
       ...configuredOrigins
     ]);
-    if (boundHost && !isLoopbackHost(boundHost) && !isWildcardHost(boundHost)) {
-      allowed.add(`http://${boundHost}:${portNum}`);
+    if (boundHost && !isLoopbackHost(boundHost)) {
+      if (!isWildcardHost(boundHost)) {
+        const bracketed = boundHost.includes(':') && !boundHost.startsWith('[') ? `[${boundHost}]` : boundHost;
+        allowed.add(`http://${bracketed}:${portNum}`);
+        allowed.add(`https://${bracketed}:${portNum}`);
+      }
+      for (const addr of getLocalInterfaceAddresses()) {
+        const hostFmt = addr.includes(':') ? `[${addr}]` : addr;
+        allowed.add(`http://${hostFmt}:${portNum}`);
+        allowed.add(`https://${hostFmt}:${portNum}`);
+      }
     }
     return allowed;
   }
@@ -300,15 +415,19 @@ export function createStudioServer({ port, token, host, lanPort, lanHost, lanTok
   function isValidHostHeader(req, boundHost) {
     const rawHost = String(req.headers.host || '').trim();
     if (!rawHost) return true;
-    if (!isLoopbackHost(boundHost)) return true;
     const hostname = extractHostHeaderName(rawHost);
     if (isLoopbackHost(hostname)) return true;
     for (const orig of configuredOrigins) {
       try {
-        if (new URL(orig).hostname.toLowerCase() === hostname) return true;
+        if (new URL(orig).hostname.toLowerCase().replace(/^\[|\]$/g, '') === hostname) return true;
       } catch {
         // ignore invalid configured origin
       }
+    }
+    if (!isLoopbackHost(boundHost)) {
+      const cleanBound = String(boundHost || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
+      if (cleanBound && !isWildcardHost(cleanBound) && hostname === cleanBound) return true;
+      if (getLocalInterfaceAddresses().has(hostname)) return true;
     }
     return false;
   }
@@ -317,37 +436,58 @@ export function createStudioServer({ port, token, host, lanPort, lanHost, lanTok
     req,
     urlObj,
     method = 'GET',
-    { validTokens = [], allowInternalBridge = true } = {}
+    { validTokens = [], allowInternalBridge = true, boundPort = 0, listenerTag = 'hub' } = {}
   ) {
-    if (urlObj.pathname.startsWith('/api/webhook/')) return { ok: true, matchedToken: '' };
+    if (urlObj.pathname.startsWith('/api/webhook/')) return { ok: true, matchedToken: '', attemptedAuth: false };
     const headerToken = typeof req.headers['x-sidecar-token'] === 'string' ? req.headers['x-sidecar-token'].trim() : '';
     if (allowInternalBridge && safeTokenCompare(headerToken, internalBridgeToken)) {
-      return { ok: true, matchedToken: internalBridgeToken };
+      return { ok: true, matchedToken: internalBridgeToken, attemptedAuth: true };
     }
     for (const candidate of validTokens) {
       if (!candidate) continue;
       if (safeTokenCompare(headerToken, candidate)) {
-        return { ok: true, matchedToken: candidate };
+        return { ok: true, matchedToken: candidate, attemptedAuth: true };
       }
     }
 
-    // Never accept query-string tokens on mutating POST endpoints (prevents CSRF & token-in-URL replay).
-    if (method !== 'GET') return { ok: false, matchedToken: '' };
+    // Never accept query-string or cookie-only tokens on mutating POST endpoints (prevents CSRF & token-in-URL replay).
+    if (method !== 'GET') {
+      return { ok: false, matchedToken: '', attemptedAuth: Boolean(headerToken) };
+    }
 
     const queryToken = urlObj.searchParams.get('token')?.trim() || '';
     for (const candidate of validTokens) {
       if (!candidate) continue;
       if (safeTokenCompare(queryToken, candidate)) {
-        return { ok: true, matchedToken: candidate };
+        return { ok: true, matchedToken: candidate, attemptedAuth: true };
+      }
+    }
+
+    // Accept listener-scoped HttpOnly session cookie for GET requests, SSE, and file downloads so tokens stay out of URLs
+    const cookieName = `gb_studio_s_${listenerTag}_${boundPort}`;
+    const cookies = parseCookies(req.headers.cookie);
+    const cookieVal = cookies.get(cookieName) || '';
+    if (cookieVal) {
+      for (const candidate of validTokens) {
+        if (!candidate) continue;
+        const expectedSession = deriveSessionCookieValue(boundPort, listenerTag, candidate);
+        if (safeTokenCompare(cookieVal, expectedSession)) {
+          return { ok: true, matchedToken: candidate, attemptedAuth: true, viaCookie: true };
+        }
       }
     }
 
     // Scoped read-only embed token is ONLY accepted by /api/artifact-embed.
-    if (urlObj.pathname === '/api/artifact-embed') {
-      const embedParam = urlObj.searchParams.get('embedToken')?.trim() || '';
-      if (safeTokenCompare(embedParam, embedReadToken)) return { ok: true, matchedToken: '' };
+    const embedParam = urlObj.pathname === '/api/artifact-embed' ? urlObj.searchParams.get('embedToken')?.trim() || '' : '';
+    if (embedParam && safeTokenCompare(embedParam, embedReadToken)) {
+      return { ok: true, matchedToken: '', attemptedAuth: true };
     }
-    return { ok: false, matchedToken: '' };
+
+    return {
+      ok: false,
+      matchedToken: '',
+      attemptedAuth: Boolean(headerToken || queryToken || cookieVal || embedParam)
+    };
   }
 
   function applyCors(req, res, portNum, boundHost) {
@@ -359,18 +499,76 @@ export function createStudioServer({ port, token, host, lanPort, lanHost, lanTok
       res.setHeader('Vary', 'Origin');
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
       res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Sidecar-Token, Authorization');
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
     }
+  }
+
+  function checkLanRoutePolicy(method, pathname, body = {}) {
+    if (pathname.startsWith('/_sidecar/')) {
+      return 'Internal sidecar SDK routes are disabled on the LAN listener.';
+    }
+    if (pathname === '/api/plugins/install' || pathname === '/api/plugins/enable') {
+      return 'Installing or enabling host plugins requires local Studio access.';
+    }
+    if (method === 'POST' && pathname === '/api/computer/configure') {
+      const reqMode = body?.mode !== undefined ? String(body.mode).trim().toLowerCase() : '';
+      if (
+        reqMode === 'host' ||
+        reqMode === 'container' ||
+        body?.grantHostConsent === true ||
+        body?.hostConsentGrantedAt !== undefined ||
+        body?.allowedPaths !== undefined ||
+        body?.mountedDirs !== undefined ||
+        body?.containerTarget !== undefined
+      ) {
+        return 'Modifying host computer access, container targets, or mounted directories requires local Studio access.';
+      }
+    }
+    if (method === 'POST' && pathname === '/api/computer/thread-override') {
+      const reqMode = String(body?.mode || '').trim().toLowerCase();
+      if (reqMode === 'host' || reqMode === 'container') {
+        return 'Switching a chat to host or container execution requires local Studio access.';
+      }
+    }
+    if (method === 'POST' && pathname === '/api/settings/update') {
+      const patch = body?.patch || body || {};
+      if (patch.autoReview === false) {
+        return 'Disabling Auto-review requires local Studio access.';
+      }
+    }
+    if (method === 'POST' && pathname === '/api/rules/upsert' && body?.action === 'allow') {
+      return 'Adding automatic allow rules requires local Studio access.';
+    }
+    if (method === 'POST' && pathname === '/api/rules/delete') {
+      return 'Removing Auto-review safety rules requires local Studio access.';
+    }
+    if (method === 'POST' && pathname === '/api/approvals/decide' && body?.decision && body.decision !== 'deny') {
+      const targetApr = (loadState().approvals || []).find((a) => a.id === body.approvalId);
+      if (targetApr?.grantsHostConsent || targetApr?.toolName === 'bot_computer_configure') {
+        return 'Approving host or folder access escalations requires local Studio access.';
+      }
+    }
+    return null;
   }
 
   async function handleRequest(
     req,
     res,
-    { fallbackPort, boundHost, validTokens = [], allowInternalBridge = true } = {}
+    {
+      fallbackPort,
+      boundHost,
+      validTokens = [],
+      allowInternalBridge = true,
+      isLanListener = false,
+      isTls = false
+    } = {}
   ) {
     try {
       const boundPort = req.socket?.localPort || fallbackPort || 8000;
-      const urlObj = new URL(req.url || '/', `http://127.0.0.1:${boundPort}`);
+      const listenerTag = isLanListener ? 'lan' : 'hub';
+      const urlObj = new URL(req.url || '/', `${isTls ? 'https' : 'http'}://127.0.0.1:${boundPort}`);
       const method = (req.method || 'GET').toUpperCase();
+      const remoteIp = String(req.socket?.remoteAddress || 'unknown');
 
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Referrer-Policy', 'no-referrer');
@@ -389,8 +587,10 @@ export function createStudioServer({ port, token, host, lanPort, lanHost, lanTok
       }
 
       if (method === 'POST' && urlObj.pathname.startsWith('/api/webhook/')) {
-        const ipKey = String(req.socket?.remoteAddress || 'unknown');
-        if (isWebhookRateLimited(ipKey)) {
+        if (isLanListener && !resolvedAllowLanWebhooks) {
+          return sendJson(res, 403, { error: 'Webhooks are disabled on the LAN listener.' });
+        }
+        if (isWebhookRateLimited(remoteIp)) {
           return sendJson(res, 429, { error: 'Too many failed webhook attempts. Try again shortly.' });
         }
         let routineId = '';
@@ -404,7 +604,7 @@ export function createStudioServer({ port, token, host, lanPort, lanHost, lanTok
         const key = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
         // Uniform 401 prevents unauthenticated routine ID enumeration
         if (!routine || !safeTokenCompare(key, routine.webhookKey)) {
-          recordWebhookFailure(ipKey);
+          recordWebhookFailure(remoteIp);
           return sendJson(res, 401, { error: 'Unauthorized webhook request.' });
         }
         if (!routine.enabled) return sendJson(res, 409, { error: 'Routine is paused.' });
@@ -413,6 +613,10 @@ export function createStudioServer({ port, token, host, lanPort, lanHost, lanTok
         const payload = await readJsonBody(req, MAX_WEBHOOK_BODY_BYTES);
         const run = await runRoutineNow(routine.id, { trigger: 'webhook', payload });
         return sendJson(res, 200, { ok: true, routineId: routine.id, runId: run.run?.id || null });
+      }
+
+      if (isAuthRateLimited(remoteIp)) {
+        return sendJson(res, 429, { error: 'Too many failed authentication attempts. Try again shortly.' });
       }
 
       if (method === 'POST') {
@@ -431,8 +635,16 @@ export function createStudioServer({ port, token, host, lanPort, lanHost, lanTok
         }
       }
 
-      const authRes = validateRequestToken(req, urlObj, method, { validTokens, allowInternalBridge });
+      const authRes = validateRequestToken(req, urlObj, method, {
+        validTokens,
+        allowInternalBridge,
+        boundPort,
+        listenerTag
+      });
       const isAuthed = authRes.ok;
+      if (!isAuthed && authRes.attemptedAuth) {
+        recordAuthFailure(remoteIp);
+      }
 
       if (method === 'GET') {
         if (
@@ -446,15 +658,22 @@ export function createStudioServer({ port, token, host, lanPort, lanHost, lanTok
           const html = renderStudioHtml({
             activeToken: verifiedToken,
             embedToken: isAuthed ? embedReadToken : '',
-            initialSnapshot: isAuthed ? buildBootstrapSnapshot() : null,
+            cookieAuth: Boolean(isAuthed && isLanListener),
+            initialSnapshot: isAuthed ? buildBootstrapSnapshot({ redactSecretsForLan: isLanListener }) : null,
             preloadContent
           });
-          res.writeHead(200, {
+          const headers = {
             'Content-Type': 'text/html; charset=utf-8',
             'Cache-Control': 'no-store',
             'Content-Security-Policy':
               "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'self';"
-          });
+          };
+          if (isAuthed && verifiedToken) {
+            const cookieName = `gb_studio_s_${listenerTag}_${boundPort}`;
+            const cookieVal = deriveSessionCookieValue(boundPort, listenerTag, verifiedToken);
+            headers['Set-Cookie'] = `${cookieName}=${cookieVal}; Path=/; HttpOnly; SameSite=Strict${isTls ? '; Secure' : ''}`;
+          }
+          res.writeHead(200, headers);
           res.end(html);
           return;
         }
@@ -514,6 +733,9 @@ export function createStudioServer({ port, token, host, lanPort, lanHost, lanTok
       }
 
       if (!isAuthed) {
+        if (isLanListener && !authRes.attemptedAuth) {
+          recordAuthFailure(remoteIp);
+        }
         return sendJson(res, 401, { error: 'unauthorized' });
       }
 
@@ -664,7 +886,23 @@ html,body{margin:0;padding:0;background:transparent;color:var(--foreground);font
       if (handler) {
         const query = Object.fromEntries(urlObj.searchParams.entries());
         const body = method === 'POST' ? await readJsonBody(req) : {};
-        return sendJson(res, 200, await handler({ query, body, req, res }));
+        if (isLanListener) {
+          const lanPolicyBlock = checkLanRoutePolicy(method, urlObj.pathname, body);
+          if (lanPolicyBlock) {
+            return sendJson(res, 403, { error: lanPolicyBlock });
+          }
+          if (method === 'GET' && urlObj.pathname === '/api/bootstrap') {
+            return sendJson(res, 200, buildBootstrapSnapshot({ forceSync: query?.sync === '1', redactSecretsForLan: true }));
+          }
+        }
+        const routeOut = await handler({ query, body, req, res });
+        if (isLanListener && routeOut && typeof routeOut === 'object' && Array.isArray(routeOut.snapshot?.routines)) {
+          routeOut.snapshot = {
+            ...routeOut.snapshot,
+            routines: routeOut.snapshot.routines.map(({ webhookKey: _redacted, ...safeR }) => safeR)
+          };
+        }
+        return sendJson(res, 200, routeOut);
       }
       sendJson(res, 404, { error: `Not Found: ${urlObj.pathname}` });
     } catch (err) {
@@ -734,15 +972,43 @@ html,body{margin:0;padding:0;background:transparent;color:var(--foreground);font
             resolvePromise({ server, port: actualPort, host: targetHost, token: resolvedToken, lanServer: null, lanPort: 0 });
             return;
           }
+          if (resolvedLanToken.length < MIN_LAN_TOKEN_LENGTH) {
+            console.warn(
+              `[gravitybot studio] skipping LAN listener on ${resolvedLanHost}:${resolvedLanPort}: lanToken must be at least ${MIN_LAN_TOKEN_LENGTH} characters.`
+            );
+            resolvePromise({ server, port: actualPort, host: targetHost, token: resolvedToken, lanServer: null, lanPort: 0 });
+            return;
+          }
 
-          lanServer = createServer((req, res) =>
+          let useLanTls = false;
+          let lanTlsOpts = null;
+          if (resolvedLanTlsCert && resolvedLanTlsKey) {
+            try {
+              lanTlsOpts = {
+                cert: readFileSync(resolvedLanTlsCert),
+                key: readFileSync(resolvedLanTlsKey)
+              };
+              useLanTls = true;
+            } catch (tlsErr) {
+              console.warn(
+                `[gravitybot studio] skipping LAN listener on ${resolvedLanHost}:${resolvedLanPort}: failed to read TLS cert/key:`,
+                tlsErr?.message || tlsErr
+              );
+              resolvePromise({ server, port: actualPort, host: targetHost, token: resolvedToken, lanServer: null, lanPort: 0 });
+              return;
+            }
+          }
+
+          const onLanReq = (req, res) =>
             handleRequest(req, res, {
               fallbackPort: resolvedLanPort,
               boundHost: resolvedLanHost,
               validTokens: [resolvedLanToken],
-              allowInternalBridge: false
-            })
-          );
+              allowInternalBridge: false,
+              isLanListener: true,
+              isTls: useLanTls
+            });
+          lanServer = useLanTls ? createHttpsServer(lanTlsOpts, onLanReq) : createServer(onLanReq);
           let lanSettled = false;
           const onLanBindError = (err) => {
             if (lanSettled) return;
@@ -764,8 +1030,9 @@ html,body{margin:0;padding:0;background:transparent;color:var(--foreground);font
                 );
               });
               const actualLanPort = lanServer.address()?.port || resolvedLanPort;
+              const proto = useLanTls ? 'https' : 'http';
               console.log(
-                `[gravitybot studio] LAN listener active on http://${resolvedLanHost}:${actualLanPort}${isDryRun() ? ' (DRY RUN)' : ''}`
+                `[gravitybot studio] LAN listener active on ${proto}://${resolvedLanHost}:${actualLanPort}${isDryRun() ? ' (DRY RUN)' : ''}`
               );
               resolvePromise({
                 server,
@@ -773,7 +1040,8 @@ html,body{margin:0;padding:0;background:transparent;color:var(--foreground);font
                 host: targetHost,
                 token: resolvedToken,
                 lanServer,
-                lanPort: actualLanPort
+                lanPort: actualLanPort,
+                lanTls: useLanTls
               });
             });
           } catch (err) {
@@ -806,10 +1074,12 @@ html,body{margin:0;padding:0;background:transparent;color:var(--foreground);font
       }
       sseClients.clear();
       scheduler.stop();
+      server.closeAllConnections?.();
       const closes = [new Promise((resolvePromise) => server.close(() => resolvePromise()))];
       if (lanServer) {
         const ls = lanServer;
         lanServer = null;
+        ls.closeAllConnections?.();
         closes.push(new Promise((resolvePromise) => ls.close(() => resolvePromise())));
       }
       return Promise.all(closes);

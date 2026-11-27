@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, request as httpRequest } from 'node:http';
 import { join } from 'node:path';
 import { setupTestEnv } from './helpers.mjs';
@@ -10,6 +10,10 @@ test.after(() => env.cleanup());
 
 const { default: loadStudioConfig } = await import('../studio.config.mjs');
 const { createStudioServer } = await import('../src/studio/server.mjs');
+const { upsertBot } = await import('../src/store/index.mjs');
+const { upsertRoutine } = await import('../src/routines/service.mjs');
+
+const STRONG_LAN_TOK = 'lan-secret-token-0123456789abcdef0123456789';
 
 async function getFreePort() {
   const s = createServer();
@@ -81,6 +85,19 @@ test('studio.config.mjs provides safe defaults, reads env overrides, and loads s
   );
   assert.equal(envOverLocal.lanToken, 'override-tok');
   assert.equal(envOverLocal.lanPort, 4519);
+
+  // Default GRAVITYBOT_DATA_DIR resolution reads <dataDir>/studio.local.json and tightens permissions to 0o600
+  mkdirSync(env.dataDir, { recursive: true });
+  const dataDirCfg = join(env.dataDir, 'studio.local.json');
+  writeFileSync(dataDirCfg, JSON.stringify({ lanPort: 4520, lanToken: STRONG_LAN_TOK }), { mode: 0o644 });
+  if (process.platform !== 'win32') chmodSync(dataDirCfg, 0o644);
+  const fromDataDir = loadStudioConfig({ GRAVITYBOT_DATA_DIR: env.dataDir });
+  assert.equal(fromDataDir.lanPort, 4520);
+  assert.equal(fromDataDir.lanToken, STRONG_LAN_TOK);
+  if (process.platform !== 'win32') {
+    assert.equal(statSync(dataDirCfg).mode & 0o077, 0, 'Expected studio.local.json permissions to be tightened to 0600');
+  }
+  rmSync(dataDirCfg, { force: true });
 });
 
 test('createStudioServer refuses non-loopback host without auth token', async () => {
@@ -108,7 +125,15 @@ test('createStudioServer auto-generates an ephemeral token on loopback when no t
   }
 });
 
-test('createStudioServer isolates secondary LAN listener tokens and enforces CORS without Host reflection', async () => {
+test('createStudioServer isolates secondary LAN listener tokens, enforces Host/CORS, cookies, scopes, and rate limits', async () => {
+  const { result: bot } = upsertBot({ name: 'LanAuditBot' });
+  const { result: routine } = upsertRoutine({
+    name: 'LanSecretRoutine',
+    botId: bot.id,
+    prompt: 'Check status',
+    triggerType: 'webhook'
+  });
+
   const lanPort = await getFreePort();
   const studio = createStudioServer({
     host: '127.0.0.1',
@@ -116,7 +141,7 @@ test('createStudioServer isolates secondary LAN listener tokens and enforces COR
     token: 'hub-tok',
     lanHost: '0.0.0.0',
     lanPort,
-    lanToken: 'lan-tok',
+    lanToken: STRONG_LAN_TOK,
     allowedOrigins: ['http://192.168.1.50:4517']
   });
   try {
@@ -124,39 +149,98 @@ test('createStudioServer isolates secondary LAN listener tokens and enforces COR
     assert.ok(info.port > 0);
     assert.equal(info.lanPort, lanPort);
 
-    // Primary Hub port accepts hub-tok and rejects unauthenticated + lan-tok requests
+    // Primary Hub port accepts hub-tok and rejects unauthenticated + lanToken requests
     assert.equal((await fetch(`http://127.0.0.1:${info.port}/api/bootstrap`)).status, 401);
-    assert.equal((await fetch(`http://127.0.0.1:${info.port}/api/bootstrap?token=lan-tok`)).status, 401);
-    assert.equal((await fetch(`http://127.0.0.1:${info.port}/api/bootstrap?token=hub-tok`)).status, 200);
+    assert.equal((await fetch(`http://127.0.0.1:${info.port}/api/bootstrap?token=${STRONG_LAN_TOK}`)).status, 401);
+    const hubBoot = await fetch(`http://127.0.0.1:${info.port}/api/bootstrap?token=hub-tok`);
+    assert.equal(hubBoot.status, 200);
+    const hubJson = await hubBoot.json();
+    assert.ok(hubJson.routines.find((r) => r.id === routine.id)?.webhookKey, 'Local Hub retains routine webhookKey');
 
-    // Secondary LAN port accepts lan-tok and rejects missing, wrong, and primary hub-tok
+    // Secondary LAN port accepts STRONG_LAN_TOK, redacts webhookKey, and rejects missing, wrong, and primary hub-tok
     assert.equal((await fetch(`http://127.0.0.1:${info.lanPort}/api/bootstrap`)).status, 401);
     assert.equal((await fetch(`http://127.0.0.1:${info.lanPort}/api/bootstrap?token=bad`)).status, 401);
     assert.equal((await fetch(`http://127.0.0.1:${info.lanPort}/api/bootstrap?token=hub-tok`)).status, 401);
-    assert.equal((await fetch(`http://127.0.0.1:${info.lanPort}/api/bootstrap?token=lan-tok`)).status, 200);
+    const lanBoot = await fetch(`http://127.0.0.1:${info.lanPort}/api/bootstrap?token=${STRONG_LAN_TOK}`);
+    assert.equal(lanBoot.status, 200);
+    const lanJson = await lanBoot.json();
+    assert.equal(lanJson.routines.find((r) => r.id === routine.id)?.webhookKey, undefined, 'LAN bootstrap strips webhookKey');
 
-    // CORS admits configured allowedOrigins and rejects unknown origins / spoofed Host reflection
+    // GET /?token=... issues HttpOnly; SameSite=Strict cookie + URL scrubber, allowing cookie-only GETs without token in URL
+    const htmlRes = await fetch(`http://127.0.0.1:${info.lanPort}/?token=${STRONG_LAN_TOK}`);
+    assert.equal(htmlRes.status, 200);
+    const setCookie = htmlRes.headers.get('set-cookie') || '';
+    assert.match(setCookie, /HttpOnly/i);
+    assert.match(setCookie, /SameSite=Strict/i);
+    const htmlBody = await htmlRes.text();
+    assert.match(htmlBody, /window\.__STUDIO_COOKIE_AUTH__\s*=\s*true/);
+    assert.match(htmlBody, /history\.replaceState/);
+    const cookiePair = setCookie.split(';')[0];
+    const cookieAuthedGet = await fetch(`http://127.0.0.1:${info.lanPort}/api/version`, {
+      headers: { Cookie: cookiePair }
+    });
+    assert.equal(cookieAuthedGet.status, 200);
+    // Hub port must NOT accept LAN session cookie
+    assert.equal(
+      (await fetch(`http://127.0.0.1:${info.port}/api/version`, { headers: { Cookie: cookiePair } })).status,
+      401
+    );
+
+    // CORS admits configured allowedOrigins, blocks DNS-rebinding Host headers with 403, and omits CORS on unknown Origins
     const allowedCors = await rawHttpGet({
       port: info.lanPort,
-      path: '/api/bootstrap?token=lan-tok',
+      path: `/api/bootstrap?token=${STRONG_LAN_TOK}`,
       headers: { Origin: 'http://192.168.1.50:4517' }
     });
     assert.equal(allowedCors.status, 200);
     assert.equal(allowedCors.headers['access-control-allow-origin'], 'http://192.168.1.50:4517');
 
-    const spoofedCors = await rawHttpGet({
+    const dnsRebindAttempt = await rawHttpGet({
       port: info.lanPort,
-      path: '/api/bootstrap?token=lan-tok',
+      path: `/api/bootstrap?token=${STRONG_LAN_TOK}`,
       headers: { Host: 'evil.example:4517', Origin: 'http://evil.example:4517' }
     });
-    assert.equal(spoofedCors.status, 200);
-    assert.equal(spoofedCors.headers['access-control-allow-origin'], undefined);
+    assert.equal(dnsRebindAttempt.status, 403);
+    assert.equal(dnsRebindAttempt.headers['access-control-allow-origin'], undefined);
+
+    const unknownOrigin = await rawHttpGet({
+      port: info.lanPort,
+      path: `/api/bootstrap?token=${STRONG_LAN_TOK}`,
+      headers: { Origin: 'http://evil.example:4517' }
+    });
+    assert.equal(unknownOrigin.status, 200);
+    assert.equal(unknownOrigin.headers['access-control-allow-origin'], undefined);
+
+    // LAN listener blocks host-escalation mutations, sidecar SDK routes, and default LAN webhooks
+    const lanPost = (path, body) =>
+      fetch(`http://127.0.0.1:${info.lanPort}${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Sidecar-Token': STRONG_LAN_TOK },
+        body: JSON.stringify(body)
+      });
+    assert.equal((await lanPost('/api/computer/configure', { botId: bot.id, mode: 'host', grantHostConsent: true })).status, 403);
+    assert.equal((await lanPost('/api/computer/configure', { botId: bot.id, mountedDirs: [] })).status, 403);
+    assert.equal((await lanPost('/api/settings/update', { autoReview: false })).status, 403);
+    assert.equal((await lanPost('/api/rules/upsert', { description: 'all', action: 'allow' })).status, 403);
+    assert.equal((await lanPost('/api/plugins/install', { catalogId: 'x/plugin/y' })).status, 403);
+    assert.equal((await lanPost('/_sidecar/new-conversation', { message: 'hi' })).status, 403);
+    assert.equal((await lanPost(`/api/webhook/${routine.id}`, {})).status, 403);
+    // Safe non-escalating mode switch (workspace <-> off) still works on LAN
+    assert.equal((await lanPost('/api/computer/configure', { botId: bot.id, mode: 'off' })).status, 200);
+
+    // Repeated failed auth attempts on LAN trigger 429 rate limiting
+    let lastStatus = 0;
+    for (let i = 0; i < 16; i += 1) {
+      const r = await fetch(`http://127.0.0.1:${info.lanPort}/api/version?token=wrong-${i}`);
+      lastStatus = r.status;
+    }
+    assert.equal(lastStatus, 429);
   } finally {
     await studio.stop();
   }
 });
 
-test('createStudioServer skips LAN listener when lanToken is missing or lanPort conflicts', async () => {
+test('createStudioServer skips LAN listener when lanToken is missing, too short, or lanPort conflicts', async () => {
   // 1. Missing lanToken skips LAN listener even on loopback lanHost; primary stays up
   const missingTokPort = await getFreePort();
   const studioNoTok = createStudioServer({
@@ -176,6 +260,24 @@ test('createStudioServer skips LAN listener when lanToken is missing or lanPort 
     await studioNoTok.stop();
   }
 
+  // 1b. Weak/short lanToken (< 32 chars) skips LAN listener safely
+  const weakTokPort = await getFreePort();
+  const studioWeakTok = createStudioServer({
+    host: '127.0.0.1',
+    port: 0,
+    token: 'hub-tok',
+    lanHost: '0.0.0.0',
+    lanPort: weakTokPort,
+    lanToken: 'too-short-token'
+  });
+  try {
+    const info = await studioWeakTok.start();
+    assert.ok(info.port > 0);
+    assert.equal(info.lanPort, 0);
+  } finally {
+    await studioWeakTok.stop();
+  }
+
   // 2. Port conflict on lanPort logs warning and falls back gracefully while primary stays up
   const blocker = createServer();
   await new Promise((resolve) => blocker.listen(0, '127.0.0.1', resolve));
@@ -186,7 +288,7 @@ test('createStudioServer skips LAN listener when lanToken is missing or lanPort 
     token: 'hub-tok',
     lanHost: '127.0.0.1',
     lanPort: busyPort,
-    lanToken: 'lan-tok'
+    lanToken: STRONG_LAN_TOK
   });
   try {
     const info = await studioConflict.start();

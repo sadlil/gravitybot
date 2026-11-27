@@ -7,6 +7,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve, sep } from 'node:path';
+import loadStudioConfig from '../../studio.config.mjs';
 import { getBotComputerDir, getSharedComputerDir, isDryRun } from '../core/paths.mjs';
 import {
   ensureBotComputerDirs,
@@ -252,7 +253,8 @@ export function buildMacosSeatbeltProfile({
   allowNetwork = false,
   readOnly = false,
   extraReadOnlyPaths = [],
-  extraMounts = []
+  extraMounts = [],
+  blockedOutboundPorts = []
 }) {
   const realBotRoot = safeRealpath(botRoot);
   const realSharedRoot = safeRealpath(sharedRoot);
@@ -338,7 +340,7 @@ export function buildMacosSeatbeltProfile({
 
   if (allowNetwork) {
     // Allow outbound IP + macOS DNS resolver socket (other local Unix sockets like docker.sock stay denied by default),
-    // allow ICMP/UDP replies via network-inbound while denying listening sockets (network-bind) and loopback.
+    // allow ICMP/UDP replies via network-inbound while denying listening sockets (network-bind), loopback, and Studio's LAN port.
     lines.push('(allow network-outbound (remote ip))');
     lines.push('(allow network-outbound (literal "/private/var/run/mDNSResponder"))');
     lines.push('(allow network-outbound (literal "/var/run/mDNSResponder"))');
@@ -346,6 +348,22 @@ export function buildMacosSeatbeltProfile({
     lines.push('(allow system-socket)');
     lines.push('(deny network-bind)');
     lines.push('(deny network-outbound (remote ip "localhost:*"))');
+    const portSet = new Set(
+      (blockedOutboundPorts || [])
+        .map((p) => Number.parseInt(String(p), 10))
+        .filter((p) => Number.isInteger(p) && p > 0 && p <= 65535)
+    );
+    try {
+      const cfg = loadStudioConfig();
+      if (Number.isInteger(cfg.lanPort) && cfg.lanPort > 0 && cfg.lanPort <= 65535) {
+        portSet.add(cfg.lanPort);
+      }
+    } catch {
+      // ignore config lookup errors
+    }
+    for (const p of portSet) {
+      lines.push(`(deny network-outbound (remote ip "*:${p}"))`);
+    }
   } else {
     lines.push('(deny network*)');
   }

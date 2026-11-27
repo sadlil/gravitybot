@@ -52,6 +52,7 @@ function copyText(text, label = 'Copied') {
 }
 
 function withTokenUrl(path) {
+  if (window.__STUDIO_COOKIE_AUTH__) return path;
   const token = window.__SIDECAR_TOKEN__ || '';
   if (!token || path.includes('token=')) return path;
   return `${path}${path.includes('?') ? '&' : '?'}token=${encodeURIComponent(token)}`;
@@ -72,7 +73,7 @@ async function api(path, body = null) {
   const ac = typeof AbortController === 'function' ? new AbortController() : null;
   const timeoutMs = method === 'GET' ? 15000 : 35000;
   const timer = ac ? setTimeout(() => ac.abort(), timeoutMs) : null;
-  const opts = { method, headers: {} };
+  const opts = { method, credentials: 'same-origin', headers: {} };
   if (ac) opts.signal = ac.signal;
   if (window.__SIDECAR_TOKEN__) opts.headers['X-Sidecar-Token'] = window.__SIDECAR_TOKEN__;
   if (body !== null) {

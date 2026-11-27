@@ -38,7 +38,7 @@ export function loadPreloadJs() {
   const params = new URLSearchParams(window.location.search);
   const token = params.get('token') || window.__SIDECAR_TOKEN__ || '';
   function withTokenUrl(rawUrl) {
-    if (!token) return rawUrl;
+    if (window.__STUDIO_COOKIE_AUTH__ || !token) return rawUrl;
     return rawUrl + (rawUrl.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(token);
   }
   function secureFetch(url, options = {}) {
@@ -46,7 +46,7 @@ export function loadPreloadJs() {
     if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
     if (token) headers.set('X-Sidecar-Token', token);
     const method = String(options.method || 'GET').toUpperCase();
-    return fetch(method === 'GET' ? withTokenUrl(url) : url, { ...options, headers });
+    return fetch(method === 'GET' ? withTokenUrl(url) : url, { credentials: 'same-origin', ...options, headers });
   }
   window.sidecar = {
     fetch: secureFetch,
@@ -70,7 +70,7 @@ export function readStudioCss() {
   return readFileSync(join(getStudioPublicDir(), 'styles.css'), 'utf-8');
 }
 
-export function renderStudioHtml({ activeToken, embedToken = '', initialSnapshot, preloadContent }) {
+export function renderStudioHtml({ activeToken, embedToken = '', cookieAuth = false, initialSnapshot, preloadContent }) {
   let rawHtml = readFileSync(join(getStudioPublicDir(), 'index.html'), 'utf-8');
   const css = readStudioCss();
   const appJs = bundleStudioJs();
@@ -86,7 +86,9 @@ export function renderStudioHtml({ activeToken, embedToken = '', initialSnapshot
     `<script id="gravitybot-inline-config">`,
     `window.__SIDECAR_TOKEN__ = ${safeJson(activeToken)};`,
     `window.__EMBED_TOKEN__ = ${safeJson(embedToken)};`,
+    `window.__STUDIO_COOKIE_AUTH__ = ${safeJson(Boolean(cookieAuth))};`,
     `window.__INITIAL_BOOTSTRAP__ = ${safeJson(initialSnapshot)};`,
+    `try { if (window.location.search.includes('token=') && window.history?.replaceState) { const u = new URL(window.location.href); u.searchParams.delete('token'); window.history.replaceState(null, '', u.pathname + u.search + u.hash); } } catch {}`,
     `</script>`,
     `<script id="gravitybot-inline-preload">\n${preloadContent}\n</script>`,
     `<script id="gravitybot-inline-app">\n${appJs}\n</script>`

@@ -19,7 +19,7 @@ import {
   writeFileSync
 } from 'node:fs';
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import {
   COMPUTER_MODE_LABELS,
   COMPUTER_MODES,
@@ -34,6 +34,7 @@ import {
   getComputerRootDir,
   getConversationBrowserSandboxDirs,
   getDataDir,
+  getPluginRoot,
   getSharedComputerDir,
   isDryRun
 } from '../core/paths.mjs';
@@ -108,16 +109,27 @@ const BLOCKED_MOUNT_SYSTEM_ROOTS = [
   '/run',
   '/var',
   '/private/var',
+  '/opt',
   '/usr',
   '/bin',
   '/sbin',
   '/lib',
-  '/lib64'
+  '/lib64',
+  '/System',
+  '/Library',
+  '/Applications',
+  '/Volumes',
+  '/cores'
 ];
 
+const BLOCKED_EXACT_TEMP_ROOTS = ['/tmp', '/private/tmp'];
+const CONTROL_CHARS_RE = /[\x00-\x1f\x7f]/;
+
 export function expandHostDirInput(rawPath) {
-  const trimmed = String(rawPath || '').trim();
-  if (!trimmed || trimmed.includes('\0')) return '';
+  const raw = String(rawPath || '');
+  if (CONTROL_CHARS_RE.test(raw)) return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
   if (trimmed === '~') return resolve(homedir());
   if (trimmed.startsWith('~/') || trimmed.startsWith('~\\')) {
     return resolve(homedir(), trimmed.slice(2));
@@ -156,33 +168,87 @@ function isSameOrChildPath(target, root) {
   return target === root || target.startsWith(`${root}${sep}`);
 }
 
+function isStrictChildOfTempRoot(canonicalTarget) {
+  const tempRoots = [tmpdir(), ...BLOCKED_EXACT_TEMP_ROOTS]
+    .map((p) => resolveCanonicalMountPath(p))
+    .filter(Boolean);
+  for (const tmpRoot of tempRoots) {
+    if (canonicalTarget.startsWith(`${tmpRoot}${sep}`)) {
+      const relSeg = canonicalTarget.slice(tmpRoot.length + sep.length).split(sep)[0] || '';
+      // Never allow hidden socket/IPC directories inside /tmp (e.g. .X11-unix, .ICE-unix)
+      if (relSeg && !relSeg.startsWith('.')) return true;
+    }
+  }
+  return false;
+}
+
 export function isBlockedMountPath(absPath) {
   const raw = String(absPath || '');
-  if (!raw || raw.includes('\0')) return true;
+  if (!raw || CONTROL_CHARS_RE.test(raw)) return true;
   const resolved = resolve(raw);
   const canonical = resolveCanonicalMountPath(resolved);
   if (canonical === '/' || resolved === '/' || /^[a-zA-Z]:[\\/]?$/.test(canonical)) {
     return true;
   }
+
+  // Block exact OS temp roots (/tmp, /private/tmp, os.tmpdir()) and hidden /tmp/.* IPC dirs
+  for (const tmpRoot of [tmpdir(), ...BLOCKED_EXACT_TEMP_ROOTS]) {
+    const tmpResolved = resolve(tmpRoot);
+    const tmpCanonical = resolveCanonicalMountPath(tmpResolved);
+    if (resolved === tmpResolved || canonical === tmpCanonical) {
+      return true;
+    }
+    if (canonical.startsWith(`${tmpCanonical}${sep}`)) {
+      const firstSeg = canonical.slice(tmpCanonical.length + sep.length).split(sep)[0] || '';
+      if (firstSeg.startsWith('.')) return true;
+    }
+  }
+
   const homeRaw = resolve(homedir());
   const homeCanonical = resolveCanonicalMountPath(homeRaw);
   if (resolved === homeRaw || canonical === homeCanonical) {
     return true;
   }
+
+  // Block ALL hidden dot-directories/files directly inside $HOME (~/.ssh, ~/.config/*, ~/.local/*, ~/.gemini, etc.)
+  for (const [candidate, baseHome] of [
+    [resolved, homeRaw],
+    [canonical, homeCanonical]
+  ]) {
+    if (candidate.startsWith(`${baseHome}${sep}`)) {
+      const topHomeSeg = candidate.slice(baseHome.length + sep.length).split(sep)[0] || '';
+      if (topHomeSeg.startsWith('.')) return true;
+    }
+  }
+
+  const inScopedTempSubdir = isStrictChildOfTempRoot(canonical);
+
   for (const sysRoot of BLOCKED_MOUNT_SYSTEM_ROOTS) {
     const sysCanonical = resolveCanonicalMountPath(sysRoot);
+    // On macOS, os.tmpdir() resolves under /private/var/folders/.../T; allow explicit non-hidden child folders there
+    // while keeping /var, /private/var, /var/db, /var/run, and tmpdir() root itself strictly blocked.
+    if (inScopedTempSubdir && (sysRoot === '/var' || sysRoot === '/private/var')) {
+      continue;
+    }
     if (isSameOrChildPath(resolved, sysRoot) || isSameOrChildPath(canonical, sysCanonical)) {
       return true;
     }
   }
+
   const sensitiveDirs = [
+    join(homeRaw, 'Library'),
+    join(homeRaw, 'bin'),
     join(homeRaw, '.ssh'),
     join(homeRaw, '.gnupg'),
     join(homeRaw, '.aws'),
     join(homeRaw, '.kube'),
     join(homeRaw, '.docker'),
-    join(homeRaw, '.config', 'gcloud'),
+    join(homeRaw, '.config'),
+    join(homeRaw, '.local'),
+    join(homeRaw, '.azure'),
+    join(homeRaw, '.password-store'),
     join(homeRaw, '.gemini'),
+    getPluginRoot(),
     getDataDir(),
     getComputerRootDir()
   ];
@@ -193,8 +259,8 @@ export function isBlockedMountPath(absPath) {
       return true;
     }
   }
-  // Reject ancestors of any protected path (e.g. /home, /Users, ~/.config, /private)
-  const protectedAncestors = [homeRaw, ...BLOCKED_MOUNT_SYSTEM_ROOTS, ...sensitiveDirs];
+  // Reject ancestors of any protected path (e.g. /home, /Users, /private, /var/folders, parent of PLUGIN_DATA/PLUGIN_ROOT)
+  const protectedAncestors = [homeRaw, tmpdir(), ...BLOCKED_EXACT_TEMP_ROOTS, ...BLOCKED_MOUNT_SYSTEM_ROOTS, ...sensitiveDirs];
   for (const dir of protectedAncestors) {
     const dirResolved = resolve(dir);
     const dirCanonical = resolveCanonicalMountPath(dirResolved);
@@ -211,7 +277,7 @@ export function normalizeMountedDirs(rawList, { strict = false } = {}) {
 
   for (const item of items) {
     const rawPath = typeof item === 'string' ? item : item && typeof item === 'object' ? item.path : '';
-    if (String(rawPath || '').includes('\0')) {
+    if (CONTROL_CHARS_RE.test(String(rawPath || ''))) {
       if (strict) throw new Error('Invalid folder path.');
       continue;
     }

@@ -98,8 +98,17 @@ function nearestRealpath(targetPath) {
 
 export function escapeSbplString(str) {
   return String(str || '')
+    .replace(/\0/g, '')
     .replace(/\\/g, '\\\\')
-    .replace(/"/g, '\\"');
+    .replace(/"/g, '\\"')
+    .replace(/\n/g, '\\n')
+    .replace(/\r/g, '\\r');
+}
+
+function compareMountDepth(aPath, bPath) {
+  const aDepth = String(aPath || '').split('/').filter(Boolean).length;
+  const bDepth = String(bPath || '').split('/').filter(Boolean).length;
+  return aDepth - bDepth || aPath.length - bPath.length || aPath.localeCompare(bPath);
 }
 
 function resolveExecutable(candidates = []) {
@@ -190,7 +199,8 @@ export function buildSanitizedEnv({
   }
   if (extraBinDirs.length) {
     const sepChar = platform === 'win32' ? ';' : ':';
-    const merged = [...extraBinDirs, ...String(env.PATH || '').split(sepChar)].filter(Boolean);
+    // Append extra bin directories AFTER trusted OS paths so mounted folders cannot hijack system binaries (sh, git, ls, rg)
+    const merged = [...String(env.PATH || '').split(sepChar), ...extraBinDirs].filter(Boolean);
     env.PATH = Array.from(new Set(merged)).join(sepChar);
   }
 
@@ -260,21 +270,24 @@ export function buildMacosSeatbeltProfile({
   };
   const safeNodePath = !isTooBroad(nodePrefixDir) ? nodePrefixDir : !isTooBroad(nodeBinDir) ? nodeBinDir : null;
 
-  const mountedRo = [];
-  const mountedRw = [];
+  const sortedExtraMounts = [];
   const seenMounts = new Set([realBotRoot, realSharedRoot, realTmpDir]);
   for (const m of extraMounts || []) {
     if (!m?.path || !existsSync(m.path)) continue;
     const realMount = safeRealpath(m.path);
     if (!realMount.startsWith('/') || seenMounts.has(realMount)) continue;
+    if (isTooBroad(realMount)) continue;
     seenMounts.add(realMount);
-    if (m.access === 'ro') mountedRo.push(realMount);
-    else mountedRw.push(realMount);
+    sortedExtraMounts.push({
+      realMount: realMount.replace(/\/+$/, '') || '/',
+      access: m.access === 'ro' ? 'ro' : 'rw'
+    });
   }
+  sortedExtraMounts.sort((a, b) => compareMountDepth(a.realMount, b.realMount));
 
   const readOnlyPaths = Array.from(
     new Set(
-      [...MACOS_READ_ONLY_SYSTEM_SUBPATHS, ...(safeNodePath ? [safeNodePath] : []), ...extraReadOnlyPaths, ...mountedRo]
+      [...MACOS_READ_ONLY_SYSTEM_SUBPATHS, ...(safeNodePath ? [safeNodePath] : []), ...extraReadOnlyPaths]
         .filter((p) => typeof p === 'string' && p.startsWith('/'))
         .map((p) => p.replace(/\/+$/, '') || '/')
         .filter((p) => !isTooBroad(p))
@@ -286,9 +299,6 @@ export function buildMacosSeatbeltProfile({
     : MACOS_SAFE_MACH_SERVICES;
   const machRules = machServices.map((svc) => `(global-name "${escapeSbplString(svc)}")`).join(' ');
   const driveOps = readOnly ? 'file-read*' : 'file-read* file-write*';
-  const nestedRoDenies = mountedRo.filter((roPath) =>
-    mountedRw.some((rwPath) => roPath === rwPath || roPath.startsWith(`${rwPath}/`))
-  );
 
   const lines = [
     '(version 1)',
@@ -302,20 +312,22 @@ export function buildMacosSeatbeltProfile({
     '(allow file-read-data (literal "/"))',
     '(allow file-read* file-write* (literal "/dev/null") (literal "/dev/zero") (literal "/dev/random") (literal "/dev/urandom") (literal "/dev/tty") (literal "/dev/dtracehelper"))',
     '(allow file-ioctl (literal "/dev/tty") (literal "/dev/null"))',
+    ...readOnlyPaths.map((roPath) => `(allow file-read* (subpath "${escapeSbplString(roPath)}"))`),
     // Confined drives for this Bot (read-only when routineAccess === 'read_only')
     `(allow ${driveOps} (subpath "${escapeSbplString(realBotRoot)}"))`,
     `(allow ${driveOps} (subpath "${escapeSbplString(realSharedRoot)}"))`,
-    `(allow file-read* file-write* (subpath "${escapeSbplString(realTmpDir)}"))`,
-    ...mountedRw.map((rwPath) => `(allow ${driveOps} (subpath "${escapeSbplString(rwPath)}"))`),
-    // Revoke writes on read-only mounts nested inside read-write mounts
-    ...nestedRoDenies.map((roPath) => `(deny file-write* (subpath "${escapeSbplString(roPath)}"))`),
+    `(allow ${driveOps} (subpath "${escapeSbplString(realTmpDir)}"))`,
+    // Emit extra mounts in shallow-to-deep order so multi-level nested ro/rw overrides win cleanly in Seatbelt
+    ...sortedExtraMounts.flatMap((m) => {
+      const escaped = escapeSbplString(m.realMount);
+      if (m.access === 'ro' || readOnly) {
+        return [`(allow file-read* (subpath "${escaped}"))`, `(deny file-write* (subpath "${escaped}"))`];
+      }
+      return [`(allow file-read* file-write* (subpath "${escaped}"))`];
+    }),
     // Block access to internal browser session cookies/profile inside Bot Drive
     `(deny file-read* file-write* (subpath "${escapeSbplString(browserProfilePath)}"))`
   ];
-
-  for (const roPath of readOnlyPaths) {
-    lines.push(`(allow file-read* (subpath "${escapeSbplString(roPath)}"))`);
-  }
 
   if (allowNetwork) {
     // Allow outbound IP + macOS DNS resolver socket (other local Unix sockets like docker.sock stay denied by default),
@@ -388,7 +400,17 @@ export function buildLinuxBwrapArgs({
         const cleanSp = sp.replace(/\/+$/, '') || '/';
         return resolvedResolvConf === cleanSp || resolvedResolvConf.startsWith(`${cleanSp}/`);
       });
-      const targetExists = typeof resolvConfTarget === 'string' ? true : existsSync(resolvedResolvConf);
+      const targetExists =
+        typeof resolvConfTarget === 'string'
+          ? true
+          : existsSync(resolvedResolvConf) &&
+            (() => {
+              try {
+                return statSync(resolvedResolvConf).isFile();
+              } catch {
+                return false;
+              }
+            })();
       if (!coveredBySysPath && targetExists) {
         args.push('--ro-bind', resolvedResolvConf, resolvedResolvConf);
       }
@@ -399,7 +421,7 @@ export function buildLinuxBwrapArgs({
   args.push('--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp');
   args.push(bindFlag, realBotRoot, realBotRoot);
   args.push(bindFlag, realSharedRoot, realSharedRoot);
-  args.push('--bind', realTmpDir, realTmpDir);
+  args.push(bindFlag, realTmpDir, realTmpDir);
   const boundRoots = new Set([realBotRoot, realSharedRoot, realTmpDir]);
   const sortedMounts = [];
   for (const m of extraMounts || []) {
@@ -409,8 +431,8 @@ export function buildLinuxBwrapArgs({
     boundRoots.add(realMount);
     sortedMounts.push({ realMount, access: m.access === 'ro' ? 'ro' : 'rw' });
   }
-  // Sort parents before children so nested ro/rw overrides take precedence in bwrap
-  sortedMounts.sort((a, b) => a.realMount.length - b.realMount.length);
+  // Sort parents before children by path segment depth so nested ro/rw overrides take precedence in bwrap
+  sortedMounts.sort((a, b) => compareMountDepth(a.realMount, b.realMount));
   for (const m of sortedMounts) {
     args.push(m.access === 'ro' || readOnly ? '--ro-bind' : '--bind', m.realMount, m.realMount);
   }

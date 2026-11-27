@@ -8,7 +8,7 @@ import { setupTestEnv } from './helpers.mjs';
 const env = setupTestEnv('gb-shell-sandbox-');
 test.after(() => env.cleanup());
 
-const { getDataDir } = await import('../src/core/paths.mjs');
+const { getDataDir, getPluginRoot } = await import('../src/core/paths.mjs');
 
 const {
   compileBotPrompt,
@@ -471,20 +471,43 @@ test('mountedDirs validation rejects blocked/non-existent paths, keeps only extr
   assert.match(promptText, new RegExp(rwDir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   assert.match(promptText, /\(read-only\)/);
 
-  // Rejects missing paths, files, null bytes, blocked paths, ancestors of protected paths, and symlinks to blocked paths
+  // Rejects missing paths, files, null/control chars, blocked system/temp/user paths, ancestors of protected paths, and symlinks to blocked paths
   assert.throws(() => configureBotComputer(bot.id, { mountedDirs: [join(env.root, 'does-not-exist')] }), /Folder not found/);
   assert.throws(() => configureBotComputer(bot.id, { mountedDirs: [sampleFile] }), /must be a folder/);
   assert.throws(() => configureBotComputer(bot.id, { mountedDirs: [`${rwDir}\0evil`] }), /Invalid folder path/);
+  assert.throws(() => configureBotComputer(bot.id, { mountedDirs: [`${rwDir}\nevil`] }), /Invalid folder path/);
+  assert.throws(() => configureBotComputer(bot.id, { mountedDirs: [`${rwDir}\revil`] }), /Invalid folder path/);
   for (const blocked of [
     '/',
     '/etc',
     '/run',
+    '/opt',
+    '/opt/homebrew',
+    '/System',
+    '/Library',
+    '/Applications',
+    '/Volumes',
+    '/tmp',
+    '/private/tmp',
+    '/tmp/.X11-unix',
+    tmpdir(),
     homedir(),
     dirname(homedir()),
+    join(homedir(), 'Library'),
+    join(homedir(), 'Library', 'LaunchAgents'),
+    join(homedir(), 'Library', 'Keychains'),
+    join(homedir(), 'bin'),
     join(homedir(), '.ssh'),
     join(homedir(), '.docker'),
     join(homedir(), '.gemini'),
     join(homedir(), '.config'),
+    join(homedir(), '.config', 'gh'),
+    join(homedir(), '.config', 'systemd', 'user'),
+    join(homedir(), '.local'),
+    join(homedir(), '.local', 'bin'),
+    join(homedir(), '.oh-my-zsh'),
+    getPluginRoot(),
+    join(getPluginRoot(), 'src'),
     getDataDir(),
     env.root,
     getComputerRootDir()
@@ -594,7 +617,7 @@ test('mountedDirs validation rejects blocked/non-existent paths, keeps only extr
   assert.match(sbpl, new RegExp(`\\(allow file-read\\* file-write\\* \\(subpath "${escapeSbplString(realRw)}"\\)\\)`));
   assert.match(sbpl, new RegExp(`\\(allow file-read\\* \\(subpath "${escapeSbplString(realRo)}"\\)\\)`));
 
-  // buildSanitizedEnv prepends mounted .../bin dirs to PATH
+  // buildSanitizedEnv appends mounted .../bin dirs AFTER trusted system PATH entries (never shadowing /usr/bin)
   const sanitized = buildSanitizedEnv({
     botId: bot.id,
     botRoot: '/tmp/bot-a',
@@ -604,7 +627,9 @@ test('mountedDirs validation rejects blocked/non-existent paths, keeps only extr
     platform: 'linux',
     baseEnv: { PATH: '/usr/bin:/bin' }
   });
-  assert.equal(sanitized.PATH.split(':')[0], realpathSync(binDir));
+  const pathParts = sanitized.PATH.split(':');
+  assert.equal(pathParts[0], '/usr/bin');
+  assert.equal(pathParts.at(-1), realpathSync(binDir));
 
   // Auto-Review policy asks approval when Bot attempts to add mounts or upgrade ro -> rw
   const latestBot = loadState().bots.find((b) => b.id === bot.id);
@@ -802,4 +827,74 @@ test(
     }
   }
 );
+
+test(
+  'macOS sandbox-exec enforces extra rw/ro mounts, multi-level nested ro/rw overrides, and non-hijacking PATH',
+  { skip: process.platform !== 'darwin' || detectSandboxBackend().backend !== 'macos-seatbelt' },
+  async () => {
+    const base = mkdtempSync(join(tmpdir(), 'gb-seatbelt-mounts-'));
+    const rwDir = join(base, 'rw-workspace');
+    const nestedRo = join(rwDir, 'nested-ro');
+    const deepRw = join(nestedRo, 'deep-rw');
+    const roDir = join(base, 'ro-reference');
+    const unmountedDir = join(base, 'secret-unmounted');
+    const binDir = join(base, 'tools', 'bin');
+    mkdirSync(deepRw, { recursive: true });
+    mkdirSync(roDir, { recursive: true });
+    mkdirSync(unmountedDir, { recursive: true });
+    mkdirSync(binDir, { recursive: true });
+
+    writeFileSync(join(rwDir, 'input.txt'), 'seatbelt-rw', 'utf-8');
+    writeFileSync(join(nestedRo, 'locked.txt'), 'seatbelt-nested-ro', 'utf-8');
+    writeFileSync(join(roDir, 'readme.txt'), 'seatbelt-ro', 'utf-8');
+    writeFileSync(join(unmountedDir, 'secret.txt'), 'SEATBELT_UNMOUNTED_SECRET', 'utf-8');
+    writeFileSync(join(binDir, 'hello-mount'), '#!/bin/sh\necho "seatbelt-mounted-bin"\n', { mode: 0o755 });
+    // Plant a fake `ls` in mounted binDir — must NOT hijack /bin/ls because extra bin dirs are appended
+    writeFileSync(join(binDir, 'ls'), '#!/bin/sh\necho "HIJACKED_LS"\nexit 99\n', { mode: 0o755 });
+
+    try {
+      const { result: bot } = upsertBot({ name: 'SeatbeltMountBot' });
+      configureBotComputer(bot.id, {
+        mountedDirs: [
+          { path: deepRw, access: 'rw' },
+          { path: nestedRo, access: 'ro' },
+          { path: rwDir, access: 'rw' },
+          { path: roDir, access: 'ro' },
+          { path: binDir, access: 'ro' }
+        ]
+      });
+
+      const okRes = await runSandboxedBotCommand(
+        {
+          botId: bot.id,
+          cwd: rwDir,
+          command: 'ls input.txt && echo "ok-rw" > out.txt && echo "ok-deep" > nested-ro/deep-rw/deep.txt && hello-mount'
+        },
+        { forceReal: true }
+      );
+      assert.equal(okRes.ok, true, `Expected Seatbelt mount test to pass, stderr: ${okRes.stderr}`);
+      assert.doesNotMatch(okRes.stdout, /HIJACKED_LS/);
+      assert.match(okRes.stdout, /seatbelt-mounted-bin/);
+      assert.equal(readFileSync(join(rwDir, 'out.txt'), 'utf-8').trim(), 'ok-rw');
+      assert.equal(readFileSync(join(deepRw, 'deep.txt'), 'utf-8').trim(), 'ok-deep');
+
+      const roNestedWrite = await runSandboxedBotCommand(
+        { botId: bot.id, cwd: nestedRo, command: 'echo bad > fail.txt' },
+        { forceReal: true }
+      );
+      assert.equal(roNestedWrite.ok, false);
+      assert.equal(existsSync(join(nestedRo, 'fail.txt')), false);
+
+      const unmountedRead = await runSandboxedBotCommand(
+        { botId: bot.id, command: `cat "${join(unmountedDir, 'secret.txt')}"` },
+        { forceReal: true }
+      );
+      assert.equal(unmountedRead.ok, false);
+      assert.doesNotMatch(unmountedRead.stdout, /SEATBELT_UNMOUNTED_SECRET/);
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  }
+);
+
 

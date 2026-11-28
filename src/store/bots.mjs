@@ -219,6 +219,7 @@ function makeBot(state, input, ts = nowIso()) {
 
   return {
     id,
+    templateId: input.templateId ? String(input.templateId).trim() : null,
     name,
     handle: `@${id}`,
     avatarSeed,

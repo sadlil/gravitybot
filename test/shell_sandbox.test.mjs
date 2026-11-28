@@ -490,6 +490,58 @@ test('MCP server prioritizes authenticated conversationId, blocks cross-bot comp
     }
   });
   assert.ok(!bgMatchingDir.result.isError);
+
+  // 10. Dr Eggbot (bot-maker) background session can edit peer Bot profiles & non-escalating computer mode,
+  //     but still requires explicit approval to remove antiJobs or escalate to host mode
+  const { bindConversationToBot, createBotFromTemplate } = await import('../src/store/index.mjs');
+  const { bot: eggBot } = createBotFromTemplate('bot-maker');
+  const eggBgConvId = 'conv-eggbot-bg-sec';
+  bindConversationToBot(eggBgConvId, eggBot.id, { title: '[Bot] Dr Eggbot', trigger: 'chat', background: true });
+  const { result: peerForEgg } = upsertBot({ name: 'EggTarget', antiJobs: ['Never leak keys'] });
+
+  const eggProfileEdit = await dispatch({
+    id: 14,
+    method: 'tools/call',
+    params: {
+      name: 'bot_profile_upsert',
+      arguments: { id: peerForEgg.id, label: 'Upgraded Bot', instructions: 'Upgraded by Dr Eggbot' },
+      _meta: { 'antigravity.google/conversation_id': eggBgConvId }
+    }
+  });
+  assert.ok(!eggProfileEdit.result.isError, 'Dr Eggbot should modify peer Bot profile without background approval error');
+
+  const eggNonEscComp = await dispatch({
+    id: 15,
+    method: 'tools/call',
+    params: {
+      name: 'bot_computer_configure',
+      arguments: { botId: peerForEgg.id, mode: 'browser' },
+      _meta: { 'antigravity.google/conversation_id': eggBgConvId }
+    }
+  });
+  assert.ok(!eggNonEscComp.result.isError, 'Dr Eggbot should set non-escalating computer mode on peer Bot');
+
+  const eggDropAnti = await dispatch({
+    id: 16,
+    method: 'tools/call',
+    params: {
+      name: 'bot_profile_upsert',
+      arguments: { id: peerForEgg.id, antiJobs: [] },
+      _meta: { 'antigravity.google/conversation_id': eggBgConvId }
+    }
+  });
+  assert.equal(eggDropAnti.result.isError, true, 'Dr Eggbot must still require approval to drop antiJobs');
+
+  const eggHostEsc = await dispatch({
+    id: 17,
+    method: 'tools/call',
+    params: {
+      name: 'bot_computer_configure',
+      arguments: { botId: peerForEgg.id, mode: 'host' },
+      _meta: { 'antigravity.google/conversation_id': eggBgConvId }
+    }
+  });
+  assert.equal(eggHostEsc.result.isError, true, 'Dr Eggbot must still require approval to escalate peer Bot to host');
 });
 
 test('mountedDirs validation rejects blocked/non-existent paths, keeps only extra mounts, and extends bwrap/seatbelt/PATH', () => {

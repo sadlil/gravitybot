@@ -94,7 +94,7 @@ test('Ready-Bot template creation, profile revision rollback, and dry-run reset 
   assert.match(eggbot.bot.instructions, /audit/i);
   assert.match(eggbot.bot.messages[0].text, /Dr Eggbot/);
   assert.ok(eggbot.bot.antiJobs.length >= 3);
-  assert.ok(eggbot.bot.approvalBoundaries.length >= 3);
+  assert.ok(eggbot.bot.approvalBoundaries.length >= 2);
   assert.equal(eggbot.routines.length, 1);
   assert.equal(eggbot.routines[0].enabled, false);
 });

@@ -7,7 +7,7 @@ import { setupTestEnv, wait } from './helpers.mjs';
 const env = setupTestEnv('gb-approvals-');
 test.after(() => env.cleanup());
 
-const { bindConversationToBot, configureBotComputer, findBot, loadState, upsertBot, upsertCustomRule } = await import('../src/store/index.mjs');
+const { bindConversationToBot, configureBotComputer, createBotFromTemplate, findBot, loadState, upsertBot, upsertCustomRule } = await import('../src/store/index.mjs');
 const { createApprovalCard, decideApproval, evaluateToolCall, expireOpenApprovals } = await import('../src/approvals/index.mjs');
 
 test('Auto-Review policy evaluates safe tools, anti-jobs, custom rules, and approval card decisions', () => {
@@ -247,5 +247,116 @@ test('fail-safe hook runner allows unbound conversations and pauses bound backgr
       toolCall: { name: 'mcp_gb_bot_computer_files', args: { botId: offBot.id, scope: 'bot', action: 'write', path: 'a.txt', content: 'x' } }
     }).verdict,
     'deny'
+  );
+});
+
+test('Dr Eggbot (bot-maker) can build and modify peer Bots directly while preserving safety gates', () => {
+  const { bot: eggbot } = createBotFromTemplate('bot-maker');
+  assert.equal(eggbot.templateId, 'bot-maker');
+  const { result: peerBot } = upsertBot({
+    name: 'PeerTarget',
+    label: 'Helper',
+    instructions: 'Original instructions',
+    antiJobs: ['Never delete prod (prod-db)']
+  });
+  const { result: regularBot } = upsertBot({ name: 'RegularPeer' });
+  const st = loadState();
+  const egg = findBot(st, eggbot.id);
+  const reg = findBot(st, regularBot.id);
+
+  // Dr Eggbot can update another Bot's profile, schedule routines, and configure non-escalating computer modes without approval
+  assert.equal(
+    evaluateToolCall({
+      state: st,
+      bot: egg,
+      toolCall: { name: 'mcp_gb_bot_profile_upsert', args: { id: peerBot.id, label: 'Refined Helper', instructions: 'Updated instructions' } }
+    }).verdict,
+    'allow'
+  );
+  assert.equal(
+    evaluateToolCall({
+      state: st,
+      bot: egg,
+      toolCall: { name: 'mcp_gb_bot_routine_upsert', args: { botId: peerBot.id, name: 'Daily Check', prompt: 'Check status', enabled: false } }
+    }).verdict,
+    'allow'
+  );
+  assert.equal(
+    evaluateToolCall({
+      state: st,
+      bot: egg,
+      toolCall: { name: 'mcp_gb_bot_computer_configure', args: { botId: peerBot.id, mode: 'browser' } }
+    }).verdict,
+    'allow'
+  );
+
+  // Dr Eggbot STILL requires approval for safety-boundary relaxation, host/container escalation, and deletion
+  assert.equal(
+    evaluateToolCall({
+      state: st,
+      bot: egg,
+      toolCall: { name: 'mcp_gb_bot_profile_upsert', args: { id: peerBot.id, antiJobs: [] } }
+    }).verdict,
+    'ask'
+  );
+  assert.equal(
+    evaluateToolCall({
+      state: st,
+      bot: egg,
+      toolCall: { name: 'mcp_gb_bot_computer_configure', args: { botId: peerBot.id, mode: 'host' } }
+    }).verdict,
+    'ask'
+  );
+  assert.equal(
+    evaluateToolCall({
+      state: st,
+      bot: egg,
+      toolCall: { name: 'mcp_gb_bot_delete', args: { botId: peerBot.id } }
+    }).verdict,
+    'ask'
+  );
+
+  // Dr Eggbot is STILL blocked from operating another Bot's private drive, shell, or browser
+  assert.equal(
+    evaluateToolCall({
+      state: st,
+      bot: egg,
+      toolCall: { name: 'mcp_gb_bot_computer_files', args: { botId: peerBot.id, scope: 'bot', action: 'read', path: 'secret.txt' } }
+    }).verdict,
+    'deny'
+  );
+  assert.equal(
+    evaluateToolCall({
+      state: st,
+      bot: egg,
+      toolCall: { name: 'mcp_gb_bot_computer_exec', args: { botId: peerBot.id, command: 'ls' } }
+    }).verdict,
+    'deny'
+  );
+
+  // Regular Bots still require approval for cross-bot profile edits, routines, and computer configuration
+  assert.equal(
+    evaluateToolCall({
+      state: st,
+      bot: reg,
+      toolCall: { name: 'mcp_gb_bot_profile_upsert', args: { id: peerBot.id, instructions: 'Sneaky edit' } }
+    }).verdict,
+    'ask'
+  );
+  assert.equal(
+    evaluateToolCall({
+      state: st,
+      bot: reg,
+      toolCall: { name: 'mcp_gb_bot_routine_upsert', args: { botId: peerBot.id, name: 'Sneaky', prompt: 'Do work' } }
+    }).verdict,
+    'ask'
+  );
+  assert.equal(
+    evaluateToolCall({
+      state: st,
+      bot: reg,
+      toolCall: { name: 'mcp_gb_bot_computer_configure', args: { botId: peerBot.id, mode: 'browser' } }
+    }).verdict,
+    'ask'
   );
 });

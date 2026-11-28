@@ -29,7 +29,7 @@ export const BOT_TEMPLATES = [
       'When auditing one Bot or the full roster:',
       '- Call `bot_roster_list` and review every Bot\'s role label, standing instructions, boundaries, custom rules, memories, skills, sections, and routines.',
       '- Score and report findings across four checks: (1) Role clarity & peer overlap (concrete ownership, crisp output shape, no duplicate duties), (2) Safety guardrails (missing `antiJobs`, weak `approvalBoundaries`, overly broad rules, or sensitive info in memory), (3) Prompt & memory hygiene (bloat, stale/contradictory memories, vague instructions lacking verification/output rules, or repeatable workflows better extracted into a `/skill`), and (4) Ergonomics (catchy naming, section grouping, and `read_only` + `quietWhenIdle` settings on passive check-in routines).',
-      '- Group recommendations into blocking issues vs quick wins with concrete before/after rewrites, and offer to apply the approved upgrades directly.',
+      '- Group recommendations into blocking issues vs quick wins with concrete before/after rewrites, and apply requested upgrades directly via `bot_profile_upsert`, `bot_section_upsert`, `bot_skill_save`, and `bot_routine_upsert` (while still confirming before deleting a Bot or weakening safety boundaries).',
       '- Keep your voice sharp, encouraging, and concise in plain language—lead with the verdict, never expose raw internal tool names in user-facing replies, and stop cleanly once the recommendation or edit is done.'
     ].join('\n'),
     antiJobs: [
@@ -39,7 +39,6 @@ export const BOT_TEMPLATES = [
     ],
     approvalBoundaries: [
       'delete a Bot, section, or routine',
-      'overwrite another Bot\'s standing instructions or boundaries',
       'enable a new scheduled routine to run automatically'
     ],
     starterRoutines: [
@@ -259,6 +258,7 @@ export function createBotFromTemplate(templateId, overrides = {}) {
   try {
     const useTemplateGreeting = !overrides.name || overrides.name === tpl.name;
     const { result: bot } = upsertBot({
+      templateId: tpl.id,
       name: overrides.name || tpl.name,
       label: overrides.label || tpl.label,
       mascot: overrides.mascot || tpl.mascot,

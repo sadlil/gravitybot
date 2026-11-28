@@ -47,6 +47,7 @@ import {
   upsertSharedMemory,
   writeComputerFile
 } from '../store/index.mjs';
+import { isBotMakerBot } from '../approvals/policy.mjs';
 import { syncAllBotAgents } from '../runtime/agent_sync.mjs';
 import { executeBotBrowserViaStudioOrLocal } from '../computer/browser_engine.mjs';
 import { runSandboxedBotCommand } from '../computer/shell_sandbox.mjs';
@@ -227,7 +228,7 @@ export function buildMcpTools() {
           if (dropsAntiJob) {
             assertBackgroundApproval(beforeState, meta, 'bot_profile_upsert', 'Removing a "Never do" boundary requires explicit user approval.');
           }
-          if (isCrossBot) {
+          if (isCrossBot && !isBotMakerBot(callerBot)) {
             assertBackgroundApproval(
               beforeState,
               meta,
@@ -402,7 +403,7 @@ export function buildMcpTools() {
         if (targetBot) {
           const isCrossBot = Boolean(callerBot && targetBot.id !== callerBot.id);
           const escalation = inspectComputerConfigEscalation(targetBot, args);
-          if (isCrossBot || escalation.requiresApproval) {
+          if ((isCrossBot && !isBotMakerBot(callerBot)) || escalation.requiresApproval) {
             assertBackgroundApproval(
               beforeState,
               meta,

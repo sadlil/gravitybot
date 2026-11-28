@@ -37,6 +37,11 @@ const INTERNAL_SAFE_TOOLS = new Set([
   'bot_approval_list'
 ]);
 
+export function isBotMakerBot(bot) {
+  if (!bot) return false;
+  return bot.templateId === 'bot-maker' || bot.id === 'bot-dr-eggbot';
+}
+
 const COMPUTER_PRIVILEGE_RANK = {
   off: 0,
   browser: 1,
@@ -673,7 +678,7 @@ export function evaluateToolCall({ state, bot, toolCall, binding = null, connect
 
   if (toolName === 'bot_routine_upsert' || toolName === 'bot_followup_schedule') {
     const targetBot = resolveTargetBotFromState(state, args.botId);
-    if (targetBot && targetBot.id !== bot.id) {
+    if (targetBot && targetBot.id !== bot.id && !isBotMakerBot(bot)) {
       return {
         verdict: 'ask',
         toolName,
@@ -728,7 +733,7 @@ export function evaluateToolCall({ state, bot, toolCall, binding = null, connect
         };
       }
     }
-    if (isCrossBotEdit) {
+    if (isCrossBotEdit && !isBotMakerBot(bot)) {
       return {
         verdict: 'ask',
         toolName,
@@ -749,7 +754,7 @@ export function evaluateToolCall({ state, bot, toolCall, binding = null, connect
     const isCrossBot = targetBot.id !== bot.id;
     const escalation = inspectComputerConfigEscalation(targetBot, args);
     const { curMode, nextMode, addsHostPaths, addsMounts } = escalation;
-    if (isCrossBot || escalation.requiresApproval) {
+    if ((isCrossBot && !isBotMakerBot(bot)) || escalation.requiresApproval) {
       const label = COMPUTER_MODE_LABELS[nextMode] || nextMode;
       const title =
         (addsMounts || addsHostPaths) && nextMode === curMode

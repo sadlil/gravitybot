@@ -2041,19 +2041,26 @@ button.gb-nav-row:hover { background: var(--bg-hover); }
 
 .gb-nav-val { display: inline-flex; align-items: center; gap: 4px; color: var(--text-2); font-size: 13px; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gb-nav-select {
+  appearance: none;
+  -webkit-appearance: none;
   border: 1px solid transparent;
   background-color: transparent;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238b8d98' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 6px center;
+  background-size: 12px 12px;
   color: var(--text-2);
   font-size: 13px;
   text-align: right;
   text-align-last: right;
   cursor: pointer;
-  padding: 4px 8px;
+  padding: 4px 24px 4px 10px;
   border-radius: 8px;
-  max-width: 170px;
+  max-width: 185px;
   transition: color 120ms ease, background-color 120ms ease, border-color 120ms ease;
 }
-.gb-nav-select:hover { color: var(--text-1); background-color: var(--bg-hover); }
+.gb-nav-select:hover,
+.gb-nav-select.is-menu-open { color: var(--text-1); background-color: var(--bg-hover); }
 .gb-nav-select:focus-visible {
   outline: none;
   color: var(--text-1);
@@ -3161,6 +3168,16 @@ body.is-standalone-computer .gb-cwin-card {
 .gb-big-input { padding: 10px 13px; font-size: 14.5px; font-weight: 500; }
 .gb-input:focus, .gb-big-input:focus, .gb-textarea:focus, .gb-select:focus { outline: none; border-color: #3b82f6; background: var(--bg-surface); }
 .gb-textarea { resize: vertical; line-height: 1.5; }
+.gb-select {
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238b8d98' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 12px 12px;
+  padding-inline-end: 30px;
+  cursor: pointer;
+}
 .gb-select-row { display: flex; align-items: center; gap: 7px; }
 .gb-select-row > :first-child { flex: 1; min-width: 0; }
 
@@ -3345,6 +3362,17 @@ body.is-standalone-computer .gb-cwin-card {
 }
 
 .gb-context-menu { position: fixed; position-area: none; max-height: calc(100vh - 24px); overflow-y: auto; }
+.gb-select-popover {
+  min-width: 168px;
+  max-width: 280px;
+  max-height: min(280px, calc(100vh - 24px));
+  z-index: 9999;
+}
+.gb-select-popover .gb-menu-item { cursor: pointer; }
+.gb-select-popover .gb-menu-item:focus-visible { outline: none; background: var(--bg-hover); }
+.gb-select-popover .gb-menu-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gb-select-popover .gb-select-check { flex-shrink: 0; color: var(--link); opacity: 0; }
+.gb-select-popover .gb-menu-item.active .gb-select-check { opacity: 1; }
 
 .gb-menu-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 32px; padding: 6px 10px; border-radius: 8px; border: none; background: transparent; color: var(--text-1); font-size: 13.5px; text-align: left; }
 .gb-menu-item:hover { background: var(--bg-hover); }

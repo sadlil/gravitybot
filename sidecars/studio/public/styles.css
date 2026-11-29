@@ -109,6 +109,7 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
+    color-scheme: dark;
     --bg-app: #111113;
     --bg-sidebar: #0d0d0f;
     --bg-panel: #111113;
@@ -228,6 +229,7 @@ html, body {
 }
 
 button, input, textarea, select { font-family: var(--font-family); font-size: inherit; color: inherit; }
+select option, select optgroup { background-color: var(--bg-surface); color: var(--text-1); }
 code, pre, pre *, kbd, .gb-mono { font-family: var(--font-mono); font-variant-ligatures: contextual; }
 pre { color-scheme: dark; }
 [inert], [inert] * { user-select: none; }
@@ -2039,17 +2041,26 @@ button.gb-nav-row:hover { background: var(--bg-hover); }
 
 .gb-nav-val { display: inline-flex; align-items: center; gap: 4px; color: var(--text-2); font-size: 13px; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gb-nav-select {
-  border: none;
-  background: transparent;
+  border: 1px solid transparent;
+  background-color: transparent;
   color: var(--text-2);
   font-size: 13px;
   text-align: right;
+  text-align-last: right;
   cursor: pointer;
-  padding: 2px 4px;
-  border-radius: 6px;
+  padding: 4px 8px;
+  border-radius: 8px;
   max-width: 170px;
+  transition: color 120ms ease, background-color 120ms ease, border-color 120ms ease;
 }
-.gb-nav-select:hover { color: var(--text-1); background: var(--bg-hover); }
+.gb-nav-select:hover { color: var(--text-1); background-color: var(--bg-hover); }
+.gb-nav-select:focus-visible {
+  outline: none;
+  color: var(--text-1);
+  background-color: var(--bg-hover);
+  border-color: rgba(59, 130, 246, 0.55);
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.25);
+}
 
 .gb-inline-role-text {
   width: 100%;

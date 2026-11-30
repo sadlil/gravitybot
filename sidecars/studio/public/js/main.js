@@ -2443,6 +2443,185 @@ $('transcriptInner')?.addEventListener('focusout', () => {
   }, 0);
 });
 
+// ---------------- CUSTOM THEMED SELECT POPOVER ----------------
+let activeSelectMenu = null;
+
+function closeStyledSelectMenu({ restoreFocus = false } = {}) {
+  if (!activeSelectMenu) return;
+  const { el, select, cleanup } = activeSelectMenu;
+  activeSelectMenu = null;
+  cleanup();
+  select.classList.remove('is-menu-open');
+  try {
+    if (el.matches?.(':popover-open')) el.hidePopover();
+  } catch {
+    // ignore
+  }
+  el.remove();
+  if (restoreFocus && select.isConnected) select.focus();
+}
+
+function openStyledSelectMenu(select) {
+  if (!select || select.disabled) return;
+  if (activeSelectMenu?.select === select) {
+    closeStyledSelectMenu({ restoreFocus: true });
+    return;
+  }
+  closeStyledSelectMenu();
+
+  const menu = document.createElement('div');
+  menu.className = 'gb-popover gb-context-menu gb-select-popover';
+  menu.setAttribute('role', 'listbox');
+
+  const appendOption = (opt) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `gb-menu-item${opt.selected ? ' active' : ''}`;
+    btn.setAttribute('role', 'option');
+    btn.setAttribute('aria-selected', opt.selected ? 'true' : 'false');
+    btn.dataset.value = opt.value;
+    if (opt.disabled) btn.disabled = true;
+    btn.innerHTML = `<span class="gb-menu-label">${esc(opt.textContent || opt.label || '')}</span><span class="gb-select-check" aria-hidden="true">${iconSvg('check', 14)}</span>`;
+    btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      if (btn.disabled) return;
+      const changed = select.value !== opt.value;
+      select.value = opt.value;
+      closeStyledSelectMenu({ restoreFocus: true });
+      if (changed) select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    menu.appendChild(btn);
+  };
+
+  for (const child of Array.from(select.children)) {
+    if (child.tagName === 'OPTGROUP') {
+      const heading = document.createElement('div');
+      heading.className = 'gb-menu-heading';
+      heading.textContent = child.label || '';
+      menu.appendChild(heading);
+      for (const opt of Array.from(child.children)) {
+        if (opt.tagName === 'OPTION') appendOption(opt);
+      }
+    } else if (child.tagName === 'OPTION') {
+      appendOption(child);
+    }
+  }
+
+  const host = select.closest('dialog') || document.body;
+  const useNativePopover = typeof menu.showPopover === 'function';
+  if (useNativePopover) {
+    menu.setAttribute('popover', 'manual');
+    host.appendChild(menu);
+    try {
+      menu.showPopover();
+    } catch {
+      menu.classList.add('is-open');
+    }
+  } else {
+    host.appendChild(menu);
+    menu.classList.add('is-open');
+  }
+
+  select.classList.add('is-menu-open');
+
+  // Position below (or above if near bottom edge) the trigger select
+  const rect = select.getBoundingClientRect();
+  const isNavSelect = select.classList.contains('gb-nav-select');
+  const minW = isNavSelect ? Math.max(168, Math.round(rect.width)) : Math.max(180, Math.round(rect.width));
+  menu.style.minWidth = `${minW}px`;
+  const menuRect = menu.getBoundingClientRect();
+  const gap = 4;
+  const pad = 8;
+
+  let left = isNavSelect ? rect.right - menuRect.width : rect.left;
+  left = Math.max(pad, Math.min(left, window.innerWidth - menuRect.width - pad));
+
+  let top = rect.bottom + gap;
+  if (top + menuRect.height > window.innerHeight - pad && rect.top - gap - menuRect.height >= pad) {
+    top = rect.top - gap - menuRect.height;
+  } else if (top + menuRect.height > window.innerHeight - pad) {
+    top = Math.max(pad, window.innerHeight - menuRect.height - pad);
+  }
+  menu.style.left = `${Math.round(left)}px`;
+  menu.style.top = `${Math.round(top)}px`;
+
+  const focusable = () => Array.from(menu.querySelectorAll('.gb-menu-item:not(:disabled)'));
+  const activeItem = menu.querySelector('.gb-menu-item.active:not(:disabled)') || focusable()[0];
+  activeItem?.focus({ preventScroll: true });
+  activeItem?.scrollIntoView({ block: 'nearest' });
+
+  const onDocPointerDown = (ev) => {
+    if (menu.contains(ev.target) || ev.target === select) return;
+    closeStyledSelectMenu();
+  };
+  const onKeyDown = (ev) => {
+    if (ev.key === 'Escape') {
+      ev.preventDefault();
+      ev.stopPropagation();
+      closeStyledSelectMenu({ restoreFocus: true });
+      return;
+    }
+    if (ev.key === 'Tab') {
+      closeStyledSelectMenu();
+      return;
+    }
+    const items = focusable();
+    if (!items.length) return;
+    const idx = items.indexOf(document.activeElement);
+    if (ev.key === 'ArrowDown') {
+      ev.preventDefault();
+      items[(idx + 1) % items.length].focus();
+    } else if (ev.key === 'ArrowUp') {
+      ev.preventDefault();
+      items[(idx - 1 + items.length) % items.length].focus();
+    } else if (ev.key === 'Home') {
+      ev.preventDefault();
+      items[0].focus();
+    } else if (ev.key === 'End') {
+      ev.preventDefault();
+      items[items.length - 1].focus();
+    }
+  };
+  const onResizeOrScroll = (ev) => {
+    if (ev.type === 'scroll' && menu.contains(ev.target)) return;
+    closeStyledSelectMenu();
+  };
+
+  document.addEventListener('pointerdown', onDocPointerDown, true);
+  menu.addEventListener('keydown', onKeyDown);
+  window.addEventListener('resize', onResizeOrScroll);
+  window.addEventListener('scroll', onResizeOrScroll, true);
+
+  activeSelectMenu = {
+    el: menu,
+    select,
+    cleanup() {
+      document.removeEventListener('pointerdown', onDocPointerDown, true);
+      menu.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('resize', onResizeOrScroll);
+      window.removeEventListener('scroll', onResizeOrScroll, true);
+    }
+  };
+}
+
+document.addEventListener('mousedown', (ev) => {
+  if (ev.button !== 0) return;
+  const sel = ev.target?.closest?.('select.gb-nav-select, select.gb-select');
+  if (!sel || sel.disabled) return;
+  ev.preventDefault();
+  sel.focus();
+  openStyledSelectMenu(sel);
+});
+
+document.addEventListener('keydown', (ev) => {
+  const sel = ev.target?.closest?.('select.gb-nav-select, select.gb-select');
+  if (!sel || sel.disabled) return;
+  if (ev.key === ' ' || ev.key === 'Enter' || ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+    ev.preventDefault();
+    openStyledSelectMenu(sel);
+  }
+});
+
 bindEvents();
 if (snapshot) {
   renderAll(true);

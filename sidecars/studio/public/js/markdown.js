@@ -195,13 +195,13 @@ function renderAgentEmbedHtml(rawSrc) {
         class="gb-agent-embed"
         data-embed-id="${esc(embedId)}"
         src="${esc(iframeSrc)}"
-        sandbox="allow-scripts"
+        sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox"
         loading="lazy"
         title="${esc(fileLabel)}"
       ></iframe>
       <div class="gb-agent-embed-bar">
         <span class="gb-agent-embed-label">${esc(fileLabel)}</span>
-        <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-open-file="${esc(cleanSrc)}">Open</button>
+        <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-open-file="${esc(cleanSrc)}">Open demo</button>
       </div>
     </div>
   `;
@@ -263,7 +263,9 @@ function renderMd(raw) {
 
   // 2. Extract Fenced Code Blocks (including Mermaid diagrams) before custom tags
   pre = pre.replace(/```([a-zA-Z0-9_-]*)[ \t]*\n([\s\S]*?)```/g, (_m, lang, code) => {
-    const cleanCode = esc(code.replace(/\n$/, ''));
+    const rawCode = code.replace(/\n$/, '');
+    const cleanCode = esc(rawCode);
+    const highlightedCode = typeof highlightCodeHtml === 'function' ? highlightCodeHtml(rawCode, lang) : cleanCode;
     const idx = blocks.length;
     if (String(lang || '').toLowerCase() === 'mermaid') {
       blocks.push(`
@@ -276,7 +278,7 @@ function renderMd(raw) {
         </div>
       `);
     } else {
-      blocks.push(`<pre tabindex="0" data-lang="${esc(lang)}"><button type="button" class="gb-code-copy" data-copy-code="${idx}">Copy</button><code>${cleanCode}</code></pre>`);
+      blocks.push(`<pre tabindex="0" data-lang="${esc(lang)}"><button type="button" class="gb-code-copy" data-copy-code="${idx}">Copy</button><code>${highlightedCode}</code></pre>`);
     }
     return `\n\u0000B${idx}\u0000\n`;
   });
@@ -330,11 +332,17 @@ function renderMd(raw) {
       )
     );
 
-    // Antigravity File Links: [file.md](file:///abs/path#L10-L20)
+    // Antigravity File Links: [file.md](file:///abs/path#L10-L20) or [mockup.html](/abs/path/mockup.html)
     s = s.replace(/\[([^\]]+)\]\((file:\/\/\/[^\s)]+)\)/g, (_m, label, uri) => {
       const cleanUri = uri.replace(/&amp;/g, '&');
       return hold(
         `<button type="button" class="gb-file-link" data-open-file="${esc(cleanUri)}" title="${esc(cleanUri)}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg><span>${label}</span></button>`
+      );
+    });
+    s = s.replace(/\[([^\]]+)\]\((\/(?!\/)[^\s)]+\.[a-zA-Z0-9]{1,8}(?:#[^\s)]*)?)\)/g, (_m, label, rawPath) => {
+      const cleanPath = rawPath.replace(/&amp;/g, '&');
+      return hold(
+        `<button type="button" class="gb-file-link" data-open-file="${esc(cleanPath)}" title="${esc(cleanPath)}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg><span>${label}</span></button>`
       );
     });
 

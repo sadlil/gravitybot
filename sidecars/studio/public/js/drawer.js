@@ -509,19 +509,27 @@ function renderDrawer(force = false) {
 
               ${
                 ui.compPreview && ui.compPreview.scope === scope
-                  ? `<div class="gb-comp-preview-box">
+                  ? (() => {
+                      const isHtmlPreview = /\.(html|htm)$/i.test(ui.compPreview.name || '');
+                      return `<div class="gb-comp-preview-box">
                       <div class="gb-row-top">
                         <span class="gb-item-title">${esc(ui.compPreview.name)}</span>
-                        <button type="button" class="gb-mini-btn" id="btnCloseCompPreview" aria-label="Close preview">${iconSvg('close', 12)}</button>
+                        <div class="gb-receipt-actions">
+                          <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-open-file="${esc(ui.compPreview.absPath)}">${isHtmlPreview ? 'Open demo' : 'Open'}</button>
+                          <button type="button" class="gb-mini-btn" id="btnCloseCompPreview" aria-label="Close preview">${iconSvg('close', 12)}</button>
+                        </div>
                       </div>
                       ${
                         ui.compPreview.isImage
                           ? `<img class="gb-comp-preview-img" src="${esc(withEmbedTokenUrl(`/api/artifact-embed?path=${encodeURIComponent(ui.compPreview.absPath)}`))}" alt="${esc(ui.compPreview.name)}" />`
-                          : ui.compPreview.content !== null
-                            ? `<pre class="gb-comp-preview-pre" tabindex="0"><code>${esc(ui.compPreview.content.slice(0, 4000))}${ui.compPreview.truncated || ui.compPreview.content.length > 4000 ? '\n…' : ''}</code></pre>`
-                            : `<div class="gb-item-sub">${esc(formatFileSize(ui.compPreview.size))} — click Download to open.</div>`
+                          : isHtmlPreview
+                            ? `<iframe class="gb-comp-preview-frame" src="${esc(buildArtifactEmbedUrl(ui.compPreview.absPath, 'comp_preview'))}" sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox" title="${esc(ui.compPreview.name)}"></iframe>`
+                            : ui.compPreview.content !== null
+                              ? `<pre class="gb-comp-preview-pre" tabindex="0"><code>${esc(ui.compPreview.content.slice(0, 4000))}${ui.compPreview.truncated || ui.compPreview.content.length > 4000 ? '\n…' : ''}</code></pre>`
+                              : `<div class="gb-item-sub">${esc(formatFileSize(ui.compPreview.size))} — click Download to open.</div>`
                       }
-                    </div>`
+                    </div>`;
+                    })()
                   : ''
               }
             </div>`

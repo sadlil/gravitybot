@@ -421,6 +421,83 @@ test('Studio HTTP API E2E: sections, pinned highlights, editing, chat onboarding
     const bpEmbedRes = await fetch(`${base}/api/artifact-embed?path=${encodeURIComponent(bpSvgPath)}&embedToken=${encodeURIComponent(embedTok)}`);
     assert.equal(bpEmbedRes.status, 403, 'Artifact embed blocks browser-profile directory');
 
+    // Interactive HTML mockup hub: relative assets rewrite to /api/artifact-embed, link-open shim injected, and /api/artifact-info serves metadata
+    const demoDir = join(env.dataDir, 'computer', 'shared', 'demo-site');
+    mkdirSync(demoDir, { recursive: true });
+    const hubHtmlPath = join(demoDir, 'index.html');
+    const sampleHtmlPath = join(demoDir, 'sample.html');
+    const styleCssPath = join(demoDir, 'styles.css');
+    writeFileSync(styleCssPath, 'body { color: #111; }', 'utf-8');
+    writeFileSync(sampleHtmlPath, '<!doctype html><html><body><h1>Sample Mockup</h1></body></html>', 'utf-8');
+    writeFileSync(
+      hubHtmlPath,
+      '<!doctype html><html><head><link rel="stylesheet" href="styles.css"></head><body><a href="./sample.html">Open Sample</a><img src="../chart.svg" /></body></html>',
+      'utf-8'
+    );
+
+    const hubRes = await fetch(`${base}/api/artifact-embed?path=${encodeURIComponent(hubHtmlPath)}&embedId=emb_test&embedToken=${encodeURIComponent(embedTok)}`);
+    assert.equal(hubRes.status, 200);
+    assert.equal(hubRes.headers.get('cross-origin-resource-policy'), 'cross-origin');
+    assert.doesNotMatch(
+      hubRes.headers.get('content-security-policy') || '',
+      /frame-ancestors/i,
+      'HTML embed must not set frame-ancestors so nested iframes render inside Antigravity sidecar webviews'
+    );
+    const hubBody = await hubRes.text();
+    assert.match(hubBody, /gb-embed-open/, 'HTML embed injects mockup link-open interceptor');
+    const { realpathSync } = await import('node:fs');
+    assert.match(
+      hubBody,
+      new RegExp(`/api/artifact-embed\\?path=${encodeURIComponent(realpathSync(styleCssPath)).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`),
+      'Relative stylesheet href is rewritten to /api/artifact-embed'
+    );
+
+    const cssRes = await fetch(`${base}/api/artifact-embed?path=${encodeURIComponent(styleCssPath)}&embedToken=${encodeURIComponent(embedTok)}`);
+    assert.equal(cssRes.status, 200);
+    assert.match(cssRes.headers.get('content-type') || '', /text\/css/);
+
+    const infoRes = await fetch(`${base}/api/artifact-info?path=${encodeURIComponent(sampleHtmlPath)}`, {
+      headers: { 'X-Sidecar-Token': token }
+    });
+    assert.equal(infoRes.status, 200);
+    const infoJson = await infoRes.json();
+    assert.equal(infoJson.ok, true);
+    assert.equal(infoJson.file.kind, 'html');
+    assert.equal(infoJson.file.name, 'sample.html');
+    assert.match(infoJson.file.content, /Sample Mockup/);
+
+    const forbiddenInfo = await fetch(`${base}/api/artifact-info?path=${encodeURIComponent('/etc/hosts')}`, {
+      headers: { 'X-Sidecar-Token': token }
+    });
+    assert.equal(forbiddenInfo.status, 403);
+
+    const embedTokOnInfo = await fetch(`${base}/api/artifact-info?path=${encodeURIComponent(sampleHtmlPath)}&embedToken=${encodeURIComponent(embedTok)}`);
+    assert.equal(embedTokOnInfo.status, 401, 'Scoped embedToken must not authenticate /api/artifact-info');
+
+    // Multi-file-type classification (SVG, CSV, JSON, extensionless text) & direct ?download=1 support
+    const csvPath = join(demoDir, 'metrics.csv');
+    const jsonPath = join(demoDir, 'config.json');
+    const makefilePath = join(demoDir, 'Makefile');
+    writeFileSync(csvPath, 'name,value,note\nAlpha,42,"Hello, world"\nBeta,99,OK\n', 'utf-8');
+    writeFileSync(jsonPath, '{"project":"gravitybot","active":true,"count":3}', 'utf-8');
+    writeFileSync(makefilePath, 'all:\n\techo "hello"\n', 'utf-8');
+
+    const [svgInfo, csvInfo, jsonInfo, makeInfo, dlRes] = await Promise.all([
+      fetch(`${base}/api/artifact-info?path=${encodeURIComponent(svgPath)}`, { headers: { 'X-Sidecar-Token': token } }).then((r) => r.json()),
+      fetch(`${base}/api/artifact-info?path=${encodeURIComponent(csvPath)}`, { headers: { 'X-Sidecar-Token': token } }).then((r) => r.json()),
+      fetch(`${base}/api/artifact-info?path=${encodeURIComponent(jsonPath)}`, { headers: { 'X-Sidecar-Token': token } }).then((r) => r.json()),
+      fetch(`${base}/api/artifact-info?path=${encodeURIComponent(makefilePath)}`, { headers: { 'X-Sidecar-Token': token } }).then((r) => r.json()),
+      fetch(`${base}/api/artifact-embed?path=${encodeURIComponent(sampleHtmlPath)}&download=1&embedToken=${encodeURIComponent(embedTok)}`)
+    ]);
+    assert.equal(svgInfo.file.kind, 'svg');
+    assert.match(svgInfo.file.content, /<svg/);
+    assert.equal(csvInfo.file.kind, 'csv');
+    assert.equal(jsonInfo.file.kind, 'json');
+    assert.equal(makeInfo.file.kind, 'text');
+    assert.equal(dlRes.status, 200);
+    assert.match(dlRes.headers.get('content-disposition') || '', /attachment;\s*filename="sample\.html"/);
+    assert.equal(await dlRes.text(), '<!doctype html><html><body><h1>Sample Mockup</h1></body></html>');
+
     // 8. Rendered Studio HTML & public brand/app-icon assets resolve cleanly
     assert.match(pageHtml, /Google Sans/);
     assert.match(pageHtml, /Fira Code/);
@@ -519,7 +596,9 @@ test('Antigravity UI components render natively and self-referential GravityBot 
     '',
     '<plugin-card catalog-id="antigravity-plugins-official/plugin/gcalendar"></plugin-card>',
     '',
-    'Open [Dashboard](sidecar://demo-plugin/panel/) or [notes.md](file:///tmp/notes.md#L1-L5) or [prev chat](conversation://conv_123).',
+    'Open [Dashboard](sidecar://demo-plugin/panel/) or [notes.md](file:///tmp/notes.md#L1-L5) or [Mockup](/tmp/demo.html) or [prev chat](conversation://conv_123).',
+    '',
+    '<agent-embed src="/tmp/demo.html"></agent-embed>',
     '',
     '[Open GravityBot Studio](sidecar://gravitybot/studio/)',
     '',
@@ -538,6 +617,8 @@ test('Antigravity UI components render natively and self-referential GravityBot 
   assert.match(html, /gb-plugin-status installed/);
   assert.match(html, /class="gb-ag-pill"[^>]*data-open-sidecar="sidecar:\/\/demo-plugin\/panel\/"/);
   assert.match(html, /class="gb-file-link"[^>]*data-open-file="file:\/\/\/tmp\/notes\.md#L1-L5"/);
+  assert.match(html, /class="gb-file-link"[^>]*data-open-file="\/tmp\/demo\.html"/);
+  assert.match(html, /class="gb-agent-embed"[^>]*sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox"/);
   assert.match(html, /class="gb-conv-link"[^>]*data-open-conv="conv_123"/);
   assert.match(html, /class="gb-alert gb-alert-tip"/);
   assert.match(html, /class="gb-task-item done"/);
@@ -546,6 +627,41 @@ test('Antigravity UI components render natively and self-referential GravityBot 
 
   const preview = stripMd('<plugin-card catalog-id="antigravity-plugins-official/plugin/gdocs"></plugin-card>\n[Open GravityBot Studio](sidecar://gravitybot/studio/)');
   assert.equal(preview, '[Plugin: Google Docs]');
+
+  // Syntax highlighter + CSV parser + JSON tree renderer
+  const hlSrc = readFileSync(join(process.cwd(), 'sidecars', 'studio', 'public', 'js', 'highlight.js'), 'utf-8');
+  const hlFn = new Function(`${hlSrc}\nreturn { highlightCodeHtml, renderHighlightedCodeLines, parseDelimitedText, renderJsonTreeNode, detectCodeLang };`);
+  const { highlightCodeHtml, renderHighlightedCodeLines, parseDelimitedText, renderJsonTreeNode, detectCodeLang } = hlFn();
+
+  assert.equal(detectCodeLang('.tsx').label, 'TSX');
+  assert.equal(detectCodeLang('', 'Dockerfile').label, 'Dockerfile');
+
+  const hlHtml = highlightCodeHtml('<style>body { color: #fff; }</style><script>const x = 42;</script><div class="hero">Hi &amp; <img /></div>', '.html');
+  assert.match(hlHtml, /class="hl-tag">style<\/span>/);
+  assert.match(hlHtml, /class="hl-prop">color<\/span>/);
+  assert.match(hlHtml, /class="hl-kw">const<\/span>/);
+  assert.match(hlHtml, /class="hl-num">42<\/span>/);
+  assert.match(hlHtml, /class="hl-attr">class<\/span>/);
+  assert.doesNotMatch(hlHtml, /<script>/, 'Highlighted output must escape raw tags safely');
+
+  const linesRes = renderHighlightedCodeLines('const a = 1;\nconst b = 2;\nreturn a + b;', '.js', {
+    hash: '#L2-L3',
+    searchQuery: 'const'
+  });
+  assert.equal(linesRes.lineCount, 3);
+  assert.equal(linesRes.matchCount, 2);
+  assert.equal(linesRes.highlightStart, 2);
+  assert.match(linesRes.html, /gb-code-line is-hl has-hit" data-line="2"/);
+  assert.match(linesRes.html, /<mark class="hl-find">const<\/mark>/);
+
+  const csvRows = parseDelimitedText('Name,Notes\n"Alice, A","Line 1"\nBob,Plain', ',');
+  assert.deepEqual(csvRows, [['Name', 'Notes'], ['Alice, A', 'Line 1'], ['Bob', 'Plain']]);
+
+  const jtHtml = renderJsonTreeNode({ name: 'GravityBot', count: 7, active: true });
+  assert.match(jtHtml, /class="hl-prop">"name"<\/span>/);
+  assert.match(jtHtml, /class="hl-str">"GravityBot"<\/span>/);
+  assert.match(jtHtml, /class="hl-num">7<\/span>/);
+  assert.match(jtHtml, /class="hl-atom">true<\/span>/);
 });
 
 test('Studio SSE broadcasts out-of-process state updates and chat busy helper releases finished activity threads', async () => {

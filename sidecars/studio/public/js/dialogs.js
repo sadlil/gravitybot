@@ -1720,3 +1720,461 @@ function renderComputerWindow() {
     if (termBody) termBody.scrollTop = termBody.scrollHeight;
   }
 }
+
+// ---------------- FULL-PANE MULTI-TYPE FILE PREVIEW & HIGHLIGHTED CODE VIEWER ----------------
+
+function ensureFilePreviewState() {
+  if (!ui.filePreview) {
+    ui.filePreview = {
+      history: [],
+      index: -1,
+      loading: false,
+      error: '',
+      file: null,
+      hash: '',
+      rawPath: '',
+      viewMode: 'demo',
+      wrap: false,
+      codeQuery: '',
+      csvQuery: '',
+      htmlViewport: 'full',
+      imgZoom: 100,
+      imgGrid: false,
+      reloadSeq: 0
+    };
+  }
+  return ui.filePreview;
+}
+
+function buildStandaloneArtifactUrl(absPath, hash = '') {
+  const params = new URLSearchParams({
+    path: absPath,
+    theme: typeof activeStudioThemeName === 'function' ? activeStudioThemeName() : 'dark',
+    standalone: '1'
+  });
+  const base = `/api/artifact-embed?${params.toString()}`;
+  const signed = typeof withEmbedTokenUrl === 'function' ? withEmbedTokenUrl(base) : withTokenUrl(base);
+  return `${signed}${hash || ''}`;
+}
+
+function buildDownloadArtifactUrl(absPath) {
+  const params = new URLSearchParams({ path: absPath, download: '1' });
+  const base = `/api/artifact-embed?${params.toString()}`;
+  return typeof withEmbedTokenUrl === 'function' ? withEmbedTokenUrl(base) : withTokenUrl(base);
+}
+
+function buildModalArtifactUrl(absPath, hash = '', reloadSeq = 0) {
+  const params = new URLSearchParams({
+    path: absPath,
+    theme: typeof activeStudioThemeName === 'function' ? activeStudioThemeName() : 'dark',
+    embedId: 'modal_preview'
+  });
+  if (reloadSeq) params.set('_r', String(reloadSeq));
+  const base = `/api/artifact-embed?${params.toString()}`;
+  const signed = typeof withEmbedTokenUrl === 'function' ? withEmbedTokenUrl(base) : withTokenUrl(base);
+  return `${signed}${hash || ''}`;
+}
+
+function openFilePreview(rawPath, { hash = '', pushHistory = true } = {}) {
+  const cleanRaw = String(rawPath || '').trim();
+  if (!cleanRaw) return;
+  let extractedHash = hash || '';
+  if (!extractedHash && cleanRaw.includes('#')) {
+    const idx = cleanRaw.indexOf('#');
+    extractedHash = cleanRaw.slice(idx);
+  }
+  const fp = ensureFilePreviewState();
+  if (pushHistory) {
+    const curEntry = fp.history[fp.index];
+    if (!curEntry || curEntry.rawPath !== cleanRaw || curEntry.hash !== extractedHash) {
+      fp.history = fp.history.slice(0, fp.index + 1);
+      fp.history.push({ rawPath: cleanRaw, hash: extractedHash });
+      fp.index = fp.history.length - 1;
+    }
+  }
+  fp.loading = true;
+  fp.error = '';
+  fp.rawPath = cleanRaw;
+  fp.hash = extractedHash;
+  fp.viewMode = 'demo';
+  fp.codeQuery = '';
+  fp.csvQuery = '';
+  fp.htmlViewport = 'full';
+  fp.imgZoom = 100;
+  fp.reloadSeq = 0;
+
+  const dlg = $('dlgFilePreview');
+  if (dlg && !dlg.open) openDlg('dlgFilePreview');
+  renderFilePreviewDlg();
+
+  api(`/api/artifact-info?path=${encodeURIComponent(cleanRaw)}`)
+    .then((res) => {
+      if (fp.rawPath !== cleanRaw) return;
+      fp.loading = false;
+      fp.file = res.file || null;
+      fp.error = '';
+      renderFilePreviewDlg();
+    })
+    .catch((err) => {
+      if (fp.rawPath !== cleanRaw) return;
+      fp.loading = false;
+      fp.file = null;
+      fp.error = err?.message || 'Could not open file';
+      renderFilePreviewDlg();
+    });
+}
+
+function navigateFilePreview(delta) {
+  const fp = ensureFilePreviewState();
+  const nextIdx = fp.index + delta;
+  if (nextIdx < 0 || nextIdx >= fp.history.length) return;
+  fp.index = nextIdx;
+  const target = fp.history[nextIdx];
+  openFilePreview(target.rawPath, { hash: target.hash, pushHistory: false });
+}
+
+function buildPreviewCodeStageHtml(file, fp) {
+  const langInfo = typeof detectCodeLang === 'function' ? detectCodeLang(file.ext, file.name) : { label: 'Code' };
+  const rendered =
+    typeof renderHighlightedCodeLines === 'function'
+      ? renderHighlightedCodeLines(file.content || '', file.ext, {
+          fileName: file.name,
+          hash: fp.hash,
+          searchQuery: fp.codeQuery
+        })
+      : {
+          html: `<div class="gb-code-line"><span class="gb-code-lt">${esc(file.content || '')}</span></div>`,
+          lineCount: String(file.content || '').split('\n').length,
+          matchCount: 0,
+          highlightStart: 0
+        };
+  const dlUrl = buildDownloadArtifactUrl(file.absPath);
+  return {
+    highlightStart: rendered.highlightStart,
+    html: `
+      <div class="gb-preview-subbar">
+        <div class="gb-preview-subbar-left">
+          <span class="gb-preview-meta-pill">${esc(langInfo.label)}</span>
+          <span class="gb-preview-meta-txt">${rendered.lineCount.toLocaleString()} line${rendered.lineCount === 1 ? '' : 's'}${file.truncated ? ' (truncated)' : ''}</span>
+        </div>
+        <div class="gb-preview-subbar-right">
+          <div class="gb-preview-find">
+            <input type="search" id="previewCodeFind" class="gb-preview-find-input" value="${esc(fp.codeQuery)}" placeholder="Find in file…" aria-label="Find in file" />
+            <span class="gb-preview-find-count" id="previewCodeFindCount">${fp.codeQuery ? `${rendered.matchCount} match${rendered.matchCount === 1 ? '' : 'es'}` : ''}</span>
+          </div>
+          <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm ${fp.wrap ? 'active' : ''}" id="btnPreviewWrap" aria-pressed="${Boolean(fp.wrap)}" title="Toggle word wrap">Wrap</button>
+          <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnPreviewCopy">${iconSvg('copy', 13)}<span>Copy</span></button>
+          <a class="gb-btn gb-btn-ghost gb-btn-sm" href="${esc(dlUrl)}" download="${esc(file.name)}" title="Download file">${iconSvg('download', 13)}<span>Download</span></a>
+        </div>
+      </div>
+      <div class="gb-code-scroll ${fp.wrap ? 'is-wrap' : ''}" id="previewCodeScroll" tabindex="0">
+        <div class="gb-code-view" id="previewCodeLines">${rendered.html}</div>
+      </div>
+    `
+  };
+}
+
+function updatePreviewCodeSearchInPlace(query) {
+  const fp = ensureFilePreviewState();
+  fp.codeQuery = String(query || '');
+  const file = fp.file;
+  const host = $('previewCodeLines');
+  const countEl = $('previewCodeFindCount');
+  if (!file || !host || typeof renderHighlightedCodeLines !== 'function') return;
+  const rendered = renderHighlightedCodeLines(file.content || '', file.ext, {
+    fileName: file.name,
+    hash: fp.hash,
+    searchQuery: fp.codeQuery
+  });
+  host.innerHTML = rendered.html;
+  if (countEl) {
+    countEl.textContent = fp.codeQuery ? `${rendered.matchCount} match${rendered.matchCount === 1 ? '' : 'es'}` : '';
+  }
+  const firstHit = host.querySelector('.gb-code-line.has-hit');
+  if (firstHit) firstHit.scrollIntoView({ block: 'center', behavior: 'instant' });
+}
+
+function buildCsvRowsHtml(rows, filterQuery) {
+  const header = rows[0] || [];
+  const dataRows = rows.slice(1);
+  const q = String(filterQuery || '').trim().toLowerCase();
+  const filtered = q
+    ? dataRows.filter((r) => r.some((cell) => String(cell || '').toLowerCase().includes(q)))
+    : dataRows;
+  const bodyHtml = filtered.length
+    ? filtered
+        .map(
+          (r, ri) =>
+            `<tr><td class="gb-csv-rn">${ri + 1}</td>${header
+              .map((_, ci) => `<td>${esc(r[ci] ?? '')}</td>`)
+              .join('')}</tr>`
+        )
+        .join('')
+    : `<tr><td colspan="${header.length + 1}" class="gb-csv-empty">No matching rows</td></tr>`;
+  return { header, totalRows: dataRows.length, shownRows: filtered.length, bodyHtml };
+}
+
+function updatePreviewCsvFilterInPlace(query) {
+  const fp = ensureFilePreviewState();
+  fp.csvQuery = String(query || '');
+  const file = fp.file;
+  const tbody = $('previewCsvTbody');
+  const meta = $('previewCsvMeta');
+  if (!file || !tbody || typeof parseDelimitedText !== 'function') return;
+  const delim = file.ext === '.tsv' ? '\t' : ',';
+  const rows = parseDelimitedText(file.content || '', delim, 500);
+  const { totalRows, shownRows, bodyHtml } = buildCsvRowsHtml(rows, fp.csvQuery);
+  tbody.innerHTML = bodyHtml;
+  if (meta) {
+    meta.textContent = fp.csvQuery ? `${shownRows} of ${totalRows} rows` : `${totalRows} rows · ${(rows[0] || []).length} cols`;
+  }
+}
+
+function buildPreviewJsonStageHtml(file) {
+  const dlUrl = buildDownloadArtifactUrl(file.absPath);
+  let parsed = null;
+  let parseErr = '';
+  try {
+    const trimmed = String(file.content || '').trim();
+    if (file.ext === '.jsonl' || file.ext === '.ndjson') {
+      parsed = trimmed
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => JSON.parse(line));
+    } else {
+      parsed = JSON.parse(trimmed);
+    }
+  } catch (e) {
+    parseErr = e?.message || 'Invalid JSON';
+  }
+  if (parseErr) {
+    return buildPreviewCodeStageHtml(file, ensureFilePreviewState()).html;
+  }
+  const treeHtml = typeof renderJsonTreeNode === 'function' ? renderJsonTreeNode(parsed, null, 0) : esc(JSON.stringify(parsed, null, 2));
+  return `
+    <div class="gb-preview-subbar">
+      <div class="gb-preview-subbar-left">
+        <span class="gb-preview-meta-pill">${file.ext === '.jsonl' || file.ext === '.ndjson' ? 'JSONL' : 'JSON'}</span>
+        <span class="gb-preview-meta-txt">${esc(formatFileSize(file.size))}</span>
+      </div>
+      <div class="gb-preview-subbar-right">
+        <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-json-toggle="expand">Expand all</button>
+        <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-json-toggle="collapse">Collapse</button>
+        <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnPreviewCopyJson">${iconSvg('copy', 13)}<span>Copy formatted</span></button>
+        <a class="gb-btn gb-btn-ghost gb-btn-sm" href="${esc(dlUrl)}" download="${esc(file.name)}">${iconSvg('download', 13)}<span>Download</span></a>
+      </div>
+    </div>
+    <div class="gb-jt-wrap" id="previewJsonTree" tabindex="0">${treeHtml}</div>
+  `;
+}
+
+function renderFilePreviewDlg() {
+  const body = $('dlgFilePreviewBody');
+  if (!body) return;
+  const fp = ensureFilePreviewState();
+
+  const file = fp.file;
+  const title = file?.name || String(fp.rawPath || '').split('/').pop()?.split('#')[0] || 'Preview';
+  const absPath = file?.absPath || fp.rawPath || '';
+  const canBack = fp.index > 0;
+  const hasSourceToggle = file && ['html', 'svg', 'markdown', 'csv', 'json'].includes(file.kind);
+  const dlUrl = file?.absPath ? buildDownloadArtifactUrl(file.absPath) : '';
+
+  let stageHtml = '';
+  let scrollLineTarget = 0;
+
+  if (fp.loading) {
+    stageHtml = `<div class="gb-preview-empty"><span class="gb-spinner" aria-hidden="true"></span><span>Opening ${esc(title)}…</span></div>`;
+  } else if (fp.error) {
+    stageHtml = `
+      <div class="gb-preview-empty">
+        <p class="gb-preview-err">${esc(fp.error)}</p>
+        <p class="gb-muted-copy gb-mono" style="word-break:break-all;margin:0">${esc(absPath)}</p>
+      </div>
+    `;
+  } else if (!file) {
+    stageHtml = `<div class="gb-preview-empty"><span>No file selected.</span></div>`;
+  } else if (hasSourceToggle && fp.viewMode === 'source') {
+    const codeStage = buildPreviewCodeStageHtml(file, fp);
+    stageHtml = codeStage.html;
+    scrollLineTarget = codeStage.highlightStart;
+  } else if (file.kind === 'html') {
+    const iframeSrc = buildModalArtifactUrl(file.absPath, fp.hash, fp.reloadSeq);
+    const vp = fp.htmlViewport || 'full';
+    stageHtml = `
+      <div class="gb-preview-subbar">
+        <div class="gb-preview-subbar-left">
+          <div class="gb-cwin-switcher" role="group" aria-label="Viewport size">
+            <button type="button" class="gb-cwin-switch-btn ${vp === 'full' ? 'active' : ''}" data-html-vp="full">Full</button>
+            <button type="button" class="gb-cwin-switch-btn ${vp === 'tablet' ? 'active' : ''}" data-html-vp="tablet">Tablet</button>
+            <button type="button" class="gb-cwin-switch-btn ${vp === 'mobile' ? 'active' : ''}" data-html-vp="mobile">Mobile</button>
+          </div>
+        </div>
+        <div class="gb-preview-subbar-right">
+          <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnPreviewReload" title="Reload preview">Reload</button>
+          <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnPreviewCopy">${iconSvg('copy', 13)}<span>Copy code</span></button>
+          <a class="gb-btn gb-btn-ghost gb-btn-sm" href="${esc(dlUrl)}" download="${esc(file.name)}">${iconSvg('download', 13)}<span>Download</span></a>
+        </div>
+      </div>
+      <div class="gb-preview-frame-stage is-vp-${esc(vp)}">
+        <iframe
+          class="gb-preview-iframe"
+          data-embed-id="modal_preview"
+          src="${esc(iframeSrc)}"
+          sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox"
+          title="${esc(file.name)}"
+        ></iframe>
+      </div>
+    `;
+  } else if (file.kind === 'image' || file.kind === 'svg') {
+    const imgSrc = buildStandaloneArtifactUrl(file.absPath);
+    const zoom = Number(fp.imgZoom) || 100;
+    stageHtml = `
+      <div class="gb-preview-subbar">
+        <div class="gb-preview-subbar-left">
+          <span class="gb-preview-meta-pill">${esc((file.ext || '').replace(/^\./, '').toUpperCase() || 'IMG')}</span>
+          <span class="gb-preview-meta-txt">${esc(formatFileSize(file.size))}</span>
+        </div>
+        <div class="gb-preview-subbar-right">
+          <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-img-zoom="-25" aria-label="Zoom out">−</button>
+          <span class="gb-preview-meta-txt" style="min-width:40px;text-align:center">${zoom}%</span>
+          <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-img-zoom="25" aria-label="Zoom in">+</button>
+          <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-img-zoom="fit">Fit</button>
+          <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm ${fp.imgGrid ? 'active' : ''}" id="btnPreviewImgGrid" aria-pressed="${Boolean(fp.imgGrid)}">Grid</button>
+          ${file.kind === 'svg' ? `<button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnPreviewCopy">${iconSvg('copy', 13)}<span>Copy SVG</span></button>` : ''}
+          <a class="gb-btn gb-btn-ghost gb-btn-sm" href="${esc(dlUrl)}" download="${esc(file.name)}">${iconSvg('download', 13)}<span>Download</span></a>
+        </div>
+      </div>
+      <div class="gb-preview-img-wrap ${fp.imgGrid ? 'has-grid' : ''}">
+        <img
+          class="gb-preview-img"
+          src="${esc(imgSrc)}"
+          alt="${esc(file.name)}"
+          style="${zoom === 100 ? '' : `max-width:none;max-height:none;width:${zoom}%;`}"
+        />
+      </div>
+    `;
+  } else if (file.kind === 'pdf') {
+    const pdfSrc = buildStandaloneArtifactUrl(file.absPath, fp.hash);
+    stageHtml = `
+      <div class="gb-preview-subbar">
+        <div class="gb-preview-subbar-left">
+          <span class="gb-preview-meta-pill">PDF</span>
+          <span class="gb-preview-meta-txt">${esc(formatFileSize(file.size))}</span>
+        </div>
+        <div class="gb-preview-subbar-right">
+          <a class="gb-btn gb-btn-ghost gb-btn-sm" href="${esc(dlUrl)}" download="${esc(file.name)}">${iconSvg('download', 13)}<span>Download</span></a>
+        </div>
+      </div>
+      <iframe class="gb-preview-iframe" src="${esc(pdfSrc)}" title="${esc(file.name)}"></iframe>
+    `;
+  } else if (file.kind === 'audio' || file.kind === 'video') {
+    const mediaSrc = buildStandaloneArtifactUrl(file.absPath);
+    stageHtml = `
+      <div class="gb-preview-subbar">
+        <div class="gb-preview-subbar-left">
+          <span class="gb-preview-meta-pill">${esc((file.ext || '').replace(/^\./, '').toUpperCase())}</span>
+          <span class="gb-preview-meta-txt">${esc(formatFileSize(file.size))}</span>
+        </div>
+        <div class="gb-preview-subbar-right">
+          <a class="gb-btn gb-btn-ghost gb-btn-sm" href="${esc(dlUrl)}" download="${esc(file.name)}">${iconSvg('download', 13)}<span>Download</span></a>
+        </div>
+      </div>
+      <div class="gb-preview-media-wrap">
+        ${
+          file.kind === 'video'
+            ? `<video class="gb-preview-video" src="${esc(mediaSrc)}" controls playsinline></video>`
+            : `<audio class="gb-preview-audio" src="${esc(mediaSrc)}" controls></audio>`
+        }
+      </div>
+    `;
+  } else if (file.kind === 'markdown') {
+    stageHtml = `
+      <div class="gb-preview-subbar">
+        <div class="gb-preview-subbar-left">
+          <span class="gb-preview-meta-pill">Markdown</span>
+          <span class="gb-preview-meta-txt">${esc(formatFileSize(file.size))}</span>
+        </div>
+        <div class="gb-preview-subbar-right">
+          <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnPreviewCopy">${iconSvg('copy', 13)}<span>Copy</span></button>
+          <a class="gb-btn gb-btn-ghost gb-btn-sm" href="${esc(dlUrl)}" download="${esc(file.name)}">${iconSvg('download', 13)}<span>Download</span></a>
+        </div>
+      </div>
+      <div class="gb-preview-md-scroll">
+        <div class="gb-preview-md gb-md">${renderMd(file.content || '')}</div>
+      </div>
+    `;
+  } else if (file.kind === 'csv') {
+    const delim = file.ext === '.tsv' ? '\t' : ',';
+    const rows = typeof parseDelimitedText === 'function' ? parseDelimitedText(file.content || '', delim, 500) : [];
+    const { header, totalRows, shownRows, bodyHtml } = buildCsvRowsHtml(rows, fp.csvQuery);
+    stageHtml = `
+      <div class="gb-preview-subbar">
+        <div class="gb-preview-subbar-left">
+          <span class="gb-preview-meta-pill">${file.ext === '.tsv' ? 'TSV' : 'CSV'}</span>
+          <span class="gb-preview-meta-txt" id="previewCsvMeta">${fp.csvQuery ? `${shownRows} of ${totalRows} rows` : `${totalRows} rows · ${header.length} cols`}</span>
+        </div>
+        <div class="gb-preview-subbar-right">
+          <div class="gb-preview-find">
+            <input type="search" id="previewCsvFilter" class="gb-preview-find-input" value="${esc(fp.csvQuery)}" placeholder="Filter rows…" aria-label="Filter rows" />
+          </div>
+          <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnPreviewCopy">${iconSvg('copy', 13)}<span>Copy</span></button>
+          <a class="gb-btn gb-btn-ghost gb-btn-sm" href="${esc(dlUrl)}" download="${esc(file.name)}">${iconSvg('download', 13)}<span>Download</span></a>
+        </div>
+      </div>
+      <div class="gb-csv-scroll">
+        <table class="gb-csv-table">
+          <thead>
+            <tr><th class="gb-csv-rn">#</th>${header.map((h) => `<th>${esc(h)}</th>`).join('')}</tr>
+          </thead>
+          <tbody id="previewCsvTbody">${bodyHtml}</tbody>
+        </table>
+      </div>
+    `;
+  } else if (file.kind === 'json') {
+    stageHtml = buildPreviewJsonStageHtml(file);
+  } else if (file.content !== null && file.content !== undefined) {
+    const codeStage = buildPreviewCodeStageHtml(file, fp);
+    stageHtml = codeStage.html;
+    scrollLineTarget = codeStage.highlightStart;
+  } else {
+    stageHtml = `
+      <div class="gb-preview-empty">
+        <p class="gb-muted-copy">${esc(file.name)} (${esc(formatFileSize(file.size))})</p>
+        <a class="gb-btn gb-btn-primary gb-btn-sm" href="${esc(dlUrl)}" download="${esc(file.name)}">${iconSvg('download', 13)}<span>Download file</span></a>
+      </div>
+    `;
+  }
+
+  body.innerHTML = `
+    <header class="gb-preview-head">
+      <div class="gb-preview-head-left">
+        ${
+          canBack
+            ? `<button type="button" class="gb-icon-btn" id="btnPreviewBack" aria-label="Back" title="Back">${iconSvg('chevronLeft', 15)}</button>`
+            : ''
+        }
+        <h2 id="dlgFilePreviewTitle" class="gb-preview-title" title="${esc(absPath)}">${esc(title)}</h2>
+      </div>
+      <div class="gb-preview-actions">
+        ${
+          hasSourceToggle
+            ? `<div class="gb-cwin-switcher" role="tablist" aria-label="Preview mode">
+                <button type="button" class="gb-cwin-switch-btn ${fp.viewMode !== 'source' ? 'active' : ''}" data-preview-view="demo" role="tab" aria-selected="${fp.viewMode !== 'source'}">Preview</button>
+                <button type="button" class="gb-cwin-switch-btn ${fp.viewMode === 'source' ? 'active' : ''}" data-preview-view="source" role="tab" aria-selected="${fp.viewMode === 'source'}">Code</button>
+              </div>`
+            : ''
+        }
+        <button type="button" class="gb-icon-btn" id="btnCloseFilePreview" aria-label="Close preview" title="Close">${iconSvg('close', 15)}</button>
+      </div>
+    </header>
+    <div class="gb-preview-body">
+      ${stageHtml}
+    </div>
+  `;
+
+  if (scrollLineTarget > 0) {
+    const targetEl = body.querySelector(`.gb-code-line[data-line="${scrollLineTarget}"]`);
+    if (targetEl) targetEl.scrollIntoView({ block: 'center', behavior: 'instant' });
+  }
+}

@@ -7,6 +7,7 @@ import { getPluginRoot } from '../core/paths.mjs';
 
 export const FRONTEND_MODULES = [
   'icons.js',
+  'highlight.js',
   'markdown.js',
   'api.js',
   'sidebar.js',

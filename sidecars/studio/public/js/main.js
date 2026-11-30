@@ -1072,9 +1072,93 @@ function bindEvents() {
     const openFile = t.closest('[data-open-file]');
     if (openFile?.dataset.openFile) {
       const rawPath = openFile.dataset.openFile;
-      const fileUri = rawPath.startsWith('file://') ? rawPath : rawPath.startsWith('/') ? `file://${rawPath}` : '';
-      if (fileUri && window.sidecar?.ui?.toggleAuxPane) window.sidecar.ui.toggleAuxPane({ tabType: 'fileView', uri: fileUri });
-      else copyText(rawPath, 'Path copied');
+      if (typeof openFilePreview === 'function') {
+        openFilePreview(rawPath);
+      } else {
+        const fileUri = rawPath.startsWith('file://') ? rawPath : rawPath.startsWith('/') ? `file://${rawPath}` : '';
+        if (fileUri && window.sidecar?.ui?.toggleAuxPane) window.sidecar.ui.toggleAuxPane({ tabType: 'fileView', uri: fileUri });
+        else copyText(rawPath, 'Path copied');
+      }
+      return;
+    }
+    if (t.closest('#btnPreviewBack')) { navigateFilePreview(-1); return; }
+    const pvMode = t.closest('[data-preview-view]');
+    if (pvMode && ui.filePreview) {
+      ui.filePreview.viewMode = pvMode.dataset.previewView === 'source' ? 'source' : 'demo';
+      renderFilePreviewDlg();
+      return;
+    }
+    const pvCopyBtn = t.closest('#btnPreviewCopy');
+    if (pvCopyBtn && ui.filePreview?.file?.content !== null && ui.filePreview?.file?.content !== undefined) {
+      copyText(ui.filePreview.file.content, 'Copied to clipboard');
+      const labelSpan = pvCopyBtn.querySelector('span');
+      if (labelSpan) {
+        const orig = labelSpan.textContent;
+        labelSpan.textContent = 'Copied';
+        setTimeout(() => { if (labelSpan.isConnected) labelSpan.textContent = orig; }, 1400);
+      }
+      return;
+    }
+    const pvCopyJsonBtn = t.closest('#btnPreviewCopyJson');
+    if (pvCopyJsonBtn && ui.filePreview?.file?.content) {
+      let pretty = ui.filePreview.file.content;
+      try { pretty = JSON.stringify(JSON.parse(pretty), null, 2); } catch {}
+      copyText(pretty, 'Formatted JSON copied');
+      const labelSpan = pvCopyJsonBtn.querySelector('span');
+      if (labelSpan) {
+        const orig = labelSpan.textContent;
+        labelSpan.textContent = 'Copied';
+        setTimeout(() => { if (labelSpan.isConnected) labelSpan.textContent = orig; }, 1400);
+      }
+      return;
+    }
+    if (t.closest('#btnPreviewWrap') && ui.filePreview) {
+      ui.filePreview.wrap = !ui.filePreview.wrap;
+      const scroller = $('previewCodeScroll');
+      const wrapBtn = $('btnPreviewWrap');
+      scroller?.classList.toggle('is-wrap', ui.filePreview.wrap);
+      wrapBtn?.classList.toggle('active', ui.filePreview.wrap);
+      wrapBtn?.setAttribute('aria-pressed', String(ui.filePreview.wrap));
+      return;
+    }
+    const htmlVp = t.closest('[data-html-vp]');
+    if (htmlVp && ui.filePreview) {
+      ui.filePreview.htmlViewport = htmlVp.dataset.htmlVp || 'full';
+      const stage = document.querySelector('#dlgFilePreview .gb-preview-frame-stage');
+      if (stage) {
+        stage.className = `gb-preview-frame-stage is-vp-${ui.filePreview.htmlViewport}`;
+        document.querySelectorAll('#dlgFilePreview [data-html-vp]').forEach((btn) => {
+          btn.classList.toggle('active', btn.dataset.htmlVp === ui.filePreview.htmlViewport);
+        });
+      }
+      return;
+    }
+    if (t.closest('#btnPreviewReload') && ui.filePreview) {
+      ui.filePreview.reloadSeq = (ui.filePreview.reloadSeq || 0) + 1;
+      renderFilePreviewDlg();
+      return;
+    }
+    const imgZoomBtn = t.closest('[data-img-zoom]');
+    if (imgZoomBtn && ui.filePreview) {
+      const action = imgZoomBtn.dataset.imgZoom;
+      if (action === 'fit') ui.filePreview.imgZoom = 100;
+      else ui.filePreview.imgZoom = Math.max(25, Math.min(400, (Number(ui.filePreview.imgZoom) || 100) + Number(action || 0)));
+      renderFilePreviewDlg();
+      return;
+    }
+    if (t.closest('#btnPreviewImgGrid') && ui.filePreview) {
+      ui.filePreview.imgGrid = !ui.filePreview.imgGrid;
+      renderFilePreviewDlg();
+      return;
+    }
+    const jsonToggle = t.closest('[data-json-toggle]');
+    if (jsonToggle) {
+      const expand = jsonToggle.dataset.jsonToggle === 'expand';
+      document.querySelectorAll('#previewJsonTree details.gb-jt-node').forEach((d) => { d.open = expand; });
+      return;
+    }
+    if (t.closest('#btnCloseFilePreview')) {
+      closeDlg('dlgFilePreview');
       return;
     }
     const pinMem = t.closest('[data-pin-mem]');
@@ -2095,6 +2179,16 @@ function bindEvents() {
     else if (e.key === 'Enter' && ui.paletteItems[ui.paletteIdx]) { e.preventDefault(); const fn = ui.paletteItems[ui.paletteIdx].fn; closeDlg('dlgPalette'); fn(); }
   });
 
+  // Live in-place search/filter inside Full-Pane File Preview (Code find & CSV filter)
+  $('dlgFilePreview')?.addEventListener('input', (e) => {
+    const id = e.target?.id;
+    if (id === 'previewCodeFind' && typeof updatePreviewCodeSearchInPlace === 'function') {
+      updatePreviewCodeSearchInPlace(e.target.value);
+    } else if (id === 'previewCsvFilter' && typeof updatePreviewCsvFilterInPlace === 'function') {
+      updatePreviewCsvFilterInPlace(e.target.value);
+    }
+  });
+
   // Global keyboard shortcuts
   document.addEventListener('keydown', (e) => {
     const meta = e.metaKey || e.ctrlKey;
@@ -2106,7 +2200,22 @@ function bindEvents() {
     }
     if (!meta) return;
     if (k === 'k') { e.preventDefault(); openPalette(); }
-    else if (k === 'f' && !e.shiftKey && (getBots().length || getGroups().length)) { e.preventDefault(); openFindInChat(); }
+    else if (k === 'f' && !e.shiftKey) {
+      const dlgPreview = $('dlgFilePreview');
+      if (dlgPreview?.open) {
+        const findInput = $('previewCodeFind') || $('previewCsvFilter');
+        if (findInput) {
+          e.preventDefault();
+          findInput.focus();
+          findInput.select?.();
+          return;
+        }
+      }
+      if (getBots().length || getGroups().length) {
+        e.preventDefault();
+        openFindInChat();
+      }
+    }
     else if (k === 'b' && !e.shiftKey && (getBots().length || getGroups().length)) {
       e.preventDefault();
       ui.sidebarCollapsed = !ui.sidebarCollapsed;
@@ -2132,14 +2241,30 @@ function bindEvents() {
     }
   });
 
-  // Auto-resize inline <agent-embed> iframes (verify message comes from that exact iframe)
+  // Auto-resize inline <agent-embed> iframes and open linked mockups/files from embedded HTML (verify source window)
   window.addEventListener('message', (ev) => {
-    if (ev.data?.type !== 'gb-embed-resize' || !ev.data.embedId) return;
-    const h = Math.max(60, Math.min(520, Number(ev.data.height) || 220));
-    const frame = document.querySelector(`iframe.gb-agent-embed[data-embed-id="${CSS.escape(String(ev.data.embedId))}"]`);
-    if (frame && ev.source === frame.contentWindow) {
-      frame.style.height = `${h}px`;
-      if (ui.transcriptStickToBottom && !ui.findQuery) scrollTranscriptToBottom();
+    const msgType = ev.data?.type;
+    if (msgType === 'gb-embed-resize' && ev.data.embedId) {
+      const h = Math.max(60, Math.min(520, Number(ev.data.height) || 220));
+      const frame = document.querySelector(`iframe.gb-agent-embed[data-embed-id="${CSS.escape(String(ev.data.embedId))}"]`);
+      if (frame && ev.source === frame.contentWindow) {
+        frame.style.height = `${h}px`;
+        if (ui.transcriptStickToBottom && !ui.findQuery) scrollTranscriptToBottom();
+      }
+      return;
+    }
+    if (msgType === 'gb-embed-open' && ev.data.path) {
+      const frames = Array.from(document.querySelectorAll('iframe.gb-agent-embed, iframe.gb-preview-iframe, iframe.gb-comp-preview-frame'));
+      const matched = frames.some((f) => ev.source === f.contentWindow);
+      if (!matched) return;
+      const targetPath = String(ev.data.path || '').trim();
+      const targetHash = String(ev.data.hash || '');
+      if (!targetPath) return;
+      if (ev.data.newTab && typeof buildStandaloneArtifactUrl === 'function') {
+        window.open(buildStandaloneArtifactUrl(targetPath, targetHash), '_blank', 'noopener,noreferrer');
+      } else if (typeof openFilePreview === 'function') {
+        openFilePreview(targetPath, { hash: targetHash });
+      }
     }
   });
 

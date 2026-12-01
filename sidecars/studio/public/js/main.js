@@ -179,7 +179,12 @@ function applyDrawerWidth(width, persist = false) {
   if (persist) savePref('drawerWidth', clamped);
 }
 
+function hasActiveSelectMenuInside(root) {
+  return Boolean(root && activeSelectMenu?.select && root.contains(activeSelectMenu.select));
+}
+
 function hasActiveInputInside(root) {
+  if (hasActiveSelectMenuInside(root)) return true;
   const el = document.activeElement;
   return Boolean(root && el && root.contains(el) && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
 }
@@ -315,6 +320,7 @@ function renderAll(forceScroll = false) {
   syncComputerWindowLifecycle();
   syncMiniComputerViewports();
   if ($('dlgComputer')?.open && !hasActiveInputInside($('dlgComputer'))) renderComputerWindow();
+  if (activeSelectMenu && !activeSelectMenu.select?.isConnected) closeStyledSelectMenu();
 }
 
 function applySnapshot(next) {
@@ -376,6 +382,7 @@ function closePopovers() {
   hidePopoverEl($('modelMenu'));
   hidePopoverEl($('connectorsMenu'));
   hidePopoverEl($('contextMenu'));
+  closeStyledSelectMenu();
   if ($('mentionPicker')) $('mentionPicker').hidden = true;
   ui.mentionItems = [];
 }
@@ -2485,6 +2492,10 @@ function openStyledSelectMenu(select) {
     btn.addEventListener('click', (ev) => {
       ev.stopPropagation();
       if (btn.disabled) return;
+      if (!select.isConnected) {
+        closeStyledSelectMenu();
+        return;
+      }
       const changed = select.value !== opt.value;
       select.value = opt.value;
       closeStyledSelectMenu({ restoreFocus: true });
@@ -2562,7 +2573,7 @@ function openStyledSelectMenu(select) {
       return;
     }
     if (ev.key === 'Tab') {
-      closeStyledSelectMenu();
+      closeStyledSelectMenu({ restoreFocus: true });
       return;
     }
     const items = focusable();

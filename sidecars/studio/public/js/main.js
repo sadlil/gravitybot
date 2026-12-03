@@ -109,14 +109,16 @@ function resolveThreadById(id) {
 
 function getDefaultBot(bots = getBots()) {
   const visible = bots.filter((x) => !x.hidden);
-  return (
-    visible.find((x) => x.id === 'bot-atlas') ||
-    visible.find((x) => String(x.name || '').trim().toLowerCase() === 'atlas') ||
-    visible.find((x) => x.pinned) ||
-    visible[0] ||
-    bots[0] ||
-    null
-  );
+  const byOrder = (a, b) => {
+    const ao = typeof a.order === 'number' ? a.order : 1e9;
+    const bo = typeof b.order === 'number' ? b.order : 1e9;
+    if (ao !== bo) return ao - bo;
+    return String(a.name || '').localeCompare(String(b.name || ''));
+  };
+  const pinned = visible.filter((x) => x.pinned).sort(byOrder);
+  if (pinned.length) return pinned[0];
+  const orderedVisible = [...visible].sort(byOrder);
+  return orderedVisible[0] || bots[0] || null;
 }
 
 function getSelected() {

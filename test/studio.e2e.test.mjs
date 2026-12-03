@@ -812,28 +812,36 @@ test('Studio UI selects Atlas by default on first open and does not re-seed Atla
     return fn(bots, groups, selectedId);
   };
 
-  // Prefers visible Atlas even when another bot appears earlier or is pinned
-  const selWithAtlas = buildSelector([
-    { id: 'bot-maya', name: 'Maya', pinned: true, hidden: false },
-    { id: 'bot-atlas', name: 'Atlas', pinned: false, hidden: false }
+  // Always selects the first pinned bot (by order), not Atlas when another bot is pinned first
+  const selFirstPinned = buildSelector([
+    { id: 'bot-atlas', name: 'Atlas', pinned: false, hidden: false, order: 0 },
+    { id: 'bot-vera', name: 'Vera', pinned: true, hidden: false, order: 2 },
+    { id: 'bot-maya', name: 'Maya', pinned: true, hidden: false, order: 1 }
   ]);
-  assert.equal(selWithAtlas.getSelected().item.id, 'bot-atlas');
+  assert.equal(selFirstPinned.getSelected().item.id, 'bot-maya');
+
+  // Falls back to first visible bot by order when no bots are pinned
+  const selNoPinned = buildSelector([
+    { id: 'bot-atlas', name: 'Atlas', pinned: false, hidden: false, order: 1 },
+    { id: 'bot-jarvis', name: 'Jarvis', pinned: false, hidden: false, order: 0 }
+  ]);
+  assert.equal(selNoPinned.getSelected().item.id, 'bot-jarvis');
 
   // Respects explicit user selection when already stored
   const selExplicit = buildSelector(
     [
       { id: 'bot-maya', name: 'Maya', pinned: false, hidden: false },
-      { id: 'bot-atlas', name: 'Atlas', pinned: false, hidden: false }
+      { id: 'bot-atlas', name: 'Atlas', pinned: true, hidden: false }
     ],
     [],
     'bot-maya'
   );
   assert.equal(selExplicit.getSelected().item.id, 'bot-maya');
 
-  // Falls back cleanly to pinned / first visible bot when Atlas is hidden or deleted
+  // Falls back cleanly to pinned / first visible bot when another bot is hidden
   const selHiddenAtlas = buildSelector([
-    { id: 'bot-atlas', name: 'Atlas', pinned: false, hidden: true },
-    { id: 'bot-vera', name: 'Vera', pinned: true, hidden: false }
+    { id: 'bot-atlas', name: 'Atlas', pinned: true, hidden: true, order: 0 },
+    { id: 'bot-vera', name: 'Vera', pinned: true, hidden: false, order: 1 }
   ]);
   assert.equal(selHiddenAtlas.getSelected().item.id, 'bot-vera');
 

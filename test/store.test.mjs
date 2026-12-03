@@ -14,8 +14,11 @@ const {
   deleteSection,
   findBot,
   getDataDir,
+  getDefaultBotModel,
   getSkillsDir,
+  listAvailableModels,
   loadState,
+  parseConfiguredModels,
   reorderSections,
   resetBotConversation,
   resolveAppDataDir,
@@ -192,4 +195,27 @@ test('upsertBot sanitizes bot.color against CSS injection and bot.model against 
   });
   assert.equal(valid.color, '#10B981');
   assert.equal(valid.model, 'gemini-4-hydrogen-high');
+});
+
+test('parseConfiguredModels parses JSON/CSV overrides and listAvailableModels returns Antigravity catalog without CLI', () => {
+  assert.deepEqual(
+    parseConfiguredModels(JSON.stringify([
+      { id: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)' },
+      { id: '--bad-flag', label: 'Flag Injection' },
+      'claude-opus-5-5-high'
+    ])),
+    [
+      { id: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)' },
+      { id: 'claude-opus-5-5-high', label: 'claude-opus-5-5-high' }
+    ]
+  );
+
+  assert.deepEqual(
+    parseConfiguredModels('gemini-4-neon-medium=Gemini 4 Neon (Medium), gemini-4-neon-medium=Dup, --evil=Bad'),
+    [{ id: 'gemini-4-neon-medium', label: 'Gemini 4 Neon (Medium)' }]
+  );
+
+  const models = listAvailableModels();
+  assert.ok(models.length > 0);
+  assert.ok(models.some((m) => m.id === getDefaultBotModel()));
 });

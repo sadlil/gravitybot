@@ -117,7 +117,7 @@ Every OAuth plugin CLI (like **Gmail**, **Google Calendar**, and **Google Docs**
 
 ## 5. Chat Ergonomics & Native Antigravity Cards
 
-- **Response Styles:** Bots default to **Default** (balanced speed and quality). Switch per Bot in the Details drawer—or enable **Settings → Advanced → Advanced mode** to switch per message right from the composer (**Default**, **Fast**, **Balanced**, **Deep**, **Pro**, **Light**, **Ultra-light**).
+- **Models:** Bots map directly to Antigravity models (grouped by model with inline effort pills). Switch per Bot in the Details drawer—or enable **Settings → Advanced → Advanced mode** to switch per message right from the composer.
 - **Queueing While a Bot Works:** Keep typing and sending follow-ups while a Bot is busy. Queued messages sit neatly above the composer with **Send now** and remove controls.
 - **Auto-Saved Drafts:** Unfinished messages, quote-replies, and chosen `/skills` save automatically per thread (previewed as `Draft: …` in the sidebar).
 - **Quote-Replies, Reactions & Send Key:** Hover any message to quote-reply or add an emoji reaction. If you prefer `Enter` to insert newlines, enable **Send with `⌘↵`** in **Settings → General**.

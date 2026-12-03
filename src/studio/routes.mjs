@@ -27,7 +27,9 @@ import {
   dismissBotIdea,
   exportTeamPackage,
   findBot,
+  getDefaultBotModel,
   importTeamPackage,
+  listAvailableModels,
   listComputerFiles,
   loadState,
   markThreadRead,
@@ -641,6 +643,16 @@ export function createStudioRoutes({ bootId, buildSnapshot, syncPending }) {
         expireOpenApprovals({ all: true, reason: 'Closed because Custom Rules changed' });
         return { ok: true, removed, snapshot: buildSnapshot() };
       }
+    ],
+
+    // Antigravity Models
+    [
+      'GET:/api/models',
+      async () => ({
+        ok: true,
+        models: listAvailableModels(),
+        defaultModel: getDefaultBotModel()
+      })
     ],
 
     // Antigravity Plugins (for native <plugin-card> actions inside Studio chat)

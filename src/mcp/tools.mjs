@@ -203,7 +203,7 @@ export function buildMcpTools() {
           model: {
             type: 'string',
             description:
-              'Model tier or ID ("default" resolves to fast "gemini-4-hydrogen-medium"; also supports "gemini-4-hydrogen-high", "gemini-4-hydrogen-low", "flash_lite", "flash", "pro").'
+              'Antigravity model ID (e.g. "default", "gemini-4-neon-medium", "gemini-4-hydrogen-medium", "gemini-4-hydrogen-high", "claude-opus-5-5-high", "claude-sonnet-5-5-medium"). Maps directly to models available in Antigravity.'
           },
           instructions: { type: 'string', description: 'Bot job and working instructions.' },
           antiJobs: { type: 'array', items: { type: 'string' }, description: 'Actions the Bot must never take.' },

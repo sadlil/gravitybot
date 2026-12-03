@@ -49,7 +49,7 @@ function renderDrawer(force = false) {
   if (!ui.drawerOpen) return;
   const cur = getSelected();
   if (!cur) return;
-  if (!force && $('gbDrawer')?.contains(document.activeElement)) return;
+  if (!force && ($('gbDrawer')?.contains(document.activeElement) || hasActiveSelectMenuInside($('gbDrawer')))) return;
 
   if (cur.type === 'group') {
     const g = cur.item;

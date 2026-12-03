@@ -3400,6 +3400,93 @@ body.is-standalone-computer .gb-cwin-card {
 .gb-popover-right { position-area: block-end span-inline-start; }
 .gb-popover-up { position-area: block-start span-inline-end; transform: translateY(4px) scale(0.97); }
 .gb-popover-up.gb-popover-right { position-area: block-start span-inline-start; }
+#modelMenu,
+.gb-model-popover {
+  min-width: 320px;
+  max-width: min(370px, calc(100vw - 16px));
+  max-height: min(380px, calc(100vh - 96px));
+  overflow-y: auto;
+  z-index: 9999;
+}
+.gb-model-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
+  max-width: 195px;
+  font-family: inherit;
+}
+.gb-model-trigger-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gb-model-group-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  transition: background-color 110ms ease;
+}
+.gb-model-group-row:hover {
+  background: var(--bg-hover);
+}
+.gb-model-group-row.active {
+  background: color-mix(in srgb, #3b82f6 8%, transparent);
+}
+.gb-model-group-name {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  padding: 2px 0;
+  text-align: left;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 450;
+  color: var(--text-1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.gb-model-group-row.active .gb-model-group-name {
+  color: var(--link);
+  font-weight: 550;
+}
+.gb-effort-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--bg-card);
+  flex-shrink: 0;
+}
+.gb-effort-pill {
+  border: none;
+  background: transparent;
+  color: var(--text-2);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  padding: 4px 7px;
+  border-radius: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 110ms ease, color 110ms ease;
+}
+.gb-effort-pill:hover {
+  color: var(--text-1);
+  background: var(--bg-hover);
+}
+.gb-effort-pill.active {
+  background: #3b82f6;
+  color: #ffffff;
+}
 
 .gb-popover:is(:popover-open, .\:popover-open),
 .gb-popover.is-open {

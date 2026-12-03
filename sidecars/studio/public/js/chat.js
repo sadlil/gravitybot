@@ -7,24 +7,109 @@ const JOB_OPTIONS = [
   { key: 'D', label: 'Life admin & follow-ups', prompt: 'Mostly help me with life admin & follow-ups.' }
 ];
 
-const FRIENDLY_MODELS = [
-  { id: 'default', label: 'Default', desc: 'Balanced speed & quality' },
-  { id: 'flash', label: 'Fast', desc: 'Quick everyday replies' },
-  { id: 'gemini-4-hydrogen-medium', label: 'Balanced', desc: 'Great for most tasks' },
-  { id: 'gemini-4-hydrogen-high', label: 'Deep', desc: 'Extra care for hard problems' }
-];
+const MODEL_EFFORT_ORDER = { low: 1, medium: 2, med: 2, high: 3, xhigh: 4, max: 5 };
+const MODEL_EFFORT_SHORT = { low: 'Low', medium: 'Med', high: 'High', xhigh: 'XHigh', max: 'Max' };
 
-const ADVANCED_MODELS = [
-  { id: 'pro', label: 'Pro', desc: 'Maximum reasoning depth' },
-  { id: 'gemini-4-hydrogen-low', label: 'Light', desc: 'Fast & lightweight' },
-  { id: 'flash_lite', label: 'Flash Lite', desc: 'Ultra-fast minimal replies' }
-];
+function getAvailableModels() {
+  return Array.isArray(snapshot?.availableModels) && snapshot.availableModels.length
+    ? snapshot.availableModels
+    : [];
+}
+
+function getDefaultModelLabel() {
+  const defId = snapshot?.defaultModel || 'gemini-4-hydrogen-medium';
+  const found = getAvailableModels().find((m) => m.id === defId);
+  return found ? found.label : defId;
+}
 
 function friendlyModelLabel(modelId) {
   if (!modelId || modelId === 'default' || modelId === 'auto') return 'Default';
-  const all = [...FRIENDLY_MODELS, ...ADVANCED_MODELS];
-  const found = all.find((m) => m.id === modelId);
-  return found ? found.label : 'Default';
+  const found = getAvailableModels().find((m) => m.id === modelId);
+  return found ? found.label : modelId;
+}
+
+function groupAntigravityModels(models) {
+  const groups = [];
+  const byBase = new Map();
+  for (const m of models || []) {
+    const label = String(m.label || m.id || '').trim();
+    const match = label.match(/^(.+?)\s*\(([^)]+)\)\s*$/);
+    if (match) {
+      const base = match[1].trim();
+      const variantRaw = match[2].trim();
+      const key = variantRaw.toLowerCase();
+      let grp = byBase.get(base);
+      if (!grp) {
+        grp = { base, variants: [] };
+        byBase.set(base, grp);
+        groups.push(grp);
+      }
+      grp.variants.push({
+        id: m.id,
+        label,
+        variant: MODEL_EFFORT_SHORT[key] || variantRaw,
+        rank: MODEL_EFFORT_ORDER[key] || 99
+      });
+    } else {
+      groups.push({ base: label || m.id, id: m.id, variants: [] });
+    }
+  }
+  for (const grp of groups) {
+    if (grp.variants.length > 1 && grp.variants.every((v) => v.rank < 99)) {
+      grp.variants.sort((a, b) => a.rank - b.rank);
+    }
+  }
+  return groups;
+}
+
+function renderGroupedModelMenuHtml(activeId) {
+  const models = getAvailableModels();
+  const groups = groupAntigravityModels(models);
+
+  const renderFlatOpt = (id, label, sub = '') => `
+    <button type="button" class="gb-menu-item ${activeId === id ? 'active' : ''}" data-pick-model="${esc(id)}">
+      <div style="display:flex;flex-direction:column;gap:1px;min-width:0">
+        <span>${esc(label)}</span>
+        ${sub ? `<span class="gb-menu-sub">${esc(sub)}</span>` : ''}
+      </div>
+      ${activeId === id ? iconSvg('check', 13) : ''}
+    </button>
+  `;
+
+  const parts = [renderFlatOpt('default', 'Default', getDefaultModelLabel())];
+  if (groups.length) {
+    parts.push('<div class="gb-menu-sep"></div><div class="gb-menu-heading">Antigravity models</div>');
+    for (const grp of groups) {
+      if (grp.variants.length > 1) {
+        const isGroupActive = grp.variants.some((v) => v.id === activeId);
+        const defaultVariant = grp.variants.find((v) => v.rank === 2) || grp.variants[0];
+        parts.push(`
+          <div class="gb-model-group-row ${isGroupActive ? 'active' : ''}">
+            <button type="button" class="gb-model-group-name" data-pick-model="${esc(defaultVariant.id)}" title="${esc(defaultVariant.label)}">${esc(grp.base)}</button>
+            <div class="gb-effort-pills" role="group" aria-label="${esc(grp.base)} options">
+              ${grp.variants
+                .map(
+                  (v) =>
+                    `<button type="button" class="gb-effort-pill ${activeId === v.id ? 'active' : ''}" data-pick-model="${esc(v.id)}" title="${esc(v.label)}" aria-pressed="${activeId === v.id ? 'true' : 'false'}">${esc(v.variant)}</button>`
+                )
+                .join('')}
+            </div>
+          </div>
+        `);
+      } else if (grp.variants.length === 1) {
+        const v = grp.variants[0];
+        parts.push(renderFlatOpt(v.id, v.label));
+      } else {
+        parts.push(renderFlatOpt(grp.id, grp.base));
+      }
+    }
+  }
+  if (activeId && activeId !== 'default' && !models.some((m) => m.id === activeId)) {
+    parts.push('<div class="gb-menu-sep"></div>');
+    parts.push(renderFlatOpt(activeId, activeId, 'Current setting'));
+  }
+
+  return parts.join('');
 }
 
 function getEffectiveModelForThread(cur = getSelected()) {
@@ -141,21 +226,7 @@ function renderModelMenu(cur) {
   const menu = $('modelMenu');
   if (!menu || !cur) return;
   const activeId = getEffectiveModelForThread(cur);
-  const isAdvanced = snapshot?.settings?.interfaceMode === 'advanced';
-
-  const renderOpt = (m) => `
-    <button type="button" class="gb-menu-item ${activeId === m.id ? 'active' : ''}" data-pick-model="${esc(m.id)}">
-      <div style="display:flex;flex-direction:column;gap:1px;min-width:0">
-        <span>${esc(m.label)}</span>
-        <span class="gb-menu-sub">${esc(m.desc)}</span>
-      </div>
-      ${activeId === m.id ? iconSvg('check', 13) : ''}
-    </button>
-  `;
-
-  menu.innerHTML =
-    FRIENDLY_MODELS.map(renderOpt).join('') +
-    (isAdvanced ? `<div class="gb-menu-sep"></div><div class="gb-menu-heading">More models</div>${ADVANCED_MODELS.map(renderOpt).join('')}` : '');
+  menu.innerHTML = renderGroupedModelMenuHtml(activeId);
 }
 
 function renderChatHead() {

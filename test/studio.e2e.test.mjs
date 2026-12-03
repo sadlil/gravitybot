@@ -246,7 +246,23 @@ test('Studio HTTP API E2E: sections, pinned highlights, editing, chat onboarding
     const { data: promptPrev } = await get(`/api/bots/prompt-preview?botId=${created.bot.id}`);
     assert.ok(promptPrev.preview.sections.length >= 6);
 
-    // 7c. Advanced mode, global rules, section memory, dry-run reset preview, and model override
+    // 7c. Advanced mode, global rules, section memory, dry-run reset preview, and direct Antigravity models
+    const { data: modelsRes } = await get('/api/models');
+    assert.equal(modelsRes.ok, true);
+    assert.ok(Array.isArray(modelsRes.models) && modelsRes.models.length > 0);
+    assert.ok(modelsRes.models.some((m) => m.id === 'gemini-4-neon-medium' && m.label === 'Gemini 4 Neon (Medium)'));
+    assert.ok(modelsRes.defaultModel);
+
+    const { data: bootWithModels } = await get('/api/bootstrap');
+    assert.ok(Array.isArray(bootWithModels.availableModels) && bootWithModels.availableModels.length > 0);
+    assert.equal(bootWithModels.defaultModel, modelsRes.defaultModel);
+
+    // Ensure drawer model picker references top-level getActiveBot() (not block-scoped activeBot)
+    const mainJs = readFileSync(join(process.cwd(), 'sidecars', 'studio', 'public', 'js', 'main.js'), 'utf-8');
+    const drawerModelFn = mainJs.match(/function openDrawerModelMenu[\s\S]*?^\}/m)?.[0] || '';
+    assert.ok(drawerModelFn.includes('getActiveBot()'), 'openDrawerModelMenu must use top-level getActiveBot()');
+    assert.ok(!drawerModelFn.includes('activeBot()'), 'openDrawerModelMenu must not reference block-scoped activeBot()');
+
     const { data: cfgUpd } = await post('/api/settings/update', {
       interfaceMode: 'advanced',
       everyBotRules: 'Always include runnable test commands.'
@@ -267,9 +283,9 @@ test('Studio HTTP API E2E: sections, pinned highlights, editing, chat onboarding
     const { data: modelChat } = await post('/api/chat/send', {
       threadId: created.bot.id,
       text: 'Quick status check',
-      modelOverride: 'flash'
+      modelOverride: 'claude-opus-5-5-high'
     });
-    assert.equal(modelChat.launch.model, 'flash');
+    assert.equal(modelChat.launch.model, 'claude-opus-5-5-high');
     await wait(120);
 
     // 7d. Sub-threads, QuestionCards, Group section & responderMode, 7-day timeline, and authenticated SSE live stream

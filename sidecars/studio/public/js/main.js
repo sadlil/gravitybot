@@ -128,6 +128,11 @@ function getSelected() {
   return getGroup(first.id) ? { type: 'group', item: first, bot: null } : { type: 'bot', item: first, bot: first };
 }
 
+function getActiveBot() {
+  const cur = getSelected();
+  return cur?.bot || (cur?.type === 'bot' ? cur.item : null);
+}
+
 function jumpToNamedThread(rawName) {
   const needle = String(rawName || '').trim().toLowerCase().replace(/^#/, '');
   if (!needle) return;
@@ -654,9 +659,23 @@ function bindEvents() {
       return;
     }
 
-    // Composer Model Picker
-    const pickModel = t.closest('[data-pick-model]')?.dataset.pickModel;
+    // Drawer Model Picker trigger
+    const drawerModelBtn = t.closest('#btnDrawerBotModel');
+    if (drawerModelBtn) {
+      openDrawerModelMenu(drawerModelBtn);
+      return;
+    }
+
+    // Composer & Drawer Model Picker options
+    const pickModelEl = t.closest('[data-pick-model]');
+    const pickModel = pickModelEl?.dataset.pickModel;
     if (pickModel) {
+      if (pickModelEl.closest('[data-model-picker-scope="drawer"]')) {
+        closeStyledSelectMenu({ restoreFocus: true });
+        const b = getActiveBot();
+        if (b) api('/api/bots/upsert', { id: b.id, model: pickModel || 'default' }).then(() => showToast('Model updated'));
+        return;
+      }
       hidePopoverEl($('modelMenu'));
       const cur = getSelected();
       if (cur) {
@@ -2078,9 +2097,6 @@ function bindEvents() {
     } else if (t.id === 'drawerBotSection') {
       const b = activeBot();
       if (b) api('/api/bots/upsert', { id: b.id, sectionId: t.value || null }).then(() => showToast('Section updated'));
-    } else if (t.id === 'drawerBotModel') {
-      const b = activeBot();
-      if (b) api('/api/bots/upsert', { id: b.id, model: t.value || 'default' }).then(() => showToast('Response style updated'));
     } else if (t.id === 'drawerCompMode' || t.name === 'compMode') {
       const b = activeBot();
       if (b && t.value) {
@@ -2466,6 +2482,90 @@ function closeStyledSelectMenu({ restoreFocus = false } = {}) {
   }
   el.remove();
   if (restoreFocus && select.isConnected) select.focus();
+}
+
+function openDrawerModelMenu(trigger) {
+  if (!trigger || trigger.disabled) return;
+  if (activeSelectMenu?.select === trigger) {
+    closeStyledSelectMenu({ restoreFocus: true });
+    return;
+  }
+  closeStyledSelectMenu();
+
+  const b = getActiveBot();
+  const currentModel = !b?.model || b.model === 'auto' ? 'default' : b.model;
+  const menu = document.createElement('div');
+  menu.className = 'gb-popover gb-context-menu gb-model-popover';
+  menu.dataset.modelPickerScope = 'drawer';
+  menu.setAttribute('role', 'dialog');
+  menu.setAttribute('aria-label', 'Choose model');
+  menu.innerHTML = renderGroupedModelMenuHtml(currentModel);
+
+  const host = trigger.closest('dialog') || document.body;
+  const useNativePopover = typeof menu.showPopover === 'function';
+  if (useNativePopover) {
+    menu.setAttribute('popover', 'manual');
+    host.appendChild(menu);
+    try {
+      menu.showPopover();
+    } catch {
+      menu.classList.add('is-open');
+    }
+  } else {
+    host.appendChild(menu);
+    menu.classList.add('is-open');
+  }
+
+  trigger.classList.add('is-menu-open');
+
+  const rect = trigger.getBoundingClientRect();
+  const menuRect = menu.getBoundingClientRect();
+  const gap = 4;
+  const pad = 8;
+
+  let left = rect.right - menuRect.width;
+  left = Math.max(pad, Math.min(left, window.innerWidth - menuRect.width - pad));
+
+  let top = rect.bottom + gap;
+  if (top + menuRect.height > window.innerHeight - pad && rect.top - gap - menuRect.height >= pad) {
+    top = rect.top - gap - menuRect.height;
+  } else if (top + menuRect.height > window.innerHeight - pad) {
+    top = Math.max(pad, window.innerHeight - menuRect.height - pad);
+  }
+  menu.style.left = `${Math.round(left)}px`;
+  menu.style.top = `${Math.round(top)}px`;
+
+  const onDocPointerDown = (ev) => {
+    if (menu.contains(ev.target) || trigger.contains(ev.target)) return;
+    closeStyledSelectMenu();
+  };
+  const onKeyDown = (ev) => {
+    if (ev.key === 'Escape') {
+      ev.preventDefault();
+      ev.stopPropagation();
+      closeStyledSelectMenu({ restoreFocus: true });
+    }
+  };
+  const onResizeOrScroll = (ev) => {
+    if (ev.type === 'scroll' && menu.contains(ev.target)) return;
+    closeStyledSelectMenu();
+  };
+
+  document.addEventListener('pointerdown', onDocPointerDown, true);
+  menu.addEventListener('keydown', onKeyDown);
+  window.addEventListener('resize', onResizeOrScroll);
+  window.addEventListener('scroll', onResizeOrScroll, true);
+
+  activeSelectMenu = {
+    el: menu,
+    select: trigger,
+    cleanup() {
+      document.removeEventListener('pointerdown', onDocPointerDown, true);
+      menu.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('resize', onResizeOrScroll);
+      window.removeEventListener('scroll', onResizeOrScroll, true);
+    }
+  };
 }
 
 function openStyledSelectMenu(select) {

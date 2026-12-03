@@ -296,16 +296,10 @@ function renderDrawer(force = false) {
             </label>
           </div>
           <div class="gb-nav-row">
-            <label for="drawerBotModel">Response style</label>
-            <select id="drawerBotModel" class="gb-nav-select">
-              <option value="default" ${!bot.model || bot.model === 'default' || bot.model === 'auto' ? 'selected' : ''}>Default</option>
-              <option value="flash" ${bot.model === 'flash' ? 'selected' : ''}>Fast</option>
-              <option value="gemini-4-hydrogen-medium" ${bot.model === 'gemini-4-hydrogen-medium' ? 'selected' : ''}>Balanced</option>
-              <option value="gemini-4-hydrogen-high" ${bot.model === 'gemini-4-hydrogen-high' ? 'selected' : ''}>Deep</option>
-              <option value="pro" ${bot.model === 'pro' ? 'selected' : ''}>Pro</option>
-              <option value="gemini-4-hydrogen-low" ${bot.model === 'gemini-4-hydrogen-low' ? 'selected' : ''}>Light</option>
-              <option value="flash_lite" ${bot.model === 'flash_lite' ? 'selected' : ''}>Ultra-light</option>
-            </select>
+            <label for="btnDrawerBotModel">Model</label>
+            <button type="button" id="btnDrawerBotModel" class="gb-nav-select gb-model-trigger" title="${esc(friendlyModelLabel(bot.model))}" aria-haspopup="dialog">
+              <span class="gb-model-trigger-label">${esc(friendlyModelLabel(bot.model))}</span>
+            </button>
           </div>
           <div class="gb-nav-row">
             <label for="drawerBotSection">Section</label>

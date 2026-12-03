@@ -857,7 +857,7 @@ function renderSettingsDlg() {
           <div class="gb-nav-row">
             <div class="gb-nav-row-meta">
               <label for="chkAdvancedMode" class="gb-nav-row-title">Advanced mode</label>
-              <span class="gb-nav-row-sub">Show response style picker in composer, prompt size &amp; version history</span>
+              <span class="gb-nav-row-sub">Show model picker in composer, prompt size &amp; version history</span>
             </div>
             <label class="gb-switch">
               <input type="checkbox" id="chkAdvancedMode" ${isAdv ? 'checked' : ''} />

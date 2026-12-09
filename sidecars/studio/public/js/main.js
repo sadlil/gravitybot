@@ -1575,6 +1575,15 @@ function bindEvents() {
     if (t.closest('#btnSettingsOpenRoutines')) { closeDlg('dlgSettings'); openRoutinesHubDlg(); return; }
     if (t.closest('#btnSettingsOpenPackage')) { closeDlg('dlgSettings'); openPackageDlg(); return; }
     if (t.closest('#btnOpenShortcuts')) { closeDlg('dlgSettings'); openShortcutsDlg(); return; }
+    if (t.closest('#btnStudioSignOut')) {
+      fetch('/api/auth/logout', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}'
+      }).finally(() => window.location.reload());
+      return;
+    }
 
     // Palette
     const palItem = t.closest('[data-pal-idx]');
@@ -2735,13 +2744,78 @@ document.addEventListener('keydown', (ev) => {
   }
 });
 
+let liveSyncStarted = false;
+
+function startLiveSync() {
+  if (liveSyncStarted) return;
+  liveSyncStarted = true;
+  connectLiveEvents();
+  setInterval(() => poll(), 2500);
+  setInterval(() => syncMiniComputerViewports({ fresh: true }), 1800);
+}
+
+function showAuthGate(errMsg = '') {
+  const gate = $('gbAuthGate');
+  const errEl = $('authGateError');
+  const input = $('authTokenInput');
+  if (!gate) return;
+  gate.hidden = false;
+  if (errEl) {
+    errEl.textContent = String(errMsg || '');
+    errEl.hidden = !errMsg;
+  }
+  setTimeout(() => input?.focus(), 0);
+}
+
+$('formAuthUnlock')?.addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const input = $('authTokenInput');
+  const btn = $('btnAuthUnlock');
+  const errEl = $('authGateError');
+  const token = String(input?.value || '').trim();
+  if (!token) {
+    showAuthGate('Access token is required.');
+    return;
+  }
+  if (errEl) {
+    errEl.textContent = '';
+    errEl.hidden = true;
+  }
+  if (btn) btn.disabled = true;
+  try {
+    const res = await fetch('/api/auth/login', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.error) {
+      showAuthGate(data.error || 'Invalid access token.');
+      return;
+    }
+    window.location.reload();
+  } catch (err) {
+    showAuthGate(err?.message || 'Could not reach GravityBot Studio.');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+});
+
 bindEvents();
 if (snapshot) {
   renderAll(true);
   maybeOpenStandaloneComputer();
+  startLiveSync();
 } else {
-  api('/api/bootstrap').then((s) => { applySnapshot(s); maybeOpenStandaloneComputer(); }).catch((err) => showToast(err.message));
+  api('/api/bootstrap')
+    .then((s) => {
+      applySnapshot(s);
+      maybeOpenStandaloneComputer();
+      startLiveSync();
+    })
+    .catch((err) => {
+      if (err?.status === 401) showAuthGate();
+      else showToast(err.message);
+    });
 }
-connectLiveEvents();
-setInterval(() => poll(), 2500);
-setInterval(() => syncMiniComputerViewports({ fresh: true }), 1800);

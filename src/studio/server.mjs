@@ -49,6 +49,11 @@ import { createStudioRoutes } from './routes.mjs';
 
 const SERVER_BOOT_ID = Date.now().toString(36);
 export const MIN_LAN_TOKEN_LENGTH = 32;
+const SESSION_COOKIE_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
+
+function buildSessionCookieHeader(cookieName, cookieVal, { isTls = false, maxAge = SESSION_COOKIE_MAX_AGE_SECONDS } = {}) {
+  return `${cookieName}=${cookieVal}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${isTls ? '; Secure' : ''}`;
+}
 
 function safeTokenCompare(a, b) {
   const strA = typeof a === 'string' ? a : '';
@@ -639,6 +644,26 @@ export function createStudioServer({
         }
       }
 
+      if (method === 'POST' && urlObj.pathname === '/api/auth/login') {
+        const body = await readJsonBody(req, 4096);
+        const candidateToken = String(body?.token || '').trim();
+        const matched = validTokens.find((candidate) => candidate && safeTokenCompare(candidateToken, candidate)) || '';
+        if (!matched) {
+          recordAuthFailure(remoteIp);
+          return sendJson(res, 401, { error: 'Invalid access token.' });
+        }
+        const cookieName = `gb_studio_s_${listenerTag}_${boundPort}`;
+        const cookieVal = deriveSessionCookieValue(boundPort, listenerTag, matched);
+        res.setHeader('Set-Cookie', buildSessionCookieHeader(cookieName, cookieVal, { isTls }));
+        return sendJson(res, 200, { ok: true });
+      }
+
+      if (method === 'POST' && urlObj.pathname === '/api/auth/logout') {
+        const cookieName = `gb_studio_s_${listenerTag}_${boundPort}`;
+        res.setHeader('Set-Cookie', buildSessionCookieHeader(cookieName, '', { isTls, maxAge: 0 }));
+        return sendJson(res, 200, { ok: true });
+      }
+
       const authRes = validateRequestToken(req, urlObj, method, {
         validTokens,
         allowInternalBridge,
@@ -675,7 +700,7 @@ export function createStudioServer({
           if (isAuthed && verifiedToken) {
             const cookieName = `gb_studio_s_${listenerTag}_${boundPort}`;
             const cookieVal = deriveSessionCookieValue(boundPort, listenerTag, verifiedToken);
-            headers['Set-Cookie'] = `${cookieName}=${cookieVal}; Path=/; HttpOnly; SameSite=Strict${isTls ? '; Secure' : ''}`;
+            headers['Set-Cookie'] = buildSessionCookieHeader(cookieName, cookieVal, { isTls });
           }
           res.writeHead(200, headers);
           res.end(html);

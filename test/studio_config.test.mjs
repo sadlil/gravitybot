@@ -166,12 +166,13 @@ test('createStudioServer isolates secondary LAN listener tokens, enforces Host/C
     const lanJson = await lanBoot.json();
     assert.equal(lanJson.routines.find((r) => r.id === routine.id)?.webhookKey, undefined, 'LAN bootstrap strips webhookKey');
 
-    // GET /?token=... issues HttpOnly; SameSite=Strict cookie + URL scrubber, allowing cookie-only GETs without token in URL
+    // GET /?token=... issues persistent HttpOnly; SameSite=Strict cookie + URL scrubber, allowing cookie-only GETs without token in URL
     const htmlRes = await fetch(`http://127.0.0.1:${info.lanPort}/?token=${STRONG_LAN_TOK}`);
     assert.equal(htmlRes.status, 200);
     const setCookie = htmlRes.headers.get('set-cookie') || '';
     assert.match(setCookie, /HttpOnly/i);
     assert.match(setCookie, /SameSite=Strict/i);
+    assert.match(setCookie, /Max-Age=2592000/i);
     const htmlBody = await htmlRes.text();
     assert.match(htmlBody, /window\.__STUDIO_COOKIE_AUTH__\s*=\s*true/);
     assert.match(htmlBody, /history\.replaceState/);
@@ -185,6 +186,44 @@ test('createStudioServer isolates secondary LAN listener tokens, enforces Host/C
       (await fetch(`http://127.0.0.1:${info.port}/api/version`, { headers: { Cookie: cookiePair } })).status,
       401
     );
+
+    // POST /api/auth/login validates token, issues persistent session cookie for subsequent cookie-only GET /, and POST /api/auth/logout clears it
+    const badLogin = await fetch(`http://127.0.0.1:${info.lanPort}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: 'wrong-token' })
+    });
+    assert.equal(badLogin.status, 401);
+    assert.equal(badLogin.headers.get('set-cookie'), null);
+
+    const goodLogin = await fetch(`http://127.0.0.1:${info.lanPort}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: STRONG_LAN_TOK })
+    });
+    assert.equal(goodLogin.status, 200);
+    const loginSetCookie = goodLogin.headers.get('set-cookie') || '';
+    assert.match(loginSetCookie, /HttpOnly/i);
+    assert.match(loginSetCookie, /SameSite=Strict/i);
+    assert.match(loginSetCookie, /Max-Age=2592000/i);
+    const loginCookiePair = loginSetCookie.split(';')[0];
+
+    const unlockedHtmlRes = await fetch(`http://127.0.0.1:${info.lanPort}/`, {
+      headers: { Cookie: loginCookiePair }
+    });
+    assert.equal(unlockedHtmlRes.status, 200);
+    const unlockedHtml = await unlockedHtmlRes.text();
+    assert.match(unlockedHtml, /window\.__STUDIO_COOKIE_AUTH__\s*=\s*true/);
+    assert.doesNotMatch(unlockedHtml, /window\.__INITIAL_BOOTSTRAP__\s*=\s*null;/);
+
+    const logoutRes = await fetch(`http://127.0.0.1:${info.lanPort}/api/auth/logout`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: loginCookiePair },
+      body: '{}'
+    });
+    assert.equal(logoutRes.status, 200);
+    const logoutSetCookie = logoutRes.headers.get('set-cookie') || '';
+    assert.match(logoutSetCookie, /Max-Age=0/i);
 
     // CORS admits configured allowedOrigins, blocks DNS-rebinding Host headers with 403, and omits CORS on unknown Origins
     const allowedCors = await rawHttpGet({

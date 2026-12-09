@@ -3511,6 +3511,61 @@ body.is-standalone-computer .gb-cwin-card {
 .gb-select-popover .gb-select-check { flex-shrink: 0; color: var(--link); opacity: 0; }
 .gb-select-popover .gb-menu-item.active .gb-select-check { opacity: 1; }
 
+.gb-auth-gate[hidden] { display: none; }
+.gb-auth-gate {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: var(--bg-app);
+}
+.gb-auth-card {
+  width: min(380px, calc(100vw - 32px));
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
+  padding: 24px;
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.gb-auth-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.gb-auth-logo {
+  flex-shrink: 0;
+  border-radius: 8px;
+}
+.gb-auth-title {
+  margin: 0;
+  font-size: 16.5px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+.gb-auth-sub {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--text-2);
+  line-height: 1.4;
+}
+.gb-auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.gb-auth-error[hidden] { display: none; }
+.gb-auth-error {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--danger);
+}
+
 .gb-menu-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 32px; padding: 6px 10px; border-radius: 8px; border: none; background: transparent; color: var(--text-1); font-size: 13.5px; text-align: left; }
 .gb-menu-item:hover { background: var(--bg-hover); }
 .gb-menu-item.danger { color: var(--danger); }

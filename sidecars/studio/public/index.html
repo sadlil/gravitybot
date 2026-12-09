@@ -536,6 +536,32 @@
       </div>
     </dialog>
 
+    <!-- STANDALONE UNLOCK / SIGN-IN OVERLAY -->
+    <div class="gb-auth-gate" id="gbAuthGate" hidden>
+      <div class="gb-auth-card" role="dialog" aria-modal="true" aria-labelledby="gbAuthTitle">
+        <div class="gb-auth-head">
+          <img src="/logo.svg" alt="" class="gb-auth-logo" width="32" height="32" />
+          <div>
+            <h1 class="gb-auth-title" id="gbAuthTitle">Unlock GravityBot Studio</h1>
+            <p class="gb-auth-sub">Enter your Studio access token to unlock this browser.</p>
+          </div>
+        </div>
+        <form id="formAuthUnlock" class="gb-auth-form">
+          <label for="authTokenInput" class="visually-hidden">Access token</label>
+          <input
+            type="password"
+            id="authTokenInput"
+            class="gb-input"
+            autocomplete="current-password"
+            placeholder="Access token…"
+            required
+          />
+          <p class="gb-auth-error" id="authGateError" hidden></p>
+          <button type="submit" class="gb-btn gb-btn-primary" id="btnAuthUnlock">Unlock</button>
+        </form>
+      </div>
+    </div>
+
     <!-- __GRAVITYBOT_INLINE_BUNDLE__ -->
   </body>
 </html>

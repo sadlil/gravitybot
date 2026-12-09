@@ -829,7 +829,7 @@ class BotBrowserSession {
       try { origin = new URL(info.url).origin; } catch {}
       takeoverCard = createTakeoverCard({
         botId: this.botId,
-        threadId: threadId || this.botId,
+        threadId: threadId || null,
         conversationId,
         kind: takeoverKind,
         origin,

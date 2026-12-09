@@ -13,10 +13,12 @@ test.after(async () => {
 });
 
 const {
+  bindConversation,
   compileBotPrompt,
   configureBotComputer,
   copyComputerFile,
   createBotSubthread,
+  createTakeoverCard,
   deleteComputerFile,
   flushStagedFilesToConversation,
   getBotComputerDir,
@@ -29,6 +31,7 @@ const {
   stageComputerFileForBrowser,
   undoConfigReceipt,
   upsertBot,
+  upsertGroup,
   writeComputerFile
 } = await import('../src/store/index.mjs');
 const { createApprovalCard, decideApproval, evaluateToolCall } = await import('../src/approvals/index.mjs');
@@ -998,4 +1001,65 @@ test('validateBrowserUrl blocks .local/.lan/.home.arpa suffixes and mapped-IPv6 
   );
   const okUrl = await assertSafeResolvedHost('https://public.example.com/', { lookupFn: async () => [{ address: '93.184.216.34' }] });
   assert.equal(okUrl, 'https://public.example.com/');
+});
+
+test('createTakeoverCard routes sign-in takeovers to originating subthread or group chat via conversation binding', async () => {
+  const { result: bot } = upsertBot({ name: 'SubthreadBrowserBot', instructions: 'Check portals.' });
+  const { result: peer } = upsertBot({ name: 'GroupPeerBot' });
+  const { result: subthread } = createBotSubthread({ botId: bot.id, title: '#aladdin.ie' });
+  const { result: group } = upsertGroup({ name: 'Portal Group', memberIds: [bot.id, peer.id] });
+
+  const subConvId = 'sub-takeover-conv-1111-2222-3333';
+  bindConversation(subConvId, { botId: bot.id, subthreadId: subthread.id, kind: 'subthread' });
+
+  const mainMsgsBefore = loadState().bots.find((b) => b.id === bot.id).messages.length;
+
+  // Sign-in wall opened without explicit threadId should route via conversationId binding to the subthread
+  const { result: subCard } = createTakeoverCard({
+    botId: bot.id,
+    threadId: null,
+    conversationId: subConvId,
+    kind: 'signin',
+    origin: 'https://www.aladdin.ie',
+    url: 'https://www.aladdin.ie/signin.html'
+  });
+  assert.equal(subCard.threadId, subthread.id);
+
+  const afterSub = loadState();
+  const updatedBot = afterSub.bots.find((b) => b.id === bot.id);
+  const updatedSub = updatedBot.subthreads.find((s) => s.id === subthread.id);
+  assert.equal(updatedBot.messages.length, mainMsgsBefore, 'Main chat must not receive subthread takeover card');
+  assert.equal(updatedSub.messages.some((m) => m.role === 'takeover' && m.takeoverId === subCard.id), true);
+  assert.equal(updatedSub.unreadCount >= 1, true);
+
+  // bot_browser MCP tool resolves threadId without failing on subthread-bound conversationId
+  const browserTool = buildMcpTools().find((t) => t.name === 'bot_browser');
+  const mcpRes = await browserTool.handler(
+    { botId: bot.id, action: 'open', url: 'https://example.com' },
+    { conversationId: subConvId, authenticatedConversationId: subConvId }
+  );
+  assert.equal(mcpRes.ok, true);
+
+  // Group-bound conversation without explicit threadId routes takeover card to the group thread
+  const grpConvId = 'grp-takeover-conv-4444-5555-6666';
+  bindConversation(grpConvId, { botId: bot.id, groupId: group.id, kind: 'group' });
+
+  const { result: grpCard } = createTakeoverCard({
+    botId: bot.id,
+    threadId: null,
+    conversationId: grpConvId,
+    kind: 'captcha',
+    origin: 'https://accounts.example.com',
+    url: 'https://accounts.example.com/challenge'
+  });
+  assert.equal(grpCard.threadId, group.id);
+
+  const afterGrp = loadState();
+  const updatedGrp = afterGrp.groups.find((g) => g.id === group.id);
+  assert.equal(updatedGrp.messages.some((m) => m.role === 'takeover' && m.takeoverId === grpCard.id), true);
+  assert.equal(updatedGrp.unreadCount >= 1, true);
+  assert.equal(
+    afterGrp.bots.find((b) => b.id === bot.id).messages.some((m) => m.role === 'takeover' && m.takeoverId === grpCard.id),
+    true
+  );
 });

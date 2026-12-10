@@ -7,13 +7,17 @@
 
 # GravityBot
 
-**Persistent AI teammates inside Antigravity — organized like contacts, connected to your tools, built for real work.**
+**Persistent AI teammates as an [Antigravity App](https://antigravity.google/product/antigravity-2/) [Plugin](https://antigravity.google/docs/plugins/) — organized like contacts, connected to your tools, built for real work.**
 
-[Install](#install) · [Walkthrough](#see-studio-in-action) · [Features](#everything-you-can-do) · [Shortcuts](#keyboard-shortcuts) · [User Guide](docs/USER_GUIDE.md)
+[Install](#install) · [Walkthrough](#see-studio-in-action) · [Features](#what-gravitybot-can-do) · [Shortcuts](#keyboard-shortcuts) · [User Guide](docs/user_guide.md) · [Authors](#authors)
 
 ---
 
-GravityBot turns Antigravity into a calm, persistent team studio. Instead of repeating your preferences in disposable chats, you build a roster of teammates—each with its own role, response style, memory, reusable `/skills`, schedules, safety guardrails, and dedicated Bot Computer—while sharing your connected Antigravity services (Gmail, Google Calendar, GitHub, Figma, and MCP servers) across 1:1 chats and multi-Bot Group Rooms.
+> **Disclaimer:** This is a personal project developed on personal time using publicly available knowledge. The views, code, and opinions expressed here are our own and do not represent, and are not endorsed by, our past, current, or future employers.
+
+---
+
+GravityBot turns [Antigravity App v2.0](https://antigravity.google/product/antigravity-2/) into a calm team workspace. Instead of repeating your rules in one-off chats, you build a roster of teammates that remember your style, use your connected tools, run on schedules, and work safely inside their own Bot Computer.
 
 ![GravityBot Studio workspace showing pinned teammates, collapsible sections, Connectors status badge, directional handoff pills, scheduled receipt card, and inline Auto-Review approval card](docs/screenshots/hero.png)
 
@@ -21,93 +25,102 @@ GravityBot turns Antigravity into a calm, persistent team studio. Instead of rep
 
 ## Install
 
-GravityBot has zero external runtime dependencies—just Node.js and Antigravity.
+> - **Antigravity 2.0 Plugin Only:** GravityBot is built as an **[Antigravity 2.0](https://antigravity.google/product/antigravity-2/) [Plugin](https://antigravity.google/docs/plugins/)** (Desktop App). It is **not** compatible with [Antigravity IDE](https://antigravity.google/product/antigravity-ide/).
+> - **Node.js Required at Runtime:** You must have **[Node.js](https://nodejs.org/)** installed with `node` available on your `PATH`.
+> - GravityBot has **zero external npm dependencies**, so `npm` is not needed to install or run the plugin.
 
-### Option 1: Antigravity CLI (Recommended)
+### Option 1: Antigravity CLI (`agy`) (Recommended if Installed)
 
-Install directly from GitHub in one command:
-
-```bash
-agy plugin install https://github.com/sadlil/gravitybot
-```
-
-Already cloned the repo locally? Install from the directory (or run `/plugin install ./gravitybot` inside an interactive `agy` session):
+Install directly from GitHub:
 
 ```bash
-agy plugin install ./gravitybot
+$ agy plugin install https://github.com/sadlil/gravitybot
 ```
 
-Antigravity validates the manifest, installs all components, and loads GravityBot automatically—no restart needed.
-
-### Option 2: Built-in Installer (No `agy` CLI Required)
-
-If you use the Antigravity App or IDE without the `agy` CLI in your `PATH`, clone the repository and run the built-in installer:
+Or install from a local clone (you can also run `/plugin install ./gravitybot` inside an interactive `agy` session):
 
 ```bash
-git clone https://github.com/sadlil/gravitybot.git
-cd gravitybot
-npm run install-plugin
+$ git clone https://github.com/sadlil/gravitybot.git
+$ agy plugin install ./gravitybot
 ```
 
-`npm run install-plugin` delegates to `agy plugin install` when available and otherwise copies a clean, self-contained plugin bundle into `~/.gemini/config/plugins/gravitybot`.
+Antigravity checks the plugin, installs its files, and loads GravityBot right away. No restart needed.
 
-> [!TIP]
-> **Contributing or hacking on GravityBot?** Run `npm run install-plugin -- --link` so Antigravity loads directly from your working tree without copying files on each edit.
+### Option 2: Antigravity 2.0 App Only (No `agy` CLI Needed)
+
+If you only have the [Antigravity 2.0](https://antigravity.google/product/antigravity-2/) Desktop App installed (without `agy` in your `PATH`), install GravityBot directly into Antigravity's global plugins directory (`~/.gemini/config/plugins/gravitybot`) using any of these methods:
+
+- **Clone directly into the plugins folder:**
+
+  ```bash
+  $ git clone https://github.com/sadlil/gravitybot.git ~/.gemini/config/plugins/gravitybot
+  ```
+
+- **Or ask Antigravity 2.0 in chat:** Open a new chat in Antigravity 2.0 and ask:
+  > "Install the GravityBot plugin by cloning `https://github.com/sadlil/gravitybot` into `~/.gemini/config/plugins/gravitybot`."
+
+<br>
+Antigravity 2.0 automatically discovers the plugin under **Plugins** — no restart needed.
+
+### Option 3: Built-in Installer & Contributor Mode
+
+From a local clone, you can also run the built-in Node installer (`npm run install-plugin` works as an optional alias):
+
+```bash
+$ git clone https://github.com/sadlil/gravitybot.git
+$ cd gravitybot
+$ node bin/gravitybot.mjs install
+```
 
 ### Verify, Update & Uninstall
 
 ```bash
-# Verify the plugin is installed and enabled
-agy plugin list
+# Uninstall cleanly (keeps your saved data in PLUGIN_DATA)
+$ agy plugin uninstall gravitybot
 
-# Update to the latest version (your Bots, memories, skills, and Drives stay intact in PLUGIN_DATA)
-agy plugin install https://github.com/sadlil/gravitybot
-# or, from a local clone:
-git pull && npm run install-plugin
-
-# Uninstall cleanly (preserves your team data in PLUGIN_DATA)
-agy plugin uninstall gravitybot
 # or:
-npm run uninstall-plugin
+$ node bin/gravitybot.mjs uninstall
 ```
 
-### Open GravityBot Studio & Hatch Your First Teammate
+You can also disable or uninstall GravityBot anytime from **Plugins** in the Antigravity 2.0 app (your saved data in `PLUGIN_DATA` is preserved).
 
-Once installed, GravityBot appears under **Customizations → Installed** in Antigravity and runs natively inside the Antigravity App from any surface:
+### Open Studio & Meet Your First Teammate
 
+Once installed, GravityBot shows up under **Plugins** in the Antigravity 2.0 Left Sidebar. Open it from:
+
+- **Left Sidebar → Plugins → GravityBot**
 - **Aux Pane (`+` menu):** **GravityBot**
-- **Left Sidebar:** **GravityBot**
 - **Any Antigravity chat:** `[Open GravityBot Studio](sidecar://gravitybot/studio/)`
 
-![GravityBot installed as a native Antigravity plugin under Customizations > Installed and running live inside the Antigravity Aux Pane](docs/screenshots/antigravity-plugin.png)
+![GravityBot running natively inside Antigravity 2.0 under Plugins in the Left Sidebar, showing pinned teammates, collapsible sections, Connectors popover, and a live Daily Briefing](docs/screenshots/antigravity-plugin.jpg)
 
-Then start right away with your built-in **Atlas** (*Chief of Staff*) teammate—or grow your roster however feels most natural:
+On first launch, **Atlas** (_Chief of Staff_) is ready with a read-only daily **Morning Briefing** at 9:00 AM. When you pin teammates, Studio opens straight to your first pinned Bot. You can also:
 
-- **Chat with Atlas right away:** On first open, **Atlas** is ready to help prioritize work and comes with a read-only daily **Morning Briefing** schedule (9:00 AM).
-- **Start fresh (`⌘N`):** Pick an icon and accent color, name a new Bot, and tell it its job right in chat.
-- **Pick a template:** Open **Bot Templates** to add one of 9 ready-made specialists—or add **Dr Eggbot** and paste rough notes to design a custom Bot for you.
-- **Ask from any chat:** Tell Antigravity *"Create a GravityBot named Vera for code reviews under Engineering"* and open Studio.
+- **Create a new Bot (`⌘N`):** Pick an icon, color, and name, then describe its job in chat.
+- **Start from a template:** Open **Bot Templates** for 9 ready-made specialists, including **Dr Eggbot** (_Bot Maker & Auditor_).
+- **Ask from any chat:** Tell Antigravity _"Create a GravityBot named Vera for code reviews under Engineering"_ and open Studio.
 
 ---
 
 ## See Studio in Action
 
-A quick tour through 1:1 chats, the Antigravity Connectors menu, native Marketplace plugin cards, 1-click Question Cards, multi-Bot Group Rooms, the Bot Computer Browser & Shell window, and Dark Mode:
+Take a quick tour through GravityBot inside Antigravity 2.0, 1:1 chats and Auto-Review, the grouped Model picker with effort pills, Marketplace plugin cards and Question Cards, live HTML mockup previews, Light Mode Group Rooms, Bot Computer folder mounts and sandboxed Shell, and the Schedules Hub:
 
 ![GravityBot Studio walkthrough recording](docs/screenshots/walkthrough.gif)
 
 ---
 
-## Everything You Can Do
+## What GravityBot Can Do
 
-### 1. Create & Shape Teammates in Seconds
+### 1. Create & Shape Teammates in Chat
 
-GravityBot opens with **Atlas** (*Chief of Staff*) ready to go—including a daily read-only **Morning Briefing**—so you can start chatting immediately without boilerplate setup. When you're ready to grow your team, click **+** (`⌘N`) to choose from 11 vector icons and 12 accent colors, or open **Bot Templates** for 9 ready-made specialists:
+Build your roster in seconds without filling out long forms:
 
-- **Dr Eggbot** (*Bot Maker & Auditor*) — Paste rough notes or a workflow idea to hatch a well-scoped Bot with guardrails, or ask it to audit your existing roster.
-- **Atlas** (*Chief of Staff*), **Vera** (*Code & PR Reviewer*), **Sentinel** (*Security & Risk Auditor*), **Pixel** (*Test & QA Verifier*), **Orion** (*Research & Architecture*), **Quill** (*Docs & Release Notes*), **Pulse** (*Incident & Triage*), and **Miso** (*Workflow & Follow-ups*).
-
-You never have to wrestle with long settings forms: just tell a Bot its focus, preferences, rules, or schedule in chat. Every change made from chat posts a compact **Config Receipt** card with a one-click **Undo** button, and every teammate syncs automatically so you can also invoke them from regular Antigravity chats outside Studio.
+- **9 Ready-Made Templates:** Add **Atlas** (_Chief of Staff_), **Vera** (_Code & PR Reviewer_), **Sentinel** (_Security & Risk Auditor_), **Pixel** (_Test & QA Verifier_), **Orion** (_Research & Architecture_), **Quill** (_Docs & Release Notes_), **Pulse** (_Incident & Triage_), **Miso** (_Workflow & Follow-ups_), or **Dr Eggbot** (_Bot Maker & Auditor_).
+- **Design Bots with Dr Eggbot:** Paste rough notes into **Dr Eggbot** to design, name, build, or audit Bots across your team.
+- **Custom Style (`⌘N`):** Choose from 11 vector icons and 12 accent colors.
+- **Train in Plain Chat:** Tell a Bot its focus, rules, or schedule right in chat. Every update posts a **Config Receipt** card with a 1-click **Undo** button.
+- **Works Everywhere:** Every Bot syncs automatically so you can also call them from regular Antigravity chats outside Studio.
 
 ![Create New Bot dialog showing icon shapes, accent colors, name, role, and optional details](docs/screenshots/create-bot.png)
 
@@ -117,24 +130,25 @@ You never have to wrestle with long settings forms: just tell a Bot its focus, p
 
 ### 2. Antigravity Connectors — Shared Across Every Bot
 
-Every service you connect in Antigravity—OAuth CLI plugins like **Gmail**, **Google Calendar**, and **Google Docs**, plus MCP servers like **GitHub** and **Figma**—works automatically for every GravityBot teammate in **all** Computer modes, including **Chat only**:
+Every tool you connect in Antigravity—OAuth CLI plugins (**Gmail**, **Google Calendar**, **Google Docs**) and MCP servers (**GitHub**, **Figma**)—works for every Bot in **all** Computer modes, including **Chat only**:
 
-- **Live Connectors Menu:** Click the plug button next to **Settings** in the sidebar footer (with a live green badge showing how many services are ready) to inspect connected accounts, trigger **Sign in** for installed plugins awaiting OAuth, or click **Enable** on disabled connectors without leaving Studio.
-- **Built-in Safety Guards:** Read-only lookups (searching mail, checking calendar free/busy, listing PRs) run smoothly without switching Computer modes, while external sends, deletes, and local file transfers remain protected by Auto-Review and strict single-command verification.
-- **Zero Secret Storage:** GravityBot reads only public plugin manifests and non-secret connection status—OAuth tokens and API keys stay strictly inside Antigravity.
+- **Live Connectors Menu:** Click the plug icon next to **Settings** in the sidebar footer to see ready services, click **Sign in** for OAuth plugins, or click **Enable** on disabled connectors.
+- **Multi-Account Ready:** Connect work and personal accounts in Antigravity and tell your Bot which one to use.
+- **Safe by Default:** Read-only lookups run smoothly in any mode. External sends, deletes, and local file moves pause for Auto-Review approval.
+- **Zero Secret Storage:** GravityBot reads only public plugin metadata and non-secret connection status. Tokens and keys stay inside Antigravity.
 
 ![Antigravity Connectors popover next to Settings showing connected Gmail, Google Calendar, Figma, GitHub, and Sign in for Google Docs](docs/screenshots/connectors.png)
 
 ---
 
-### 3. A Calm Workspace Built for Everyday Flow
+### 3. A Calm Workspace Built for Flow
 
-Designed with **Google Sans** typography and **Fira Code** code blocks, Studio stays fast and readable in Light Mode, Dark Mode, or System Theme:
+Studio uses **Google Sans** for UI text and **Fira Code** for code, with **Light**, **Dark**, and **Follow System** themes:
 
-- **Pinned Tiles & Collapsible Sections:** Pin priority Bots or Group Rooms into a 2-column grid at the top, drag and drop teammates into custom sections (with shared section notes and an optional Lead Bot), keep your exact manual order, and tuck quieter Bots under **Hidden**.
-- **Per-Bot & Mid-Chat Response Styles:** Bots run on **Default** for balanced speed and quality, or switch anytime between **Fast**, **Balanced**, **Deep**, **Pro**, **Light**, and **Ultra-light**.
-- **Smooth Messaging Ergonomics:** Queue follow-up messages while a Bot is working (with **Send now** or remove controls), switch threads without losing unfinished thoughts thanks to auto-saved drafts (`Draft: …` in the sidebar), quote-reply or react with emoji on any message, toggle **Send with `⌘↵`** in Settings, and work comfortably in narrow panes or mobile viewports.
-- **Instant Search (`⌘K`) & Find-in-Chat (`⌘F`):** Jump directly to any Bot, topic, saved skill, schedule, connector menu, or past message in a single keystroke.
+- **Pinned Tiles & Sections:** Pin top Bots or Group Rooms into a 2-column grid at the top. Drag and drop teammates into collapsible sections (with shared notes and a Lead Bot), keep your manual order, or tuck quiet Bots under **Hidden**.
+- **Antigravity Model Picker:** Pick **Default** or choose any Antigravity model—grouped with inline effort pills (`Low`, `Med`, `High`, `XHigh`) across **Gemini 4 Neon**, **Gemini 4 Carbon**, **Gemini 4 Hydrogen**, **Orchestrator**, **Claude Opus 5.5**, and **Claude Sonnet 5.5**. Set it per Bot, or switch per message in Advanced mode.
+- **Smooth Messaging:** Queue follow-up messages while a Bot works, switch threads without losing auto-saved drafts (`Draft: …`), quote-reply or add emoji reactions, and optionally toggle **Send with `⌘↵`** in Settings.
+- **Fast Search:** Press `⌘K` to jump to any Bot, topic, skill, schedule, connector, or message, or `⌘F` to search inside the current chat.
 
 ![GravityBot Dark Mode workspace showing Vera Code & PR Reviewer, live Connectors indicator, and resizable 4-tab Details drawer](docs/screenshots/bot-workspace-dark.png)
 
@@ -142,39 +156,43 @@ Designed with **Google Sans** typography and **Fira Code** code blocks, Studio s
 
 ---
 
-### 4. Native Antigravity Cards & Rich Chat
+### 4. Rich Chat & Full-Pane File Previews
 
-Bot replies render rich, interactive Antigravity elements right inside the conversation:
+Bot messages render rich interactive cards and previews right in Studio:
 
-- **Marketplace Plugin Cards:** When a Bot recommends a plugin (like Google Docs, Google Calendar, GitHub, or Figma), click **Add**, **Enable**, or **Sign in** directly on the card.
-- **Interactive Embedded Widgets:** View sandboxed HTML visualizations and interactive outputs inline with automatic Light/Dark theme syncing.
-- **Actionable Links & Rich Markdown:** Click file chips (`README.md`) to open files, jump to other teammates with `#BotName` pills, step through multi-slide carousels, and read GitHub-style callout alerts, task checklists, tables, and copyable Mermaid/code blocks.
+- **Marketplace Plugin Cards:** Click **Add**, **Enable**, or **Sign in** directly on a recommended plugin card.
+- **Interactive Widgets & Markdown:** View embedded HTML widgets synced to your theme, click `#BotName` pills, step through carousels, and read callouts, checklists, tables, and Mermaid/code blocks.
+- **Full-Pane File & HTML Mockup Preview:** Click any file chip (`README.md`, `index.html`, etc.) to open a full-pane viewer with navigation history:
+  - **Live HTML Mockups:** Test responsive layouts with **Full**, **Tablet**, and **Mobile** viewports, reload, or switch to **Code**.
+  - **Syntax-Highlighted Code:** Search inside files, toggle line wrapping, copy, or jump straight to highlighted line ranges.
+  - **Markdown, Data & Media:** View rendered Markdown, searchable CSV/TSV tables, collapsible JSON/JSONL trees, zoomable images and SVGs (with pixel grid), PDFs, audio, and video.
 
 ![Studio chat rendering clickable file chips, task checklists, Tip alert, Marketplace plugin cards, and emoji reactions](docs/screenshots/rich-chat-components.png)
 
 ---
 
-### 5. Group Rooms, Teammate Handoffs & Topics
+### 5. Group Rooms, Handoffs & Topics
 
-Bring 2 to 6 teammates into a shared **Group Room** (`⇧⌘N`) to tackle work together:
+Bring 2 to 6 teammates into one **Group Room** (`⇧⌘N`) to solve work together:
 
-- **Flexible Reply Routing:** Group Rooms default to **Everyone** so every active teammate chimes in together—or switch in Group Details to **Best match**, **Lead only**, or **@Mentions**. Type `@everyone` from the mention picker anytime to wake all active Bots in parallel.
-- **Clean Handoffs & Room Controls:** When teammates pass work to each other, Studio summarizes it in centered directional pills (`Message sent to …` / `Message received from …`). Pause or resume individual members in a room without removing them.
-- **Topics (`⌘T`) & Background Tasks:** Spin off focused side topics under any Bot so main conversations stay uncluttered, with linked progress cards connecting delegated tasks back to the origin thread.
+- **Four Reply Modes:** Start in **Everyone** (all active Bots reply) or switch in Group Details to **Best match**, **Lead only**, or **@Mentions**. Type `@everyone` anytime to wake all active Bots together.
+- **Handoffs & Member Pause:** See bot-to-bot handoffs as clean directional pills (`Message sent to …` / `Message received from …`), and pause or resume individual members without removing them.
+- **Topics (`⌘T`) & Background Tasks:** Spin off side topics under any Bot to keep main chats clean, with linked progress cards connecting delegated tasks back to the origin thread.
 
 ![Multi-Bot Group Room with Launch Crew in Everyone mode and Group Details drawer](docs/screenshots/group-chat.png)
 
 ---
 
-### 6. Bot Computers: Live Browser, Sandboxed Shell & Shared Drive
+### 6. Bot Computers: Browser, Shell, Drives & Mounted Folders
 
-Every Bot includes its own dedicated **Bot Computer** right inside Studio—giving it a live browser, an isolated shell terminal, and private + team file storage:
+Every Bot comes with its own **Bot Computer** inside Studio:
 
-- **Simple Off / Bot Computer Control:** Switch between **Off** (chat, memory, and Antigravity Connectors only) and **Bot Computer** (dedicated browser, isolated shell, and files) in the **Computer** drawer tab, or override for a single chat from the composer `+` menu.
-- **Watch Live — Browser & Shell:** When a Bot actively uses its computer, a live mini preview and **Watch** button appear right in chat. Open the resizable **Computer Window** (or pop it out into its own window) to switch between:
-  - **Browser:** Live viewport with navigation controls, URL bar, multi-tab strip, SSRF protection, and direct click/scroll/type interaction. When a site asks for login or payment, Studio pauses automatically with a **Sign-in / Payment Takeover** bar (including a masked password toggle) so you can finish sign-in and click **Done — Continue**. Once the task finishes, browser sessions and temporary frames clean up automatically.
-  - **Shell:** Live terminal view showing commands and output running inside an OS-level sandbox (macOS Seatbelt, Linux `bwrap`, or Windows restricted shell) confined strictly to the Bot's workspace.
-- **Private Bot Drive & Shared Team Drive:** Browse each Bot's own drive or switch to **Shared** to upload files (up to 10 MB), preview text or images inline, share outputs across teammates with one click, and download results.
+- **Simple On / Off Switch:** Pick **Off** (_Chat only_) or **Bot Computer** (_browser, sandboxed shell, and files_) in the **Computer** tab, or override per chat from the composer `+` menu.
+- **Watch Live (`Browser` & `Shell`):** Click **Watch** in chat (or **Open** in the Computer tab) to open or pop out the Computer Window:
+  - **Browser:** Dedicated headless Chrome CDP browser with multi-tab strip, address bar, click/scroll/type control, and SSRF protection. If a site needs a login or payment, Studio pauses with a **Sign-in / Payment Takeover** bar so you can finish it and click **Done — Continue**. Browsers and temp frames clean up when done.
+  - **Shell:** OS-level sandbox (**macOS Seatbelt**, **Linux `bwrap`** with `systemd-resolved` DNS support, or **Windows** restricted shell) confined to the Bot's allowed workspace.
+- **Private & Shared Drives:** Browse the Bot's private drive or **Shared** team drive to upload files (up to 10 MB), preview text or images, share across teammates, and download outputs.
+- **Per-Bot Mounted Folders:** Mount up to 20 extra local host folders into a Bot's sandbox as **Read-write (`RW`)** or **Read-only (`RO`)**. Sensitive system and credential folders (`~/.ssh`, `~/.aws`, `~/.gemini`, `/etc`, `/usr`, etc.) stay strictly blocked, symlink escapes are prevented, and adding or upgrading mounts asks for your approval.
 
 ![Bot Details Computer tab showing Off and Bot Computer selector, Private and Shared Drive browser, and inline file preview](docs/screenshots/computer-drawer.png)
 
@@ -184,14 +202,14 @@ Every Bot includes its own dedicated **Bot Computer** right inside Studio—givi
 
 ---
 
-### 7. Three-Tier Memory, Reusable `/skills` & Library
+### 7. Three-Tier Memory, `/skills` & Library
 
-GravityBot remembers context at the right scope without cluttering prompts:
+Keep context organized without bloating every prompt:
 
-- **Private Bot Memory:** Pin key preferences and rules, organize notes with topics or expiration dates, and review preferences your Bot spotted in **Noticed** (*Remember* or *Skip*—nothing unreviewed is used until you approve).
-- **Section & Workspace Knowledge:** Store team decisions and conventions per Section, or workspace-wide facts and standing guidelines in **Settings → Knowledge**.
-- **Automatic Privacy & Hygiene:** Sensitive tokens and credentials are automatically scrubbed before saving. Use **Organize memory** to extract preferences, tidy stale notes, or undo memory changes anytime.
-- **Reusable `/skills` & Library:** Turn repeatable checklists into saved skills—toggle them per Bot in **Library**, run them with one click (**Run**), pick them from the composer `+` menu, or invoke `/<skill-name>` in chat. Enable **Advanced mode** in Settings to also inspect a Bot's compiled **Prompt size** and restore **Previous versions** of a Bot's profile.
+- **Private Bot Memory:** Pin core preferences and rules, tag notes by topic or expiration date, and review new items your Bot spotted in **Noticed** (_Remember_ or _Skip_).
+- **Section & Workspace Knowledge:** Save team notes per Section, or workspace-wide facts in **Settings → Knowledge**.
+- **Privacy & Tidy Tools:** Secrets and tokens are scrubbed before saving. Use **Organize memory** to extract preferences, clean duplicates, or **Undo** changes.
+- **Reusable `/skills` & Library:** Save repeatable checklists as skills (`SKILL.md`), toggle them per Bot in **Library**, run them with **Run** or `/<skill-name>`, and—in **Advanced mode**—inspect **Prompt size** or restore **Previous versions** of a Bot.
 
 ![Bot Details Memory tab showing pinned rules, remembered notes, quick add, and Organize memory](docs/screenshots/memory-panel.png)
 
@@ -201,11 +219,11 @@ GravityBot remembers context at the right scope without cluttering prompts:
 
 ### 8. Safety, Auto-Review & 1-Click Question Cards
 
-You stay in control of every impactful action without slowing down routine work:
+Stay in charge of risky actions without slowing down daily work:
 
-- **Inline Auto-Review Approvals:** Destructive deletes, force pushes, deploys, credential edits, and external sends pause automatically with an inline **Allow once / Always allow / Don't allow** card in both 1:1 and Group rooms (critical checks like force pushes, `rm -rf`, and `.env` edits always ask per action).
-- **Hard `"Never do"` & Custom Rules:** Set permanent `"Never do"` guardrails per Bot, tell any Bot *"always ask before X"*, or manage workspace-wide and per-Bot **Ask / Allow** rules and inspect recent safety checks under **Settings → Safety**.
-- **1-Click Question Cards:** When a Bot needs a decision, it surfaces a structured **Question Card** with clickable options plus a quick free-text reply box.
+- **Inline Approval Cards:** Risky actions (pushes, merges, deploys, folder mount escalations, external connector sends or deletes) pause with an **Allow once / Always allow / Don't allow** card. Critical actions like `rm -rf`, force pushes, `.env`/SSH edits, and database drops always ask every time.
+- **Hard `"Never do"` & Custom Rules:** Set permanent `"Never do"` blocks per Bot, add plain-English **Ask / Allow** rules, and review **Recent safety checks** under **Settings → Safety**.
+- **1-Click Question Cards:** When a Bot needs input, it renders a clean card with clickable choices and a quick custom reply box.
 
 ![Inline Question Card and Auto-Review Approval Card in chat](docs/screenshots/approval-and-question.png)
 
@@ -215,46 +233,54 @@ You stay in control of every impactful action without slowing down routine work:
 
 ### 9. Schedules, Follow-Ups & Webhooks
 
-Open the **Schedules Hub (`⌘R`)** or ask any Bot in plain language (*"every weekday at 9am summarize open PRs"* or *"check back in 30 minutes"*):
+Open the **Schedules Hub (`⌘R`)** or ask any Bot in plain English (_"every weekday at 9am summarize open PRs"_ or _"check back in 30 minutes"_):
 
-- **All & Upcoming Views:** Toggle schedules on or off, inspect the **Upcoming** 7-day timeline, and test-run any schedule on demand.
-- **Quiet, Safe Check-Ins:** Mark recurring monitors as **Read-only** so they inspect without making edits, enable **Quiet when idle** so silent checks don't spam chat, and rely on automatic pause if a schedule hits repeated errors or needs your input.
-- **Webhook Triggers:** Kick off any Bot from CI or external scripts using an authenticated webhook link with rate limiting and one-click key rotation.
+- **All & Upcoming Views:** Toggle routines on or off, check the **Upcoming** 7-day timeline, or run a schedule on demand.
+- **Safe, Quiet Automation:** Mark monitors **Read-only** so they inspect without editing, enable **Quiet when idle** to stay silent when nothing changed, and rely on automatic pause if repeated errors happen.
+- **Webhook Triggers:** Start any Bot from CI or external scripts using a Bearer-authenticated webhook URL with rate limiting and 1-click key rotation.
 
 ![Schedules Hub listing active cron, interval, and webhook routines](docs/screenshots/schedules.png)
 
 ---
 
-### 10. Share or Import Team Playbooks (`.md`)
+### 10. Team Playbooks (`.md`) & Optional LAN Access
 
-Export any Bot, Section, or your full roster from **Settings → Advanced → Share or import team (.md)** (or a Bot's **Share** button). GravityBot produces a clean Markdown playbook you can share with teammates or commit to a repo:
-
-- Private conversations, personal memories, and webhook keys are **never** exported.
-- Imported schedules always arrive **paused** so you can review them before turning them on.
+- **Share or Back Up Teams (`.md`):** Export a Bot, Section, or full roster from **Settings → Advanced → Share or import team (.md)** (or a Bot's **Share** button). Private chats, personal memories, and webhook keys are never exported, and imported schedules start paused.
+- **Optional LAN Access:** Need Studio on a phone or tablet on your home network? Configure a secondary LAN listener via `studio.local.json` or `GRAVITYBOT_LAN_*` variables (with a 32+ character token, optional HTTPS TLS, HttpOnly session cookies, and local-only locks on host access and safety rule changes). See the [User Guide](docs/user_guide.md) for setup.
 
 ---
 
 ## Keyboard Shortcuts
 
-Press `⌘ /` anywhere in Studio to view the shortcuts panel:
+Press `⌘ /` anywhere in Studio to see all shortcuts:
 
-| Shortcut | Action |
-| :--- | :--- |
-| `⌘ K` | Quick Search across Bots, topics, skills, schedules, connectors, and messages |
-| `⌘ F` | Find in current conversation |
-| `⌘ N` | Create New Bot |
-| `⌘ T` | Start a new topic |
-| `⇧ ⌘ N` | Create a new Group chat |
-| `⌘ B` | Toggle left sidebar |
-| `⌘ R` | Open Schedules Hub |
-| `⌘ ⇧ I` | Toggle Bot Details drawer |
-| `⌘ ,` | Open Settings |
-| `⌘ [` / `⌘ ]` | Switch to previous / next chat |
+| Shortcut      | Action                                                                        |
+| :------------ | :---------------------------------------------------------------------------- |
+| `⌘ K`         | Quick Search across Bots, topics, skills, schedules, connectors, and messages |
+| `⌘ F`         | Find in current conversation                                                  |
+| `⌘ N`         | Create New Bot                                                                |
+| `⌘ T`         | Start a new topic                                                             |
+| `⇧ ⌘ N`       | Create a new Group chat                                                       |
+| `⌘ B`         | Toggle left sidebar                                                           |
+| `⌘ R`         | Open Schedules Hub                                                            |
+| `⌘ ⇧ I`       | Toggle Bot Details drawer                                                     |
+| `⌘ ,`         | Open Settings                                                                 |
+| `⌘ [` / `⌘ ]` | Switch to previous / next chat                                                |
 
 ---
 
 ## Learn More
 
-- **[User Guide](docs/USER_GUIDE.md)** — Installation, Antigravity Connectors, training teammates, Group Rooms, Bot Computers & Drives, `/skills`, safety rules, and team backups.
-- **[Architecture](docs/ARCHITECTURE.md)** — Storage, prompt compilation, connector discovery, sandbox boundaries, and Auto-Review policy precedence (for contributors).
-- **[MCP, HTTP API & Webhooks](docs/API_AND_WEBHOOKS.md)** — Complete MCP tool reference, Studio HTTP routes, webhook payloads, CLI commands, and environment variables.
+- **[User Guide](docs/user_guide.md)** — Step-by-step guide to installing, Connectors, training Bots, Group Rooms, Bot Computers, `/skills`, safety rules, backups, and LAN access.
+- **[Architecture](docs/architecture.md)** — How storage, prompt compilation, connectors, sandboxes, Auto-Review, and the Studio sidecar work under the hood.
+- **[MCP, HTTP API & Webhooks](docs/api_and_webhooks.md)** — All 32 MCP tools, Studio HTTP routes, webhook payloads, CLI commands, and environment variables.
+
+---
+
+## Authors
+
+**Sadlil Rhythom Kazi** — [@sadlil](https://github.com/sadlil)  
+Creator and maintainer of GravityBot.
+
+**Raihat Zaman Neloy** — [@raihatneloy](https://github.com/raihatneloy)  
+Co-author and maintainer of GravityBot.

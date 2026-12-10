@@ -284,3 +284,9 @@ Creator and maintainer of GravityBot.
 
 **Raihat Zaman Neloy** — [@raihatneloy](https://github.com/raihatneloy)  
 Co-author and maintainer of GravityBot.
+
+---
+
+## License
+
+GravityBot is released under the [MIT License](LICENSE).

@@ -753,6 +753,22 @@ function renderSettingsDlg() {
           </button>
         </div>
       </div>
+      ${
+        window.__STUDIO_COOKIE_AUTH__
+          ? `<div class="gb-panel-section">
+              <span class="gb-sec-title">Session</span>
+              <div class="gb-nav-group">
+                <div class="gb-nav-row">
+                  <div class="gb-nav-row-meta">
+                    <span class="gb-nav-row-title">Browser session</span>
+                    <span class="gb-nav-row-sub">Saved on this browser via persistent session cookie</span>
+                  </div>
+                  <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnStudioSignOut">Sign out</button>
+                </div>
+              </div>
+            </div>`
+          : ''
+      }
     `;
   } else if (tab === 'safety') {
     bodyHtml = `

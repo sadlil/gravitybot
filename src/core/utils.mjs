@@ -17,6 +17,10 @@ export function nowIso() {
   return new Date().toISOString();
 }
 
+export function sleepSync(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
 export function shortId(prefix = 'gb') {
   return `${prefix}_${Date.now().toString(36)}_${randomBytes(3).toString('hex')}`;
 }
@@ -38,13 +42,18 @@ export function toStringList(value) {
 }
 
 export function stripSelfStudioLinks(raw) {
-  return String(raw || '')
-    // Remove standalone lines whose only content is a self-referential GravityBot Studio link (with optional short lead-in like "Open:" / "Manage in:")
-    .replace(/^[ \t]*(?:(?:[-*•]\s*)?(?:open|view|manage|see)?[^.\n]{0,42}?[:\-–—]\s*)?\[[^\]]*\]\(sidecar:\/\/gravitybot\/studio\/?[^)]*\)[ \t.!]*$/gim, '')
-    // Remove inline occurrences of the self-referential Studio link
-    .replace(/[ \t]*\[[^\]]*\]\(sidecar:\/\/gravitybot\/studio\/?[^)]*\)/gi, '')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
+  return (
+    String(raw || '')
+      // Remove standalone lines whose only content is a self-referential GravityBot Studio link (with optional short lead-in like "Open:" / "Manage in:")
+      .replace(
+        /^[ \t]*(?:(?:[-*•]\s*)?(?:open|view|manage|see)?[^.\n]{0,42}?[:\-–—]\s*)?\[[^\]]*\]\(sidecar:\/\/gravitybot\/studio\/?[^)]*\)[ \t.!]*$/gim,
+        ''
+      )
+      // Remove inline occurrences of the self-referential Studio link
+      .replace(/[ \t]*\[[^\]]*\]\(sidecar:\/\/gravitybot\/studio\/?[^)]*\)/gi, '')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim()
+  );
 }
 
 export function cleanReplyText(raw) {
@@ -84,8 +93,7 @@ export function pickNextBotIdentity(existingBots = []) {
   const usedMascots = new Set((existingBots || []).map((b) => b.mascot));
 
   const name =
-    STARTER_BOT_NAMES.find((n) => !usedNames.has(n.toLowerCase())) ||
-    `Bot ${(existingBots || []).length + 1}`;
+    STARTER_BOT_NAMES.find((n) => !usedNames.has(n.toLowerCase())) || `Bot ${(existingBots || []).length + 1}`;
   const mascot =
     BOT_MASCOTS.find((m) => m !== 'crown' && m !== 'egg' && !usedMascots.has(m)) ||
     BOT_MASCOTS[(existingBots || []).length % BOT_MASCOTS.length];

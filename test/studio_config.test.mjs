@@ -95,7 +95,11 @@ test('studio.config.mjs provides safe defaults, reads env overrides, and loads s
   assert.equal(fromDataDir.lanPort, 4520);
   assert.equal(fromDataDir.lanToken, STRONG_LAN_TOK);
   if (process.platform !== 'win32') {
-    assert.equal(statSync(dataDirCfg).mode & 0o077, 0, 'Expected studio.local.json permissions to be tightened to 0600');
+    assert.equal(
+      statSync(dataDirCfg).mode & 0o077,
+      0,
+      'Expected studio.local.json permissions to be tightened to 0600'
+    );
   }
   rmSync(dataDirCfg, { force: true });
 });
@@ -164,7 +168,11 @@ test('createStudioServer isolates secondary LAN listener tokens, enforces Host/C
     const lanBoot = await fetch(`http://127.0.0.1:${info.lanPort}/api/bootstrap?token=${STRONG_LAN_TOK}`);
     assert.equal(lanBoot.status, 200);
     const lanJson = await lanBoot.json();
-    assert.equal(lanJson.routines.find((r) => r.id === routine.id)?.webhookKey, undefined, 'LAN bootstrap strips webhookKey');
+    assert.equal(
+      lanJson.routines.find((r) => r.id === routine.id)?.webhookKey,
+      undefined,
+      'LAN bootstrap strips webhookKey'
+    );
 
     // GET /?token=... issues persistent HttpOnly; SameSite=Strict cookie + URL scrubber, allowing cookie-only GETs without token in URL
     const htmlRes = await fetch(`http://127.0.0.1:${info.lanPort}/?token=${STRONG_LAN_TOK}`);
@@ -257,7 +265,10 @@ test('createStudioServer isolates secondary LAN listener tokens, enforces Host/C
         headers: { 'Content-Type': 'application/json', 'X-Sidecar-Token': STRONG_LAN_TOK },
         body: JSON.stringify(body)
       });
-    assert.equal((await lanPost('/api/computer/configure', { botId: bot.id, mode: 'host', grantHostConsent: true })).status, 403);
+    assert.equal(
+      (await lanPost('/api/computer/configure', { botId: bot.id, mode: 'host', grantHostConsent: true })).status,
+      403
+    );
     assert.equal((await lanPost('/api/computer/configure', { botId: bot.id, mountedDirs: [] })).status, 403);
     assert.equal((await lanPost('/api/settings/update', { autoReview: false })).status, 403);
     assert.equal((await lanPost('/api/rules/upsert', { description: 'all', action: 'allow' })).status, 403);

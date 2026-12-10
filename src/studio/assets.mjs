@@ -71,7 +71,13 @@ export function readStudioCss() {
   return readFileSync(join(getStudioPublicDir(), 'styles.css'), 'utf-8');
 }
 
-export function renderStudioHtml({ activeToken, embedToken = '', cookieAuth = false, initialSnapshot, preloadContent }) {
+export function renderStudioHtml({
+  activeToken,
+  embedToken = '',
+  cookieAuth = false,
+  initialSnapshot,
+  preloadContent
+}) {
   let rawHtml = readFileSync(join(getStudioPublicDir(), 'index.html'), 'utf-8');
   const css = readStudioCss();
   const appJs = bundleStudioJs();

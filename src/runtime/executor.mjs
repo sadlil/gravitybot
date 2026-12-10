@@ -167,7 +167,9 @@ export function formatAgentApiError(err, stdout = '', stderr = '') {
   if (/ANTIGRAVITY_LS_ADDRESS is not set/i.test(raw)) {
     return 'Antigravity connection unavailable — make sure GravityBot Studio is open.';
   }
-  const clean = String(raw || 'Could not reach Antigravity.').replace(/\s+/g, ' ').trim();
+  const clean = String(raw || 'Could not reach Antigravity.')
+    .replace(/\s+/g, ' ')
+    .trim();
   return clean.length > 220 ? `${clean.slice(0, 217)}…` : clean;
 }
 
@@ -178,7 +180,13 @@ export function execAgentApi(args, { timeoutMs = 15000 } = {}) {
 
     const currentConv = env.ANTIGRAVITY_CONVERSATION_ID?.trim();
     const currentProj = env.ANTIGRAVITY_PROJECT_ID?.trim();
-    if (studioProjectId && currentConv && currentProj && currentProj !== studioProjectId && args[0] === 'new-conversation') {
+    if (
+      studioProjectId &&
+      currentConv &&
+      currentProj &&
+      currentProj !== studioProjectId &&
+      args[0] === 'new-conversation'
+    ) {
       resolvePromise({
         ok: false,
         error: `GravityBot conversations are locked to the "${STUDIO_PROJECT_NAME}" project. Send this from GravityBot Studio.`
@@ -345,10 +353,14 @@ export function composeFollowUpPrompt({
   const stableChanged = Boolean(
     currentDigests &&
       ((existingBinding?.stableDigest && existingBinding.stableDigest !== currentDigests.stableDigest) ||
-        (!existingBinding?.stableDigest && existingBinding?.personaDigest && existingBinding.personaDigest !== currentDigests.personaDigest))
+        (!existingBinding?.stableDigest &&
+          existingBinding?.personaDigest &&
+          existingBinding.personaDigest !== currentDigests.personaDigest))
   );
   const volatileChanged = Boolean(
-    currentDigests && existingBinding?.volatileDigest && existingBinding.volatileDigest !== currentDigests.volatileDigest
+    currentDigests &&
+      existingBinding?.volatileDigest &&
+      existingBinding.volatileDigest !== currentDigests.volatileDigest
   );
 
   const contextBlocks = [];
@@ -728,9 +740,7 @@ function isBindingActiveForThread(state, conversationId, binding) {
     return Boolean(st?.type === 'subthread' && st.thread.activeConversationId === conversationId);
   }
   const bot = findBot(state, binding.botId);
-  return Boolean(
-    bot && (bot.activeConversationId === conversationId || bot.handoffConversationId === conversationId)
-  );
+  return Boolean(bot && (bot.activeConversationId === conversationId || bot.handoffConversationId === conversationId));
 }
 
 function resolveBindingTarget(state, binding) {
@@ -800,8 +810,7 @@ export function syncConversationTranscript(conversationId, { stopped = false, st
   const activeForThread = isBindingActiveForThread(state, conversationId, binding);
   if (runningTurns.length === 0 && !activeForThread) return null;
 
-  const bypassCache =
-    Boolean(stopped) || runningTurns.some((t) => Boolean(t.stopSeenAt || t.awaitingAsyncAt));
+  const bypassCache = Boolean(stopped) || runningTurns.some((t) => Boolean(t.stopSeenAt || t.awaitingAsyncAt));
   const parsedTurns = parseTranscriptTurns(conversationId, {
     transcriptPath: binding.transcriptPath,
     bypassCache,
@@ -1236,7 +1245,9 @@ export function syncPendingTurns() {
       (m) =>
         m.role === 'activity' &&
         m.activity?.state === 'working' &&
-        (activeActivityIds.has(m.id) || !m.activity.startedAt || now - Date.parse(m.activity.startedAt) < ORPHAN_ACTIVITY_MS)
+        (activeActivityIds.has(m.id) ||
+          !m.activity.startedAt ||
+          now - Date.parse(m.activity.startedAt) < ORPHAN_ACTIVITY_MS)
     );
 
   const orphanedBotIds = new Set();
@@ -1254,7 +1265,11 @@ export function syncPendingTurns() {
     if (b.status !== 'working' && b.computer?.status !== 'working') return false;
     if (botsWithRunningWork.has(b.id)) return false;
     if (hasRecentWorkingActivity(b) || (b.subthreads || []).some(hasRecentWorkingActivity)) return false;
-    if ((latest.groups || []).some((g) => (g.messages || []).some((m) => m.fromBotId === b.id && m.role === 'activity' && m.activity?.state === 'working'))) {
+    if (
+      (latest.groups || []).some((g) =>
+        (g.messages || []).some((m) => m.fromBotId === b.id && m.role === 'activity' && m.activity?.state === 'working')
+      )
+    ) {
       return false;
     }
     return !b.updatedAt || now - Date.parse(b.updatedAt) >= ORPHAN_ACTIVITY_MS || Boolean(b.activeConversationId);
@@ -1339,7 +1354,9 @@ export async function launchBotTurn({
       ? String(modelOverride).trim()
       : resolveModel(bot);
   const tz = resolveTimezone(state.settings);
-  const background = Boolean(routineId || trigger.startsWith('routine:') || trigger === 'webhook' || trigger === 'delegated_task');
+  const background = Boolean(
+    routineId || trigger.startsWith('routine:') || trigger === 'webhook' || trigger === 'delegated_task'
+  );
 
   const convTitle =
     title ||
@@ -1355,12 +1372,14 @@ export async function launchBotTurn({
   const existingActMsg = existingActivityMsgId
     ? findThread(state, targetThreadId)?.thread?.messages?.find((m) => m.id === existingActivityMsgId) || null
     : null;
-  const activityMsg = existingActMsg || appendMessage(targetThreadId, {
-    role: 'activity',
-    fromBotId: bot.id,
-    text: '',
-    activity: { state: 'working', startedAt, finishedAt: null, steps: [], trigger }
-  }).result;
+  const activityMsg =
+    existingActMsg ||
+    appendMessage(targetThreadId, {
+      role: 'activity',
+      fromBotId: bot.id,
+      text: '',
+      activity: { state: 'working', startedAt, finishedAt: null, steps: [], trigger }
+    }).result;
 
   mutateState((s) => {
     const b = findBot(s, bot.id);
@@ -1548,7 +1567,15 @@ export async function launchBotTurn({
       background,
       onComplete: deliverCompletedTurn
     });
-    return { ok: true, dryRun: true, botId: bot.id, conversationId, turnId, model, projectId: resolveStudioProjectId() };
+    return {
+      ok: true,
+      dryRun: true,
+      botId: bot.id,
+      conversationId,
+      turnId,
+      model,
+      projectId: resolveStudioProjectId()
+    };
   }
 
   let conversationId = null;
@@ -1577,8 +1604,7 @@ export async function launchBotTurn({
     }
   }
 
-  const existingId =
-    candidateId && state.conversationBindings?.[candidateId]?.model === model ? candidateId : null;
+  const existingId = candidateId && state.conversationBindings?.[candidateId]?.model === model ? candidateId : null;
 
   let nextTurnsSinceFull = 0;
 
@@ -1606,12 +1632,11 @@ export async function launchBotTurn({
           (typeof pt.matchedUserStepIndex === 'number'
             ? allParsed.find((x) => x.userStepIndex === pt.matchedUserStepIndex)
             : null) ||
-          (typeof pt.afterStepIndex === 'number'
-            ? allParsed.find((x) => x.userStepIndex > pt.afterStepIndex)
-            : null) ||
+          (typeof pt.afterStepIndex === 'number' ? allParsed.find((x) => x.userStepIndex > pt.afterStepIndex) : null) ||
           allParsed.at(-1) ||
           null;
-        const interimSteps = pt.stepOffset && interimParsed?.steps ? interimParsed.steps.slice(pt.stepOffset) : interimParsed?.steps;
+        const interimSteps =
+          pt.stepOffset && interimParsed?.steps ? interimParsed.steps.slice(pt.stepOffset) : interimParsed?.steps;
         deliverCompletedTurn({
           conversationId: existingId,
           turnId: pt.id,
@@ -1687,7 +1712,14 @@ export async function launchBotTurn({
       recalledContext,
       webhookPayload
     });
-    const args = ['new-conversation', `--model=${model}`, `--profile=${bot.id}`, `--title=${convTitle}`, '--', fullPrompt];
+    const args = [
+      'new-conversation',
+      `--model=${model}`,
+      `--profile=${bot.id}`,
+      `--title=${convTitle}`,
+      '--',
+      fullPrompt
+    ];
     apiRes = await execAgentApi(args);
     conversationId = extractConversationId(apiRes);
     expectedTurnIndex = 0;
@@ -2000,8 +2032,7 @@ export async function handoffBetweenBots({
   const isAnsweringRecipient = Boolean(
     callerCtx &&
       recipientPreview &&
-      (callerCtx.turn.replyToBotId === recipientPreview.id ||
-        callerCtx.turn.delegatedByBotId === recipientPreview.id)
+      (callerCtx.turn.replyToBotId === recipientPreview.id || callerCtx.turn.delegatedByBotId === recipientPreview.id)
   );
 
   if (isAnsweringRecipient && callerCtx) {
@@ -2069,11 +2100,7 @@ export async function delegateTaskToSubthread({
   const cleanPrompt = String(prompt || '').trim();
   if (!cleanPrompt) throw new Error('Task prompt is required.');
   const callerCtx = findRunningCallerTurn(state, fromBotId, callerConversationId);
-  const delegatorBot = fromBotId
-    ? findBot(state, fromBotId)
-    : callerCtx
-      ? findBot(state, callerCtx.turn.botId)
-      : null;
+  const delegatorBot = fromBotId ? findBot(state, fromBotId) : callerCtx ? findBot(state, callerCtx.turn.botId) : null;
   const originId =
     originThreadId && findThread(state, originThreadId)
       ? originThreadId

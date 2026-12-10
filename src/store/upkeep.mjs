@@ -8,13 +8,38 @@ import { addBotMemory, isForgottenMemory, memoryFingerprint, redactSecrets } fro
 import { loadState, mutateState } from './persistence.mjs';
 import { isMemoryExpired, tokenizeRecall } from './recall.mjs';
 
-const PREFERENCE_SIGNAL_RE = /\b(?:always|never|prefer|remember(?:\s+that)?|from now on|make sure(?:\s+to)?|we use|don't ever|do not)\b/i;
+const PREFERENCE_SIGNAL_RE =
+  /\b(?:always|never|prefer|remember(?:\s+that)?|from now on|make sure(?:\s+to)?|we use|don't ever|do not)\b/i;
 
 const WORKFLOW_PATTERNS = [
-  { id: 'pr-review', title: 'Recurring PR & Diff Review', kind: 'routine', re: /\b(?:review|audit|check)\b[\s\S]{0,36}\b(?:pr|pull request|diff|branch)\b/i, prompt: 'Check open pull requests and recent branch diffs, then summarize blockers and missing tests.' },
-  { id: 'test-health', title: 'Automated Test & CI Health Check', kind: 'routine', re: /\b(?:run|check|verify|fix)\b[\s\S]{0,36}\b(?:test|suite|ci|build)\b/i, prompt: 'Run the test suite, inspect any failing cases, and report a concise health summary.' },
-  { id: 'daily-brief', title: 'Morning Workspace Summary', kind: 'routine', re: /\b(?:summarize|summary|status|priorities|brief|standup)\b/i, prompt: 'Summarize recent workspace progress, active blockers, and today\'s top priorities.' },
-  { id: 'release-notes', title: 'Release Notes Checklist', kind: 'skill', re: /\b(?:changelog|release notes|draft release|version bump)\b/i, prompt: 'Inspect recent commits since the last tag, group user-facing changes, and draft crisp release notes.' }
+  {
+    id: 'pr-review',
+    title: 'Recurring PR & Diff Review',
+    kind: 'routine',
+    re: /\b(?:review|audit|check)\b[\s\S]{0,36}\b(?:pr|pull request|diff|branch)\b/i,
+    prompt: 'Check open pull requests and recent branch diffs, then summarize blockers and missing tests.'
+  },
+  {
+    id: 'test-health',
+    title: 'Automated Test & CI Health Check',
+    kind: 'routine',
+    re: /\b(?:run|check|verify|fix)\b[\s\S]{0,36}\b(?:test|suite|ci|build)\b/i,
+    prompt: 'Run the test suite, inspect any failing cases, and report a concise health summary.'
+  },
+  {
+    id: 'daily-brief',
+    title: 'Morning Workspace Summary',
+    kind: 'routine',
+    re: /\b(?:summarize|summary|status|priorities|brief|standup)\b/i,
+    prompt: "Summarize recent workspace progress, active blockers, and today's top priorities."
+  },
+  {
+    id: 'release-notes',
+    title: 'Release Notes Checklist',
+    kind: 'skill',
+    re: /\b(?:changelog|release notes|draft release|version bump)\b/i,
+    prompt: 'Inspect recent commits since the last tag, group user-facing changes, and draft crisp release notes.'
+  }
 ];
 
 export function tidyBotMemories(botId, { todayIso = new Date().toISOString().slice(0, 10) } = {}) {
@@ -98,9 +123,10 @@ export function runBotDreamConsolidation(botId) {
   const initialBot = requireBot(initialState, botId);
 
   // Gather all user messages across main messages (and threads if present)
-  const threadList = Array.isArray(initialBot.threads) && initialBot.threads.length
-    ? initialBot.threads
-    : [{ id: initialBot.id, messages: initialBot.messages || [] }];
+  const threadList =
+    Array.isArray(initialBot.threads) && initialBot.threads.length
+      ? initialBot.threads
+      : [{ id: initialBot.id, messages: initialBot.messages || [] }];
 
   const userMessages = [];
   for (const th of threadList) {

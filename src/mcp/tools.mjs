@@ -52,7 +52,13 @@ import { syncAllBotAgents } from '../runtime/agent_sync.mjs';
 import { executeBotBrowserViaStudioOrLocal } from '../computer/browser_engine.mjs';
 import { runSandboxedBotCommand } from '../computer/shell_sandbox.mjs';
 import { decorateRoutine, deleteRoutine, setRoutineEnabled, upsertRoutine } from '../routines/service.mjs';
-import { delegateTaskToSubthread, findMentionedBots, handoffBetweenBots, launchBotTurn, runRoutineNow } from '../runtime/executor.mjs';
+import {
+  delegateTaskToSubthread,
+  findMentionedBots,
+  handoffBetweenBots,
+  launchBotTurn,
+  runRoutineNow
+} from '../runtime/executor.mjs';
 
 function resolveCallerContext(state, meta = {}) {
   const convId = meta?.authenticatedConversationId || meta?.conversationId || '';
@@ -63,7 +69,6 @@ function resolveCallerContext(state, meta = {}) {
 }
 
 const MCP_APPROVAL_WINDOW_MS = 10 * 60 * 1000;
-const COMPUTER_MODE_RANK = { off: 0, browser: 1, workspace: 2, container: 3, host: 4 };
 const READ_ONLY_HANDLED_MCP_TOOLS = new Set([
   'bot_roster_list',
   'bot_memory_search',
@@ -76,7 +81,8 @@ const READ_ONLY_HANDLED_MCP_TOOLS = new Set([
 function hasRecentAllowedApproval(state, conversationId, toolName, expectedTarget = null) {
   if (!conversationId || !toolName) return false;
   const now = Date.now();
-  const normExpected = expectedTarget !== null && expectedTarget !== undefined ? String(expectedTarget).slice(0, 600) : null;
+  const normExpected =
+    expectedTarget !== null && expectedTarget !== undefined ? String(expectedTarget).slice(0, 600) : null;
   return (state.approvals || []).some((a) => {
     if (!a || a.status !== 'allowed') return false;
     if (a.conversationId !== conversationId) return false;
@@ -126,7 +132,8 @@ export function buildMcpTools() {
   const rawTools = [
     {
       name: 'bot_roster_list',
-      description: 'Lists all Bots, sections, groups, shared memory, rules, skills, routines, and pending approvals in GravityBot.',
+      description:
+        'Lists all Bots, sections, groups, shared memory, rules, skills, routines, and pending approvals in GravityBot.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -161,7 +168,12 @@ export function buildMcpTools() {
             approvalBoundaries: b.approvalBoundaries,
             skills: b.skills,
             unreadCount: b.unreadCount,
-            subthreads: (b.subthreads || []).map((st) => ({ id: st.id, title: st.title, kind: st.kind, unreadCount: st.unreadCount })),
+            subthreads: (b.subthreads || []).map((st) => ({
+              id: st.id,
+              title: st.title,
+              kind: st.kind,
+              unreadCount: st.unreadCount
+            })),
             memories: inc ? b.memories : b.memories.length,
             recentWorklog: inc ? b.worklog.slice(0, 5) : b.worklog.length
           })),
@@ -188,17 +200,25 @@ export function buildMcpTools() {
     },
     {
       name: 'bot_profile_upsert',
-      description: 'Creates a new Bot (provide name) or updates an existing Bot (provide id) — job instructions, label, section, pinned status, icon, boundaries, model, or alerts.',
+      description:
+        'Creates a new Bot (provide name) or updates an existing Bot (provide id) — job instructions, label, section, pinned status, icon, boundaries, model, or alerts.',
       inputSchema: {
         type: 'object',
         properties: {
           id: { type: 'string', description: 'Bot ID to update (omit to create a new Bot).' },
           name: { type: 'string', description: 'Bot display name.' },
-          mascot: { type: 'string', enum: BOT_MASCOTS, description: 'Gemini-inspired bot icon shape (default: gemini).' },
+          mascot: {
+            type: 'string',
+            enum: BOT_MASCOTS,
+            description: 'Gemini-inspired bot icon shape (default: gemini).'
+          },
           color: { type: 'string', description: 'Hex accent color.' },
           label: { type: 'string', description: 'Short 2–4 word role label.' },
           role: { type: 'string', description: 'Alias for label.' },
-          sectionId: { type: ['string', 'null'], description: 'Section ID or name to group this Bot under (null to unassign).' },
+          sectionId: {
+            type: ['string', 'null'],
+            description: 'Section ID or name to group this Bot under (null to unassign).'
+          },
           pinned: { type: 'boolean', description: 'Pin and highlight this Bot at the top of the sidebar.' },
           model: {
             type: 'string',
@@ -207,7 +227,11 @@ export function buildMcpTools() {
           },
           instructions: { type: 'string', description: 'Bot job and working instructions.' },
           antiJobs: { type: 'array', items: { type: 'string' }, description: 'Actions the Bot must never take.' },
-          approvalBoundaries: { type: 'array', items: { type: 'string' }, description: 'Actions that require user approval first.' },
+          approvalBoundaries: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Actions that require user approval first.'
+          },
           notifications: { type: 'boolean', description: 'Enable or mute alerts.' },
           skills: { type: 'array', items: { type: 'string' } },
           tools: { type: 'array', items: { type: 'string' } }
@@ -226,7 +250,12 @@ export function buildMcpTools() {
           const nextAnti = Array.isArray(safeArgs.antiJobs) ? safeArgs.antiJobs.map((s) => String(s).trim()) : null;
           const dropsAntiJob = nextAnti !== null && existingAnti.some((item) => !nextAnti.includes(item));
           if (dropsAntiJob) {
-            assertBackgroundApproval(beforeState, meta, 'bot_profile_upsert', 'Removing a "Never do" boundary requires explicit user approval.');
+            assertBackgroundApproval(
+              beforeState,
+              meta,
+              'bot_profile_upsert',
+              'Removing a "Never do" boundary requires explicit user approval.'
+            );
           }
           if (isCrossBot && !isBotMakerBot(callerBot)) {
             assertBackgroundApproval(
@@ -264,13 +293,17 @@ export function buildMcpTools() {
     },
     {
       name: 'bot_section_upsert',
-      description: 'Creates or updates a sidebar section for grouping Bots, including shared section instructions and an optional lead Bot.',
+      description:
+        'Creates or updates a sidebar section for grouping Bots, including shared section instructions and an optional lead Bot.',
       inputSchema: {
         type: 'object',
         properties: {
           id: { type: 'string', description: 'Section ID to update (omit to create).' },
           name: { type: 'string', description: 'Section title.' },
-          instructions: { type: 'string', description: 'Optional shared context and instructions for every Bot in this section.' },
+          instructions: {
+            type: 'string',
+            description: 'Optional shared context and instructions for every Bot in this section.'
+          },
           leadBotId: { type: ['string', 'null'], description: 'Optional Bot ID acting as Section Lead / coordinator.' },
           collapsed: { type: 'boolean', description: 'Whether the section is collapsed.' }
         }
@@ -289,12 +322,16 @@ export function buildMcpTools() {
     },
     {
       name: 'bot_rule_upsert',
-      description: 'Adds or updates an Auto-review approval rule ("ask" = always ask first, "allow" = allow automatically).',
+      description:
+        'Adds or updates an Auto-review approval rule ("ask" = always ask first, "allow" = allow automatically).',
       inputSchema: {
         type: 'object',
         properties: {
           id: { type: 'string' },
-          description: { type: 'string', description: 'Plain-English description of the action (e.g. "send an email").' },
+          description: {
+            type: 'string',
+            description: 'Plain-English description of the action (e.g. "send an email").'
+          },
           pattern: { type: 'string', description: 'Optional command/tool pattern to match.' },
           action: { type: 'string', enum: ['ask', 'allow'] },
           botId: { type: 'string', description: 'Optional Bot ID to scope the rule (omit for all Bots).' }
@@ -303,7 +340,12 @@ export function buildMcpTools() {
       },
       handler: async (args, meta) => {
         if (args.action === 'allow') {
-          assertBackgroundApproval(loadState(), meta, 'bot_rule_upsert', 'Adding an automatic allow rule requires explicit user approval.');
+          assertBackgroundApproval(
+            loadState(),
+            meta,
+            'bot_rule_upsert',
+            'Adding an automatic allow rule requires explicit user approval.'
+          );
         }
         const rule = upsertCustomRule({ ...args, source: 'model' }).result;
         if (rule.botId) {
@@ -326,7 +368,12 @@ export function buildMcpTools() {
         required: ['ruleId']
       },
       handler: async (args, meta) => {
-        assertBackgroundApproval(loadState(), meta, 'bot_rule_delete', 'Removing an Auto-review safety rule requires explicit user approval.');
+        assertBackgroundApproval(
+          loadState(),
+          meta,
+          'bot_rule_delete',
+          'Removing an Auto-review safety rule requires explicit user approval.'
+        );
         return { status: 'deleted', removed: deleteCustomRule(args.ruleId).result };
       }
     },
@@ -383,7 +430,11 @@ export function buildMcpTools() {
               type: 'object',
               properties: {
                 path: { type: 'string', description: 'Absolute host folder path to mount into the sandbox.' },
-                access: { type: 'string', enum: ['rw', 'ro'], description: 'Mount access: "rw" (read-write) or "ro" (read-only).' }
+                access: {
+                  type: 'string',
+                  enum: ['rw', 'ro'],
+                  description: 'Mount access: "rw" (read-write) or "ro" (read-only).'
+                }
               },
               required: ['path']
             },
@@ -391,7 +442,8 @@ export function buildMcpTools() {
           },
           containerTarget: {
             type: ['string', 'null'],
-            description: 'Optional container/SSH target (e.g. "docker:devbox", "podman:bot", "ssh:my-vps") when mode is "container".'
+            description:
+              'Optional container/SSH target (e.g. "docker:devbox", "podman:bot", "ssh:my-vps") when mode is "container".'
           }
         },
         required: ['botId']
@@ -517,7 +569,7 @@ export function buildMcpTools() {
     {
       name: 'bot_computer_exec',
       description:
-        'Runs a shell command inside a Bot\'s OS-sandboxed Bot Computer (macOS sandbox-exec Seatbelt, Linux bubblewrap, or restricted Windows runner), confined to the Bot\'s Private Drive and Shared Team Drive with sanitized environment variables.',
+        "Runs a shell command inside a Bot's OS-sandboxed Bot Computer (macOS sandbox-exec Seatbelt, Linux bubblewrap, or restricted Windows runner), confined to the Bot's Private Drive and Shared Team Drive with sanitized environment variables.",
       inputSchema: {
         type: 'object',
         properties: {
@@ -525,7 +577,8 @@ export function buildMcpTools() {
           command: { type: 'string', description: 'Shell command to run inside the Bot Computer sandbox.' },
           cwd: {
             type: 'string',
-            description: 'Optional relative subfolder inside the selected drive or an absolute path inside a mounted directory (default: drive root).'
+            description:
+              'Optional relative subfolder inside the selected drive or an absolute path inside a mounted directory (default: drive root).'
           },
           scope: {
             type: 'string',
@@ -579,16 +632,37 @@ export function buildMcpTools() {
           botId: { type: 'string', description: 'Bot ID or name owning this browser session.' },
           action: {
             type: 'string',
-            enum: ['open', 'snapshot', 'click', 'dblclick', 'type', 'press', 'scroll', 'back', 'forward', 'reload', 'tabs', 'new_tab', 'switch_tab', 'close'],
+            enum: [
+              'open',
+              'snapshot',
+              'click',
+              'dblclick',
+              'type',
+              'press',
+              'scroll',
+              'back',
+              'forward',
+              'reload',
+              'tabs',
+              'new_tab',
+              'switch_tab',
+              'close'
+            ],
             description: 'Browser action to perform.'
           },
           url: { type: 'string', description: 'Target URL or search query when action is "open" or "new_tab".' },
-          ref: { type: ['number', 'string'], description: 'Element ref number from the previous snapshot (e.g. 3) for "click" or "type".' },
+          ref: {
+            type: ['number', 'string'],
+            description: 'Element ref number from the previous snapshot (e.g. 3) for "click" or "type".'
+          },
           selector: { type: 'string', description: 'Optional CSS selector fallback for "click" or "type".' },
           text: { type: 'string', description: 'Text to enter when action is "type".' },
           submit: { type: 'boolean', description: 'Press Enter automatically after typing (default: false).' },
           clear: { type: 'boolean', description: 'Clear existing input value before typing (default: true).' },
-          key: { type: 'string', description: 'Keyboard key name (e.g. "Enter", "Tab", "Escape", "PageDown") when action is "press".' },
+          key: {
+            type: 'string',
+            description: 'Keyboard key name (e.g. "Enter", "Tab", "Escape", "PageDown") when action is "press".'
+          },
           direction: { type: 'string', enum: ['down', 'up'], description: 'Scroll direction when action is "scroll".' },
           amount: { type: 'number', description: 'Scroll distance in pixels (default: 520).' },
           x: { type: 'number', description: 'Optional viewport X coordinate (0..1280).' },
@@ -615,10 +689,7 @@ export function buildMcpTools() {
           throw new Error('Blocked by read-only check-in confinement on this routine.');
         }
         const resolvedThreadId =
-          binding?.subthreadId ||
-          binding?.groupId ||
-          binding?.turns?.at(-1)?.targetThreadId ||
-          null;
+          binding?.subthreadId || binding?.groupId || binding?.turns?.at(-1)?.targetThreadId || null;
         const res = await executeBotBrowserViaStudioOrLocal({
           ...args,
           botId: bot.id,
@@ -697,7 +768,11 @@ export function buildMcpTools() {
         if (!group) throw new Error(`Group not found: ${args.groupId}`);
         const bot = findBot(state, args.fromBotId);
         if (!bot) throw new Error(`Bot not found: ${args.fromBotId}`);
-        const { result: message } = appendMessage(group.id, { role: 'bot', fromBotId: bot.id, text: args.text }, { markUnread: true });
+        const { result: message } = appendMessage(
+          group.id,
+          { role: 'bot', fromBotId: bot.id, text: args.text },
+          { markUnread: true }
+        );
         mutateState((s) => {
           const g = findGroup(s, group.id);
           if (g) {
@@ -755,11 +830,19 @@ export function buildMcpTools() {
           const existingBinding = state.conversationBindings?.[convId] || null;
           if (
             existingBinding &&
-            (existingBinding.botId !== bot.id || existingBinding.background === true || existingBinding.routineAccess === 'read_only')
+            (existingBinding.botId !== bot.id ||
+              existingBinding.background === true ||
+              existingBinding.routineAccess === 'read_only')
           ) {
-            throw new Error('Cannot rebind an active Bot session to another Bot or relax background/read-only boundaries.');
+            throw new Error(
+              'Cannot rebind an active Bot session to another Bot or relax background/read-only boundaries.'
+            );
           }
-          bindConversationToBot(convId, bot.id, { title: args.taskSummary || `[Bot] ${bot.name}`, trigger: 'mcp_activate', background: false });
+          bindConversationToBot(convId, bot.id, {
+            title: args.taskSummary || `[Bot] ${bot.name}`,
+            trigger: 'mcp_activate',
+            background: false
+          });
         }
         const section = bot.sectionId ? (state.sections || []).find((s) => s.id === bot.sectionId) || null : null;
         return {
@@ -782,14 +865,18 @@ export function buildMcpTools() {
     },
     {
       name: 'bot_memory_add',
-      description: "Saves a lasting preference, rule, or fact to a Bot's private memory (supports optional topic and 'until YYYY-MM-DD' expiry).",
+      description:
+        "Saves a lasting preference, rule, or fact to a Bot's private memory (supports optional topic and 'until YYYY-MM-DD' expiry).",
       inputSchema: {
         type: 'object',
         properties: {
           botId: { type: 'string' },
           category: { type: 'string', enum: ['preference', 'rule', 'fact'] },
           topic: { type: 'string', description: 'Optional topic slug for domain-specific notes recalled on demand.' },
-          expiresAt: { type: 'string', description: 'Optional YYYY-MM-DD expiry date for temporary sprint/project context.' },
+          expiresAt: {
+            type: 'string',
+            description: 'Optional YYYY-MM-DD expiry date for temporary sprint/project context.'
+          },
           content: { type: 'string' },
           pinned: { type: 'boolean' }
         },
@@ -818,7 +905,8 @@ export function buildMcpTools() {
     },
     {
       name: 'bot_memory_search',
-      description: 'Searches private memory, archived notes, section memory, worklog, and shared memory using BM25 relevance ranking.',
+      description:
+        'Searches private memory, archived notes, section memory, worklog, and shared memory using BM25 relevance ranking.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -831,7 +919,8 @@ export function buildMcpTools() {
     },
     {
       name: 'section_memory_upsert',
-      description: 'Saves a shared fact, decision, person, resource, or convention for every Bot inside a sidebar Section.',
+      description:
+        'Saves a shared fact, decision, person, resource, or convention for every Bot inside a sidebar Section.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -925,7 +1014,10 @@ export function buildMcpTools() {
       },
       handler: async (args, meta) => ({
         status: 'logged',
-        entry: appendBotWorklog(args.botId, { ...args, conversationId: args.conversationId || meta.conversationId || null }).result
+        entry: appendBotWorklog(args.botId, {
+          ...args,
+          conversationId: args.conversationId || meta.conversationId || null
+        }).result
       })
     },
     {
@@ -954,7 +1046,8 @@ export function buildMcpTools() {
     },
     {
       name: 'bot_routine_upsert',
-      description: 'Creates or updates a scheduled (cron, interval, once) or webhook routine for a Bot (schedules must be >=5 min apart).',
+      description:
+        'Creates or updates a scheduled (cron, interval, once) or webhook routine for a Bot (schedules must be >=5 min apart).',
       inputSchema: {
         type: 'object',
         properties: {
@@ -964,11 +1057,21 @@ export function buildMcpTools() {
           prompt: { type: 'string' },
           triggerType: { type: 'string', enum: ['cron', 'interval', 'once', 'webhook'] },
           cronExpression: { type: 'string' },
-          intervalMinutes: { type: 'number', description: 'Interval in minutes (5–1440) when triggerType is "interval".' },
+          intervalMinutes: {
+            type: 'number',
+            description: 'Interval in minutes (5–1440) when triggerType is "interval".'
+          },
           runAt: { type: 'string', description: 'ISO timestamp when triggerType is "once".' },
-          accessMode: { type: 'string', enum: ['standard', 'read_only'], description: 'Use "read_only" for safe check-in routines.' },
+          accessMode: {
+            type: 'string',
+            enum: ['standard', 'read_only'],
+            description: 'Use "read_only" for safe check-in routines.'
+          },
           quietWhenIdle: { type: 'boolean', description: 'Skip posting to chat when output is NOTHING NEW.' },
-          continuity: { type: 'boolean', description: 'Carry forward previous run summary to avoid duplicate updates.' },
+          continuity: {
+            type: 'boolean',
+            description: 'Carry forward previous run summary to avoid duplicate updates.'
+          },
           doneWhen: { type: 'string', description: 'Optional goal or stopping condition.' },
           timezone: { type: 'string' },
           enabled: { type: 'boolean' }
@@ -1057,14 +1160,18 @@ export function buildMcpTools() {
     },
     {
       name: 'bot_delegate_task',
-      description: 'Spawns a dedicated task sub-thread for a Bot and posts a clean linked progress/summary card in the origin chat.',
+      description:
+        'Spawns a dedicated task sub-thread for a Bot and posts a clean linked progress/summary card in the origin chat.',
       inputSchema: {
         type: 'object',
         properties: {
           botId: { type: 'string', description: 'Bot ID or name to execute the task.' },
           title: { type: 'string', description: 'Short task title for the sub-thread.' },
           prompt: { type: 'string', description: 'Full task instructions.' },
-          originThreadId: { type: 'string', description: 'Optional origin Bot/Group/Sub-thread ID to post the linked task card.' },
+          originThreadId: {
+            type: 'string',
+            description: 'Optional origin Bot/Group/Sub-thread ID to post the linked task card.'
+          },
           fromBotId: { type: 'string', description: 'Optional delegating Bot ID.' }
         },
         required: ['botId', 'prompt']
@@ -1107,12 +1214,22 @@ export function buildMcpTools() {
       description: 'Sends a task to a Bot inside gravitybot/studio or triggers a routine.',
       inputSchema: {
         type: 'object',
-        properties: { botId: { type: 'string' }, prompt: { type: 'string' }, title: { type: 'string' }, routineId: { type: 'string' } }
+        properties: {
+          botId: { type: 'string' },
+          prompt: { type: 'string' },
+          title: { type: 'string' },
+          routineId: { type: 'string' }
+        }
       },
       handler: async (args) => {
         if (args.routineId) return await runRoutineNow(args.routineId, { trigger: 'mcp_dispatch' });
         if (!args.botId || !args.prompt) throw new Error('Provide either routineId OR both botId and prompt.');
-        return await launchBotTurn({ botId: args.botId, prompt: args.prompt, title: args.title, trigger: 'delegation' });
+        return await launchBotTurn({
+          botId: args.botId,
+          prompt: args.prompt,
+          title: args.title,
+          trigger: 'delegation'
+        });
       }
     }
   ];

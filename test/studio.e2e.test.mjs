@@ -16,7 +16,10 @@ test('Google Sans UI + Fira Code block typography & clean GravityBot brand ident
   assert.match(css, /'Google Sans'/);
   assert.match(css, /'Fira Code'/);
   // Ensure no competing legacy font families remain in Studio styles
-  assert.doesNotMatch(css, /\b(Inter|SF Pro|SF Mono|Segoe UI|Roboto|Menlo|Consolas|JetBrains Mono|ui-monospace|-apple-system|BlinkMacSystemFont)\b/i);
+  assert.doesNotMatch(
+    css,
+    /\b(Inter|SF Pro|SF Mono|Segoe UI|Roboto|Menlo|Consolas|JetBrains Mono|ui-monospace|-apple-system|BlinkMacSystemFont)\b/i
+  );
 
   const html = readFileSync(join(process.cwd(), 'sidecars', 'studio', 'public', 'index.html'), 'utf-8');
   assert.match(html, /family=Fira\+Code/);
@@ -69,7 +72,9 @@ test('Studio HTTP API E2E: sections, pinned highlights, editing, chat onboarding
 
   try {
     // 0. Security: unauthenticated GET /api/* is rejected, unauthenticated GET / leaks no token/state, and cross-origin CORS is blocked
-    const unauthApi = await fetch(`${base}/api/bootstrap`, { headers: { Origin: 'https://evil.example', Cookie: 'agy_sidecar_=1' } });
+    const unauthApi = await fetch(`${base}/api/bootstrap`, {
+      headers: { Origin: 'https://evil.example', Cookie: 'agy_sidecar_=1' }
+    });
     assert.equal(unauthApi.status, 401);
     assert.equal(unauthApi.headers.get('access-control-allow-origin'), null);
 
@@ -209,14 +214,25 @@ test('Studio HTTP API E2E: sections, pinned highlights, editing, chat onboarding
     assert.equal(rateLimited, true, 'Repeated invalid webhook attempts must be rate-limited with 429');
 
     // 7. Memory, reactions, clone, webhook rotation, and modern HTML/CSS semantics
-    const { data: memRes } = await post('/api/memories/upsert', { botId: created.bot.id, content: 'Prefer concise diffs', pinned: true });
+    const { data: memRes } = await post('/api/memories/upsert', {
+      botId: created.bot.id,
+      content: 'Prefer concise diffs',
+      pinned: true
+    });
     assert.equal(memRes.memory.pinned, true);
 
-    const { data: sharedRes } = await post('/api/shared-memory/upsert', { key: 'style', content: 'Always link file paths' });
+    const { data: sharedRes } = await post('/api/shared-memory/upsert', {
+      key: 'style',
+      content: 'Always link file paths'
+    });
     assert.equal(sharedRes.sharedMemory.key, 'style');
 
     const firstMsgId = edited.bot.messages[0].id;
-    const { data: reactRes } = await post('/api/messages/react', { threadId: created.bot.id, messageId: firstMsgId, emoji: '👍' });
+    const { data: reactRes } = await post('/api/messages/react', {
+      threadId: created.bot.id,
+      messageId: firstMsgId,
+      emoji: '👍'
+    });
     assert.deepEqual(reactRes.message.reactions, ['👍']);
 
     const { data: clonedRes } = await post('/api/bots/clone', { botId: created.bot.id, newName: 'Maya Clone' });
@@ -231,7 +247,10 @@ test('Studio HTTP API E2E: sections, pinned highlights, editing, chat onboarding
     const { data: fromEgg } = await post('/api/bots/from-template', { templateId: 'bot-maker' });
     assert.equal(fromEgg.bot.name, 'Dr Eggbot');
     assert.equal(fromEgg.bot.mascot, 'egg');
-    const { data: fromTpl } = await post('/api/bots/from-template', { templateId: 'risk-auditor', sectionId: secRes.section.id });
+    const { data: fromTpl } = await post('/api/bots/from-template', {
+      templateId: 'risk-auditor',
+      sectionId: secRes.section.id
+    });
     assert.equal(fromTpl.bot.mascot, 'shield');
 
     const { data: pkgExp } = await post('/api/packages/export', { botIds: [fromTpl.bot.id] });
@@ -261,7 +280,10 @@ test('Studio HTTP API E2E: sections, pinned highlights, editing, chat onboarding
     const mainJs = readFileSync(join(process.cwd(), 'sidecars', 'studio', 'public', 'js', 'main.js'), 'utf-8');
     const drawerModelFn = mainJs.match(/function openDrawerModelMenu[\s\S]*?^\}/m)?.[0] || '';
     assert.ok(drawerModelFn.includes('getActiveBot()'), 'openDrawerModelMenu must use top-level getActiveBot()');
-    assert.ok(!drawerModelFn.includes('activeBot()'), 'openDrawerModelMenu must not reference block-scoped activeBot()');
+    assert.ok(
+      !drawerModelFn.includes('activeBot()'),
+      'openDrawerModelMenu must not reference block-scoped activeBot()'
+    );
 
     const { data: cfgUpd } = await post('/api/settings/update', {
       interfaceMode: 'advanced',
@@ -371,7 +393,9 @@ test('Studio HTTP API E2E: sections, pinned highlights, editing, chat onboarding
     // Sidecar get-conversation-metadata rejects leading-dash IDs and unbound conversations
     const badMetaFlag = await post('/_sidecar/get-conversation-metadata', { conversationId: '--help' });
     assert.equal(badMetaFlag.status, 400);
-    const unboundMeta = await post('/_sidecar/get-conversation-metadata', { conversationId: 'conv-not-owned-by-gravitybot' });
+    const unboundMeta = await post('/_sidecar/get-conversation-metadata', {
+      conversationId: 'conv-not-owned-by-gravitybot'
+    });
     assert.equal(unboundMeta.status, 404);
 
     const forbiddenEmbed = await fetch(`${base}/api/artifact-embed?path=${encodeURIComponent('/etc/hosts')}`, {
@@ -412,11 +436,18 @@ test('Studio HTTP API E2E: sections, pinned highlights, editing, chat onboarding
     const pageHtmlResp = await fetch(`${base}/?token=${token}`);
     const pageCsp = pageHtmlResp.headers.get('content-security-policy') || '';
     assert.match(pageCsp, /object-src 'none'/);
-    assert.match(pageCsp, /img-src 'self' data: blob:;/, 'Studio CSP img-src must not allow arbitrary external https: tracking pixels');
+    assert.match(
+      pageCsp,
+      /img-src 'self' data: blob:;/,
+      'Studio CSP img-src must not allow arbitrary external https: tracking pixels'
+    );
     assert.equal(pageHtmlResp.headers.get('referrer-policy'), 'no-referrer');
     const pageHtml = await pageHtmlResp.text();
     const embedTokMatch = /window\.__EMBED_TOKEN__\s*=\s*"([^"]+)"/.exec(pageHtml);
-    assert.ok(embedTokMatch && embedTokMatch[1] && embedTokMatch[1] !== token, 'Embed token is distinct from master sidecar token');
+    assert.ok(
+      embedTokMatch && embedTokMatch[1] && embedTokMatch[1] !== token,
+      'Embed token is distinct from master sidecar token'
+    );
     const embedTok = embedTokMatch[1];
 
     const embedOnApi = await fetch(`${base}/api/bootstrap`, { headers: { 'X-Sidecar-Token': embedTok } });
@@ -426,7 +457,9 @@ test('Studio HTTP API E2E: sections, pinned highlights, editing, chat onboarding
     const svgPath = join(env.dataDir, 'computer', 'shared', 'chart.svg');
     mkdirSync(join(env.dataDir, 'computer', 'shared'), { recursive: true });
     writeFileSync(svgPath, '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>', 'utf-8');
-    const svgRes = await fetch(`${base}/api/artifact-embed?path=${encodeURIComponent(svgPath)}&embedToken=${encodeURIComponent(embedTok)}`);
+    const svgRes = await fetch(
+      `${base}/api/artifact-embed?path=${encodeURIComponent(svgPath)}&embedToken=${encodeURIComponent(embedTok)}`
+    );
     assert.equal(svgRes.status, 200);
     assert.match(svgRes.headers.get('content-security-policy') || '', /script-src 'none'/);
     assert.match(svgRes.headers.get('content-security-policy') || '', /sandbox/);
@@ -434,7 +467,9 @@ test('Studio HTTP API E2E: sections, pinned highlights, editing, chat onboarding
     const bpSvgPath = join(env.dataDir, 'computer', 'bots', 'bot-maya', 'browser-profile', 'secret.svg');
     mkdirSync(join(env.dataDir, 'computer', 'bots', 'bot-maya', 'browser-profile'), { recursive: true });
     writeFileSync(bpSvgPath, '<svg/>', 'utf-8');
-    const bpEmbedRes = await fetch(`${base}/api/artifact-embed?path=${encodeURIComponent(bpSvgPath)}&embedToken=${encodeURIComponent(embedTok)}`);
+    const bpEmbedRes = await fetch(
+      `${base}/api/artifact-embed?path=${encodeURIComponent(bpSvgPath)}&embedToken=${encodeURIComponent(embedTok)}`
+    );
     assert.equal(bpEmbedRes.status, 403, 'Artifact embed blocks browser-profile directory');
 
     // Interactive HTML mockup hub: relative assets rewrite to /api/artifact-embed, link-open shim injected, and /api/artifact-info serves metadata
@@ -451,7 +486,9 @@ test('Studio HTTP API E2E: sections, pinned highlights, editing, chat onboarding
       'utf-8'
     );
 
-    const hubRes = await fetch(`${base}/api/artifact-embed?path=${encodeURIComponent(hubHtmlPath)}&embedId=emb_test&embedToken=${encodeURIComponent(embedTok)}`);
+    const hubRes = await fetch(
+      `${base}/api/artifact-embed?path=${encodeURIComponent(hubHtmlPath)}&embedId=emb_test&embedToken=${encodeURIComponent(embedTok)}`
+    );
     assert.equal(hubRes.status, 200);
     assert.equal(hubRes.headers.get('cross-origin-resource-policy'), 'cross-origin');
     assert.doesNotMatch(
@@ -464,11 +501,15 @@ test('Studio HTTP API E2E: sections, pinned highlights, editing, chat onboarding
     const { realpathSync } = await import('node:fs');
     assert.match(
       hubBody,
-      new RegExp(`/api/artifact-embed\\?path=${encodeURIComponent(realpathSync(styleCssPath)).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`),
+      new RegExp(
+        `/api/artifact-embed\\?path=${encodeURIComponent(realpathSync(styleCssPath)).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`
+      ),
       'Relative stylesheet href is rewritten to /api/artifact-embed'
     );
 
-    const cssRes = await fetch(`${base}/api/artifact-embed?path=${encodeURIComponent(styleCssPath)}&embedToken=${encodeURIComponent(embedTok)}`);
+    const cssRes = await fetch(
+      `${base}/api/artifact-embed?path=${encodeURIComponent(styleCssPath)}&embedToken=${encodeURIComponent(embedTok)}`
+    );
     assert.equal(cssRes.status, 200);
     assert.match(cssRes.headers.get('content-type') || '', /text\/css/);
 
@@ -487,7 +528,9 @@ test('Studio HTTP API E2E: sections, pinned highlights, editing, chat onboarding
     });
     assert.equal(forbiddenInfo.status, 403);
 
-    const embedTokOnInfo = await fetch(`${base}/api/artifact-info?path=${encodeURIComponent(sampleHtmlPath)}&embedToken=${encodeURIComponent(embedTok)}`);
+    const embedTokOnInfo = await fetch(
+      `${base}/api/artifact-info?path=${encodeURIComponent(sampleHtmlPath)}&embedToken=${encodeURIComponent(embedTok)}`
+    );
     assert.equal(embedTokOnInfo.status, 401, 'Scoped embedToken must not authenticate /api/artifact-info');
 
     // Multi-file-type classification (SVG, CSV, JSON, extensionless text) & direct ?download=1 support
@@ -499,11 +542,21 @@ test('Studio HTTP API E2E: sections, pinned highlights, editing, chat onboarding
     writeFileSync(makefilePath, 'all:\n\techo "hello"\n', 'utf-8');
 
     const [svgInfo, csvInfo, jsonInfo, makeInfo, dlRes] = await Promise.all([
-      fetch(`${base}/api/artifact-info?path=${encodeURIComponent(svgPath)}`, { headers: { 'X-Sidecar-Token': token } }).then((r) => r.json()),
-      fetch(`${base}/api/artifact-info?path=${encodeURIComponent(csvPath)}`, { headers: { 'X-Sidecar-Token': token } }).then((r) => r.json()),
-      fetch(`${base}/api/artifact-info?path=${encodeURIComponent(jsonPath)}`, { headers: { 'X-Sidecar-Token': token } }).then((r) => r.json()),
-      fetch(`${base}/api/artifact-info?path=${encodeURIComponent(makefilePath)}`, { headers: { 'X-Sidecar-Token': token } }).then((r) => r.json()),
-      fetch(`${base}/api/artifact-embed?path=${encodeURIComponent(sampleHtmlPath)}&download=1&embedToken=${encodeURIComponent(embedTok)}`)
+      fetch(`${base}/api/artifact-info?path=${encodeURIComponent(svgPath)}`, {
+        headers: { 'X-Sidecar-Token': token }
+      }).then((r) => r.json()),
+      fetch(`${base}/api/artifact-info?path=${encodeURIComponent(csvPath)}`, {
+        headers: { 'X-Sidecar-Token': token }
+      }).then((r) => r.json()),
+      fetch(`${base}/api/artifact-info?path=${encodeURIComponent(jsonPath)}`, {
+        headers: { 'X-Sidecar-Token': token }
+      }).then((r) => r.json()),
+      fetch(`${base}/api/artifact-info?path=${encodeURIComponent(makefilePath)}`, {
+        headers: { 'X-Sidecar-Token': token }
+      }).then((r) => r.json()),
+      fetch(
+        `${base}/api/artifact-embed?path=${encodeURIComponent(sampleHtmlPath)}&download=1&embedToken=${encodeURIComponent(embedTok)}`
+      )
     ]);
     assert.equal(svgInfo.file.kind, 'svg');
     assert.match(svgInfo.file.content, /<svg/);
@@ -555,8 +608,18 @@ test('MCP server exposes section and model self-configuration tools', async () =
   const send = (obj) => proc.stdin.write(JSON.stringify(obj) + '\n');
   send({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
   send({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} });
-  send({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'bot_section_upsert', arguments: { name: 'Research' } } });
-  send({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'bot_rule_upsert', arguments: { description: 'send emails', action: 'ask' } } });
+  send({
+    jsonrpc: '2.0',
+    id: 3,
+    method: 'tools/call',
+    params: { name: 'bot_section_upsert', arguments: { name: 'Research' } }
+  });
+  send({
+    jsonrpc: '2.0',
+    id: 4,
+    method: 'tools/call',
+    params: { name: 'bot_rule_upsert', arguments: { description: 'send emails', action: 'ask' } }
+  });
 
   for (let i = 0; i < 30 && lines.length < 4; i++) await wait(40);
   proc.kill();
@@ -634,25 +697,36 @@ test('Antigravity UI components render natively and self-referential GravityBot 
   assert.match(html, /class="gb-ag-pill"[^>]*data-open-sidecar="sidecar:\/\/demo-plugin\/panel\/"/);
   assert.match(html, /class="gb-file-link"[^>]*data-open-file="file:\/\/\/tmp\/notes\.md#L1-L5"/);
   assert.match(html, /class="gb-file-link"[^>]*data-open-file="\/tmp\/demo\.html"/);
-  assert.match(html, /class="gb-agent-embed"[^>]*sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox"/);
+  assert.match(
+    html,
+    /class="gb-agent-embed"[^>]*sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox"/
+  );
   assert.match(html, /class="gb-conv-link"[^>]*data-open-conv="conv_123"/);
   assert.match(html, /class="gb-alert gb-alert-tip"/);
   assert.match(html, /class="gb-task-item done"/);
   assert.doesNotMatch(html, /Open GravityBot Studio/);
   assert.doesNotMatch(html, /sidecar:\/\/gravitybot\/studio/);
 
-  const preview = stripMd('<plugin-card catalog-id="antigravity-plugins-official/plugin/gdocs"></plugin-card>\n[Open GravityBot Studio](sidecar://gravitybot/studio/)');
+  const preview = stripMd(
+    '<plugin-card catalog-id="antigravity-plugins-official/plugin/gdocs"></plugin-card>\n[Open GravityBot Studio](sidecar://gravitybot/studio/)'
+  );
   assert.equal(preview, '[Plugin: Google Docs]');
 
   // Syntax highlighter + CSV parser + JSON tree renderer
   const hlSrc = readFileSync(join(process.cwd(), 'sidecars', 'studio', 'public', 'js', 'highlight.js'), 'utf-8');
-  const hlFn = new Function(`${hlSrc}\nreturn { highlightCodeHtml, renderHighlightedCodeLines, parseDelimitedText, renderJsonTreeNode, detectCodeLang };`);
-  const { highlightCodeHtml, renderHighlightedCodeLines, parseDelimitedText, renderJsonTreeNode, detectCodeLang } = hlFn();
+  const hlFn = new Function(
+    `${hlSrc}\nreturn { highlightCodeHtml, renderHighlightedCodeLines, parseDelimitedText, renderJsonTreeNode, detectCodeLang };`
+  );
+  const { highlightCodeHtml, renderHighlightedCodeLines, parseDelimitedText, renderJsonTreeNode, detectCodeLang } =
+    hlFn();
 
   assert.equal(detectCodeLang('.tsx').label, 'TSX');
   assert.equal(detectCodeLang('', 'Dockerfile').label, 'Dockerfile');
 
-  const hlHtml = highlightCodeHtml('<style>body { color: #fff; }</style><script>const x = 42;</script><div class="hero">Hi &amp; <img /></div>', '.html');
+  const hlHtml = highlightCodeHtml(
+    '<style>body { color: #fff; }</style><script>const x = 42;</script><div class="hero">Hi &amp; <img /></div>',
+    '.html'
+  );
   assert.match(hlHtml, /class="hl-tag">style<\/span>/);
   assert.match(hlHtml, /class="hl-prop">color<\/span>/);
   assert.match(hlHtml, /class="hl-kw">const<\/span>/);
@@ -671,7 +745,11 @@ test('Antigravity UI components render natively and self-referential GravityBot 
   assert.match(linesRes.html, /<mark class="hl-find">const<\/mark>/);
 
   const csvRows = parseDelimitedText('Name,Notes\n"Alice, A","Line 1"\nBob,Plain', ',');
-  assert.deepEqual(csvRows, [['Name', 'Notes'], ['Alice, A', 'Line 1'], ['Bob', 'Plain']]);
+  assert.deepEqual(csvRows, [
+    ['Name', 'Notes'],
+    ['Alice, A', 'Line 1'],
+    ['Bob', 'Plain']
+  ]);
 
   const jtHtml = renderJsonTreeNode({ name: 'GravityBot', count: 7, active: true });
   assert.match(jtHtml, /class="hl-prop">"name"<\/span>/);
@@ -864,7 +942,11 @@ test('Studio UI selects Atlas by default on first open and does not re-seed Atla
     const html = await htmlRes.text();
     assert.match(html, /"id":"bot-atlas"/);
     assert.match(html, /"name":"Morning Briefing"/);
-    assert.equal(existsSync(join(freshEnv.agentsDir, 'bot-atlas.md')), true, 'Expected bot-atlas.md to be synced on first open');
+    assert.equal(
+      existsSync(join(freshEnv.agentsDir, 'bot-atlas.md')),
+      true,
+      'Expected bot-atlas.md to be synced on first open'
+    );
 
     const delRes = await fetch(`${base}/api/bots/delete`, {
       method: 'POST',
@@ -953,7 +1035,10 @@ test('Studio transcript opens at the bottom (latest messages) on load, thread sw
     ui,
     { approvals: [], takeovers: [], questions: [], receipts: [] },
     {
-      requestAnimationFrame: (cb) => { rafQueue.push(cb); return rafQueue.length; },
+      requestAnimationFrame: (cb) => {
+        rafQueue.push(cb);
+        return rafQueue.length;
+      },
       cancelAnimationFrame: () => {},
       getSelection: () => null
     },

@@ -187,13 +187,18 @@ export function installPluginFromCatalog(catalogId) {
   }
   invalidatePluginCache();
   const list = listInstalledPlugins({ force: true });
-  const installed = list.find((p) => p.name === info.name) || { name: info.name, enabled: true, source: info.marketplace };
+  const installed = list.find((p) => p.name === info.name) || {
+    name: info.name,
+    enabled: true,
+    source: info.marketplace
+  };
   return { plugin: installed, info };
 }
 
 export function enableInstalledPlugin(name) {
   const cleanName = String(name || '').trim();
-  if (!cleanName || cleanName.includes('..') || !SAFE_PLUGIN_NAME_RE.test(cleanName)) throw new Error('Invalid plugin name');
+  if (!cleanName || cleanName.includes('..') || !SAFE_PLUGIN_NAME_RE.test(cleanName))
+    throw new Error('Invalid plugin name');
 
   if (isDryRun()) {
     const existing = dryRunInstalledPlugins.get(cleanName) || {

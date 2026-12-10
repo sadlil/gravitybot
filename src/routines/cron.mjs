@@ -4,8 +4,18 @@ import { resolveTimezone } from '../core/paths.mjs';
 
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const MONTH_NAMES = [
-  'January', 'February', 'March', 'April', 'May', 'June',
-  'July', 'August', 'September', 'October', 'November', 'December'
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December'
 ];
 
 function parseCronField(fieldStr, min, max) {
@@ -171,11 +181,15 @@ function describeDays(c) {
     if (key === '1,2,3,4,5') return 'Every weekday';
     if (key === '0,6') return 'Every weekend';
     if (dows.length === 7) return 'Every day';
-    return `Every ${dows.map((d) => DAY_NAMES[d]).join(', ').replace(/, ([^,]*)$/, ' and $1')}`;
+    return `Every ${dows
+      .map((d) => DAY_NAMES[d])
+      .join(', ')
+      .replace(/, ([^,]*)$/, ' and $1')}`;
   }
   const doms = [...c.days].sort((a, b) => a - b);
   const ord = (n) => `${n}${['th', 'st', 'nd', 'rd'][(n % 100 > 10 && n % 100 < 14) || n % 10 > 3 ? 0 : n % 10]}`;
-  const monthPart = c.fields[3] === '*' ? 'of every month' : `of ${[...c.months].map((m) => MONTH_NAMES[m - 1]).join(', ')}`;
+  const monthPart =
+    c.fields[3] === '*' ? 'of every month' : `of ${[...c.months].map((m) => MONTH_NAMES[m - 1]).join(', ')}`;
   return `On the ${doms.map(ord).join(', ')} ${monthPart}`;
 }
 

@@ -67,7 +67,7 @@ function isChildSubagentInvocation({ convId, lastInput, transcriptPath, payload,
 
 function detectMentionedBot(state, text, { allowAtMention = true } = {}) {
   if (!text || typeof text !== 'string') return null;
-  const tag = /\[GravityBot Active Identity:\s*([^\(\]]+)/i.exec(text);
+  const tag = /\[GravityBot Active Identity:\s*([^(\]]+)/i.exec(text);
   if (tag) {
     const tagged = findBot(state, tag[1].trim());
     if (tagged) return tagged;
@@ -87,7 +87,8 @@ function handleSessionStartOrPreInvocation(eventType, payload) {
   const state = loadState();
   const convId = payload.conversationId || '';
   const lastInput = payload.lastUserInput || '';
-  const transcriptPath = typeof payload.transcriptPath === 'string' && payload.transcriptPath.trim() ? payload.transcriptPath.trim() : null;
+  const transcriptPath =
+    typeof payload.transcriptPath === 'string' && payload.transcriptPath.trim() ? payload.transcriptPath.trim() : null;
 
   const isExistingBinding = Boolean(convId && state.conversationBindings?.[convId]);
   if (!isExistingBinding && isChildSubagentInvocation({ convId, lastInput, transcriptPath, payload, state })) {
@@ -176,7 +177,9 @@ function handleSessionStartOrPreInvocation(eventType, payload) {
         (!binding.stableDigest && binding.personaDigest && binding.personaDigest !== currentDigests.personaDigest)
       ) {
         shouldInjectDelta = true;
-        reAnchorDelta = prevTurns >= RE_ANCHOR_AFTER_TURNS && (!binding.stableDigest || binding.stableDigest === currentDigests.stableDigest);
+        reAnchorDelta =
+          prevTurns >= RE_ANCHOR_AFTER_TURNS &&
+          (!binding.stableDigest || binding.stableDigest === currentDigests.stableDigest);
       } else if (binding.volatileDigest && binding.volatileDigest !== currentDigests.volatileDigest) {
         shouldInjectVolatile = true;
       }
@@ -242,9 +245,10 @@ function extractParentConversationIdFromTranscript(transcriptPath) {
     if (!firstLine) return null;
     const step0 = JSON.parse(firstLine);
     if (step0?.type !== 'SYSTEM_MESSAGE') return null;
-    const m = /\[Message\]\s+timestamp=[^\s]+\s+sender=([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i.exec(
-      String(step0.content || '')
-    );
+    const m =
+      /\[Message\]\s+timestamp=[^\s]+\s+sender=([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i.exec(
+        String(step0.content || '')
+      );
     return m ? m[1] : null;
   } catch {
     return null;
@@ -321,7 +325,9 @@ function handlePreToolUse(payload) {
 
   if (binding.background) {
     const isRoutineOrBg = Boolean(
-      binding.kind === 'routine' || String(binding.trigger || '').startsWith('routine:') || binding.trigger === 'webhook'
+      binding.kind === 'routine' ||
+        String(binding.trigger || '').startsWith('routine:') ||
+        binding.trigger === 'webhook'
     );
     const { result: card } = createApprovalCard({
       botId: bot.id,
@@ -365,7 +371,8 @@ function handlePreToolUse(payload) {
 
 function handleStop(payload) {
   const convId = payload.conversationId || '';
-  const transcriptPath = typeof payload.transcriptPath === 'string' && payload.transcriptPath.trim() ? payload.transcriptPath.trim() : null;
+  const transcriptPath =
+    typeof payload.transcriptPath === 'string' && payload.transcriptPath.trim() ? payload.transcriptPath.trim() : null;
   const termReason = String(payload.terminationReason || '');
   const stopError = payload.error || (termReason === 'ERROR' ? 'The Bot stopped due to an error.' : '');
   if (convId && transcriptPath) {

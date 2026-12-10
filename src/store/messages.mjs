@@ -92,7 +92,9 @@ export function toggleReaction(threadId, messageId, emoji) {
     const { thread } = requireThread(state, threadId);
     const msg = thread.messages.find((m) => m.id === messageId);
     if (!msg) throw new Error(`Message not found: ${messageId}`);
-    const e = String(emoji || '').trim().slice(0, 8);
+    const e = String(emoji || '')
+      .trim()
+      .slice(0, 8);
     if (!e) throw new Error('Emoji is required.');
     msg.reactions = Array.isArray(msg.reactions) ? msg.reactions : [];
     msg.reactions = msg.reactions.includes(e) ? msg.reactions.filter((x) => x !== e) : [...msg.reactions, e];

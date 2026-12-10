@@ -45,7 +45,13 @@ function handleDryRunSelfConfig(bot, prompt) {
       .replace(/^(?:mostly\s+)?(?:help\s+me\s+with|your\s+job\s+is(?:\s+to)?|focus\s+on)\s+/i, '')
       .replace(/[.!?]+$/, '')
       .trim();
-    const rawLabel = stripped.length <= 40 ? stripped : stripped.split(/[,.;\n]/)[0].slice(0, 40).trim();
+    const rawLabel =
+      stripped.length <= 40
+        ? stripped
+        : stripped
+            .split(/[,.;\n]/)[0]
+            .slice(0, 40)
+            .trim();
     const inferredLabel = rawLabel ? rawLabel[0].toUpperCase() + rawLabel.slice(1) : 'Personal teammate';
     const shortLabel = bot.label ? bot.label : inferredLabel;
     const prevFields = {
@@ -79,8 +85,21 @@ function handleDryRunSelfConfig(bot, prompt) {
   }
 
   if (/\b(every\s+(weekday|morning|day|monday|friday|hour)|set up a routine|schedule\s+)/i.test(p)) {
-    const cron = /monday/i.test(p) ? '0 9 * * 1' : /friday/i.test(p) ? '0 16 * * 5' : /hour/i.test(p) ? '0 * * * *' : '0 9 * * 1-5';
-    const { result: rt } = upsertRoutine({ name: p.slice(0, 42), botId: bot.id, prompt: p, triggerType: 'cron', cronExpression: cron, enabled: true });
+    const cron = /monday/i.test(p)
+      ? '0 9 * * 1'
+      : /friday/i.test(p)
+        ? '0 16 * * 5'
+        : /hour/i.test(p)
+          ? '0 * * * *'
+          : '0 9 * * 1-5';
+    const { result: rt } = upsertRoutine({
+      name: p.slice(0, 42),
+      botId: bot.id,
+      prompt: p,
+      triggerType: 'cron',
+      cronExpression: cron,
+      enabled: true
+    });
     recordConfigReceipt({
       botId: bot.id,
       kind: 'routine',
@@ -98,7 +117,13 @@ function handleDryRunSelfConfig(bot, prompt) {
   const askRule = /\balways ask(?:\s+me)?\s+before\s+(.+)/i.exec(p);
   if (askRule) {
     const what = askRule[1].replace(/[.!?]+$/, '').trim();
-    const { result: rule } = upsertCustomRule({ description: what, pattern: what, action: 'ask', botId: bot.id, source: 'chat' });
+    const { result: rule } = upsertCustomRule({
+      description: what,
+      pattern: what,
+      action: 'ask',
+      botId: bot.id,
+      source: 'chat'
+    });
     addBotMemory(bot.id, { category: 'rule', content: `Always ask before: ${what}`, pinned: true, source: 'chat' });
     recordConfigReceipt({
       botId: bot.id,
@@ -167,7 +192,12 @@ export function scheduleDryRunTurn({
           return;
         }
         if (verdict.verdict === 'ask') {
-          pushStep({ id: shortId('st'), kind: 'command', label: `Waiting for OK: ${verdict.title}`, detail: verdict.target });
+          pushStep({
+            id: shortId('st'),
+            kind: 'command',
+            label: `Waiting for OK: ${verdict.title}`,
+            detail: verdict.target
+          });
           const { result: approval } = createApprovalCard({
             botId: curBot.id,
             threadId: group?.id || curBot.id,
@@ -182,26 +212,29 @@ export function scheduleDryRunTurn({
             suggestedPattern: verdict.suggestedPattern,
             background
           });
-          const poll = setInterval(() => {
-            const cur = loadState().approvals.find((a) => a.id === approval.id);
-            if (!cur || cur.status !== 'pending') {
-              clearInterval(poll);
-              const approved = cur?.status === 'allowed';
-              pushStep({
-                id: shortId('st'),
-                kind: approved ? 'command' : 'note',
-                label: approved ? `Completed: ${verdict.title}` : `Skipped (${cur?.status || 'denied'})`,
-                detail: verdict.target
-              });
-              onComplete({
-                conversationId,
-                turnId,
-                replyText: approved
-                  ? `Done — approved and completed **${verdict.title.toLowerCase()}**.`
-                  : `Got it — I skipped that and didn't change anything.`
-              });
-            }
-          }, fast ? 35 : 160);
+          const poll = setInterval(
+            () => {
+              const cur = loadState().approvals.find((a) => a.id === approval.id);
+              if (!cur || cur.status !== 'pending') {
+                clearInterval(poll);
+                const approved = cur?.status === 'allowed';
+                pushStep({
+                  id: shortId('st'),
+                  kind: approved ? 'command' : 'note',
+                  label: approved ? `Completed: ${verdict.title}` : `Skipped (${cur?.status || 'denied'})`,
+                  detail: verdict.target
+                });
+                onComplete({
+                  conversationId,
+                  turnId,
+                  replyText: approved
+                    ? `Done — approved and completed **${verdict.title.toLowerCase()}**.`
+                    : `Got it — I skipped that and didn't change anything.`
+                });
+              }
+            },
+            fast ? 35 : 160
+          );
           poll.unref?.();
           return;
         }

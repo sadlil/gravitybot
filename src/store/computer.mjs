@@ -39,7 +39,7 @@ import {
   isDryRun
 } from '../core/paths.mjs';
 import { nowIso, shortId, toStringList } from '../core/utils.mjs';
-import { findBot, findGroup, findThread, requireBot, requireThread } from './bots.mjs';
+import { findBot, findThread, requireBot, requireThread } from './bots.mjs';
 import { redactSecrets } from './memory.mjs';
 import { pushMessage } from './messages.mjs';
 import { loadState, makeMessage, mutateState } from './persistence.mjs';
@@ -76,8 +76,32 @@ const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg']);
 const HIDDEN_DRIVE_DIRS = new Set(['browser-profile', '.tmp', '.staged_uploads', '.staged_references']);
 const O_NOFOLLOW_FLAG = typeof fsConstants?.O_NOFOLLOW === 'number' ? fsConstants.O_NOFOLLOW : 0;
 const TEXT_EXTS = new Set([
-  '.md', '.txt', '.json', '.jsonl', '.csv', '.tsv', '.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx',
-  '.py', '.sh', '.zsh', '.yml', '.yaml', '.toml', '.ini', '.cfg', '.html', '.htm', '.css', '.sql', '.xml', '.log'
+  '.md',
+  '.txt',
+  '.json',
+  '.jsonl',
+  '.csv',
+  '.tsv',
+  '.js',
+  '.mjs',
+  '.cjs',
+  '.ts',
+  '.tsx',
+  '.jsx',
+  '.py',
+  '.sh',
+  '.zsh',
+  '.yml',
+  '.yaml',
+  '.toml',
+  '.ini',
+  '.cfg',
+  '.html',
+  '.htm',
+  '.css',
+  '.sql',
+  '.xml',
+  '.log'
 ]);
 
 export function makeDefaultComputer(mode = 'workspace') {
@@ -123,6 +147,7 @@ const BLOCKED_MOUNT_SYSTEM_ROOTS = [
 ];
 
 const BLOCKED_EXACT_TEMP_ROOTS = ['/tmp', '/private/tmp'];
+// eslint-disable-next-line no-control-regex -- intentional ASCII control-character validation
 const CONTROL_CHARS_RE = /[\x00-\x1f\x7f]/;
 
 export function expandHostDirInput(rawPath) {
@@ -169,9 +194,7 @@ function isSameOrChildPath(target, root) {
 }
 
 function isStrictChildOfTempRoot(canonicalTarget) {
-  const tempRoots = [tmpdir(), ...BLOCKED_EXACT_TEMP_ROOTS]
-    .map((p) => resolveCanonicalMountPath(p))
-    .filter(Boolean);
+  const tempRoots = [tmpdir(), ...BLOCKED_EXACT_TEMP_ROOTS].map((p) => resolveCanonicalMountPath(p)).filter(Boolean);
   for (const tmpRoot of tempRoots) {
     if (canonicalTarget.startsWith(`${tmpRoot}${sep}`)) {
       const relSeg = canonicalTarget.slice(tmpRoot.length + sep.length).split(sep)[0] || '';
@@ -260,7 +283,13 @@ export function isBlockedMountPath(absPath) {
     }
   }
   // Reject ancestors of any protected path (e.g. /home, /Users, /private, /var/folders, parent of PLUGIN_DATA/PLUGIN_ROOT)
-  const protectedAncestors = [homeRaw, tmpdir(), ...BLOCKED_EXACT_TEMP_ROOTS, ...BLOCKED_MOUNT_SYSTEM_ROOTS, ...sensitiveDirs];
+  const protectedAncestors = [
+    homeRaw,
+    tmpdir(),
+    ...BLOCKED_EXACT_TEMP_ROOTS,
+    ...BLOCKED_MOUNT_SYSTEM_ROOTS,
+    ...sensitiveDirs
+  ];
   for (const dir of protectedAncestors) {
     const dirResolved = resolve(dir);
     const dirCanonical = resolveCanonicalMountPath(dirResolved);
@@ -272,7 +301,9 @@ export function isBlockedMountPath(absPath) {
 }
 
 export function normalizeMountAccess(rawAccess) {
-  const norm = String(rawAccess || '').trim().toLowerCase();
+  const norm = String(rawAccess || '')
+    .trim()
+    .toLowerCase();
   return norm === 'ro' || norm === 'readonly' || norm === 'read-only' ? 'ro' : 'rw';
 }
 
@@ -407,12 +438,7 @@ export function inspectComputerConfigEscalation(targetBot, args = {}) {
     for (const item of dedupedNext.values()) {
       const prevExp = item.expanded ? curByExpanded.get(item.expanded) : undefined;
       const prevCanon = item.expanded ? curByCanon.get(item.canon) : undefined;
-      const prevAccess =
-        prevExp === 'ro' || prevCanon === 'ro'
-          ? 'ro'
-          : prevExp && prevCanon
-            ? prevExp
-            : undefined;
+      const prevAccess = prevExp === 'ro' || prevCanon === 'ro' ? 'ro' : prevExp && prevCanon ? prevExp : undefined;
       if (!prevAccess || (prevAccess === 'ro' && item.nextAccess === 'rw')) {
         mountChanges.push({ path: item.displayPath, access: item.nextAccess });
       }
@@ -433,7 +459,8 @@ export function inspectComputerConfigEscalation(targetBot, args = {}) {
   }
 
   const addsMounts = nonArrayMounts || mountChanges.length > 0;
-  const modeEscalates = nextMode === 'host' || nextMode === 'container' || nextRank > curRank || args.grantHostConsent === true;
+  const modeEscalates =
+    nextMode === 'host' || nextMode === 'container' || nextRank > curRank || args.grantHostConsent === true;
   const requiresApproval = Boolean(modeEscalates || addsHostPaths || addsMounts);
 
   const label = COMPUTER_MODE_LABELS[nextMode] || nextMode;
@@ -442,9 +469,7 @@ export function inspectComputerConfigEscalation(targetBot, args = {}) {
     detailParts.push(`${label}${args.containerTarget ? ` (${args.containerTarget})` : ''}`);
   }
   if (mountChanges.length) {
-    detailParts.push(
-      ...mountChanges.map((m) => `${m.path} (${m.access === 'ro' ? 'read-only' : 'read-write'})`)
-    );
+    detailParts.push(...mountChanges.map((m) => `${m.path} (${m.access === 'ro' ? 'read-only' : 'read-write'})`));
   } else if (nonArrayMounts) {
     detailParts.push('non-array mountedDirs');
   }
@@ -519,7 +544,8 @@ export function normalizeBotComputer(raw) {
     mode,
     status,
     currentUrl: typeof src.currentUrl === 'string' && src.currentUrl.trim() ? src.currentUrl.trim() : null,
-    lastScreenPath: typeof src.lastScreenPath === 'string' && src.lastScreenPath.trim() ? src.lastScreenPath.trim() : null,
+    lastScreenPath:
+      typeof src.lastScreenPath === 'string' && src.lastScreenPath.trim() ? src.lastScreenPath.trim() : null,
     lastScreenAt: typeof src.lastScreenAt === 'string' && src.lastScreenAt.trim() ? src.lastScreenAt.trim() : null,
     screenHistory: Array.isArray(src.screenHistory)
       ? src.screenHistory
@@ -556,9 +582,13 @@ export function normalizeBotComputer(raw) {
     allowedPaths: normalizeAllowedPaths(src.allowedPaths),
     mountedDirs: normalizeMountedDirs(src.mountedDirs, { strict: false }),
     hostConsentGrantedAt:
-      typeof src.hostConsentGrantedAt === 'string' && src.hostConsentGrantedAt.trim() ? src.hostConsentGrantedAt.trim() : null,
+      typeof src.hostConsentGrantedAt === 'string' && src.hostConsentGrantedAt.trim()
+        ? src.hostConsentGrantedAt.trim()
+        : null,
     containerTarget:
-      typeof src.containerTarget === 'string' && src.containerTarget.trim() ? src.containerTarget.trim().slice(0, 160) : null
+      typeof src.containerTarget === 'string' && src.containerTarget.trim()
+        ? src.containerTarget.trim().slice(0, 160)
+        : null
   };
 }
 
@@ -592,7 +622,9 @@ export function configureBotComputer(botId, patch = {}) {
     const ts = nowIso();
 
     if (patch.mode !== undefined) {
-      const nextMode = String(patch.mode || '').trim().toLowerCase();
+      const nextMode = String(patch.mode || '')
+        .trim()
+        .toLowerCase();
       if (!COMPUTER_MODES.includes(nextMode)) {
         throw new Error(`Invalid computer mode "${patch.mode}". Choose one of: ${COMPUTER_MODES.join(', ')}.`);
       }
@@ -620,7 +652,9 @@ export function configureBotComputer(botId, patch = {}) {
     }
 
     if (patch.containerTarget !== undefined) {
-      const target = String(patch.containerTarget || '').trim().slice(0, 160);
+      const target = String(patch.containerTarget || '')
+        .trim()
+        .slice(0, 160);
       bot.computer.containerTarget = target || null;
     }
 
@@ -645,7 +679,10 @@ export function setThreadComputerOverride(threadId, modeOrNull) {
     const isRunning = Object.values(state.conversationBindings || {}).some(
       (b) =>
         b?.botId === bot.id &&
-        (b.turns || []).some((t) => t.status === 'running' && (t.targetThreadId === thread.id || (!t.targetThreadId && thread.id === bot.id)))
+        (b.turns || []).some(
+          (t) =>
+            t.status === 'running' && (t.targetThreadId === thread.id || (!t.targetThreadId && thread.id === bot.id))
+        )
     );
     if (isRunning) {
       throw new Error('Wait for the current run to finish before changing where this chat works.');
@@ -707,7 +744,9 @@ function assertNoSymlinkComponents(realRoot, normalizedRel) {
 }
 
 export function resolveSafeDrivePath({ botId, scope = 'bot', relPath = '' }) {
-  const rawRel = String(relPath || '').replace(/\\/g, '/').trim();
+  const rawRel = String(relPath || '')
+    .replace(/\\/g, '/')
+    .trim();
   if (rawRel.includes('\0')) throw new Error('Invalid file path.');
   const rootDir = resolveDriveRoot(botId, scope);
   const realRoot = realpathSync(rootDir);
@@ -770,11 +809,7 @@ function readFileNoFollow(absPath, maxBytes = null) {
 function writeFileNoFollow(absPath, buf) {
   let fd;
   try {
-    fd = openSync(
-      absPath,
-      fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_TRUNC | O_NOFOLLOW_FLAG,
-      0o600
-    );
+    fd = openSync(absPath, fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_TRUNC | O_NOFOLLOW_FLAG, 0o600);
   } catch (err) {
     if (err && (err.code === 'ELOOP' || err.code === 'EMLINK')) {
       throw new Error('Symbolic link inside or outside the Bot Computer drive is not allowed.');
@@ -867,9 +902,7 @@ export function listComputerFiles({ botId, scope = 'bot', subpath = '' } = {}) {
   const sharedRoot = getSharedComputerDir();
   const stagedDir = botRoot ? join(botRoot, '.staged_uploads') : null;
   const stagedUploads =
-    stagedDir && existsSync(stagedDir)
-      ? readdirSync(stagedDir).filter((n) => !n.startsWith('.'))
-      : [];
+    stagedDir && existsSync(stagedDir) ? readdirSync(stagedDir).filter((n) => !n.startsWith('.')) : [];
 
   return {
     scope: normScope,
@@ -939,9 +972,7 @@ export function writeComputerFile({
   }
 
   const buf =
-    encoding === 'base64'
-      ? Buffer.from(String(content || ''), 'base64')
-      : Buffer.from(String(content ?? ''), 'utf-8');
+    encoding === 'base64' ? Buffer.from(String(content || ''), 'base64') : Buffer.from(String(content ?? ''), 'utf-8');
 
   if (buf.length > MAX_COMPUTER_FILE_BYTES) {
     throw new Error(`File exceeds the ${Math.round(MAX_COMPUTER_FILE_BYTES / (1024 * 1024))} MB limit.`);
@@ -1010,7 +1041,10 @@ export function stageComputerFileForBrowser({
   const activeConv = conversationId || bot.activeConversationId || null;
 
   // Always save in Bot's pending staging queue so a new conversation receives it too
-  const botQueueDir = join(getBotComputerDir(bot.id), targetRole === 'references' ? '.staged_references' : '.staged_uploads');
+  const botQueueDir = join(
+    getBotComputerDir(bot.id),
+    targetRole === 'references' ? '.staged_references' : '.staged_uploads'
+  );
   mkdirSync(botQueueDir, { recursive: true });
   const queuedPath = join(botQueueDir, singleName);
   copyFileSync(src.targetPath, queuedPath);
@@ -1137,10 +1171,7 @@ export function recordBotComputerTelemetry(
     for (const origin of visitedOrigins || []) {
       const clean = String(origin || '').trim();
       if (!clean) continue;
-      bot.computer.visitedOrigins = [
-        ...bot.computer.visitedOrigins.filter((x) => x !== clean),
-        clean
-      ].slice(-20);
+      bot.computer.visitedOrigins = [...bot.computer.visitedOrigins.filter((x) => x !== clean), clean].slice(-20);
       if (!currentUrl) bot.computer.currentUrl = clean;
     }
 
@@ -1148,10 +1179,7 @@ export function recordBotComputerTelemetry(
       for (const origin of blockedOrigins) {
         const clean = String(origin || '').trim();
         if (!clean) continue;
-        bot.computer.blockedOrigins = [
-          ...bot.computer.blockedOrigins.filter((x) => x !== clean),
-          clean
-        ].slice(-12);
+        bot.computer.blockedOrigins = [...bot.computer.blockedOrigins.filter((x) => x !== clean), clean].slice(-12);
       }
     }
 
@@ -1237,11 +1265,7 @@ export function createTakeoverCard({
     bot.computer = normalizeBotComputer(bot.computer);
     state.takeovers = Array.isArray(state.takeovers) ? state.takeovers : [];
     const binding = conversationId ? state.conversationBindings?.[conversationId] || null : null;
-    const boundThreadId =
-      binding?.subthreadId ||
-      binding?.groupId ||
-      binding?.turns?.at(-1)?.targetThreadId ||
-      null;
+    const boundThreadId = binding?.subthreadId || binding?.groupId || binding?.turns?.at(-1)?.targetThreadId || null;
     const effectiveThreadId = threadId || boundThreadId || bot.id;
     const targetInfo = findThread(state, effectiveThreadId);
     const targetThread = targetInfo?.thread || bot;
@@ -1280,13 +1304,12 @@ export function createTakeoverCard({
       origin: cleanOrigin,
       url: String(url || cleanOrigin || '').trim(),
       title: String(title || defaultTitle).slice(0, 180),
-      reason:
-        String(
-          reason ||
-            (normKind === 'payment'
-              ? 'Bots never enter payment details. Complete checkout in the browser, then resume.'
-              : 'Bots never handle passwords, MFA, or CAPTCHAs. Finish in the browser, then click Continue.')
-        ).slice(0, 320),
+      reason: String(
+        reason ||
+          (normKind === 'payment'
+            ? 'Bots never enter payment details. Complete checkout in the browser, then resume.'
+            : 'Bots never handle passwords, MFA, or CAPTCHAs. Finish in the browser, then click Continue.')
+      ).slice(0, 320),
       screenshotPath: safeShot || resolveAllowedScreenPath(bot.id, bot.computer.lastScreenPath) || null,
       status: 'pending',
       createdAt: ts,

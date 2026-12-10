@@ -90,7 +90,9 @@ export function recordObservedPluginAccounts(records = []) {
   const now = new Date().toISOString();
   let changed = false;
   for (const rec of records) {
-    const plugin = String(rec?.plugin || '').trim().toLowerCase();
+    const plugin = String(rec?.plugin || '')
+      .trim()
+      .toLowerCase();
     if (!plugin || !SAFE_CLI_NAME_RE.test(plugin)) continue;
     const rawProvider = String(rec.provider || '').trim();
     const rawAccount = rec.connected ? String(rec.account || '').trim() : '';
@@ -201,7 +203,9 @@ function hasInstalledCliShimOrBinary(pluginName, clis = [], appDataDir = resolve
 function resolveDisplayName(name, manifestDisplayName = '') {
   const cleanManifest = String(manifestDisplayName || '').trim();
   if (cleanManifest) return cleanManifest;
-  const key = String(name || '').trim().toLowerCase();
+  const key = String(name || '')
+    .trim()
+    .toLowerCase();
   return KNOWN_CONNECTOR_NAMES[key] || humanizeSlug(name || 'Connector');
 }
 
@@ -277,11 +281,7 @@ export function discoverAntigravityConnectors({ force = false, configDir = null,
 
       const override = pluginOverrides[dirName];
       const enabled =
-        typeof override?.enabled === 'boolean'
-          ? override.enabled
-          : manifest?.disabled === true
-            ? false
-            : true;
+        typeof override?.enabled === 'boolean' ? override.enabled : manifest?.disabled === true ? false : true;
 
       const providers = extractAuthProviders(authJson);
       const allClis = Array.from(new Set(providers.flatMap((p) => p.clis)));
@@ -513,7 +513,14 @@ export function matchConnectorCliCommand(commandLine, { connectors = null } = {}
   const firstArg = argTokens[0] || '';
   const secondArg = argTokens[1] || '';
 
-  if (firstArg === '--version' || firstArg === '-v' || firstArg === '--help' || firstArg === '-h' || firstArg === 'help' || !firstArg) {
+  if (
+    firstArg === '--version' ||
+    firstArg === '-v' ||
+    firstArg === '--help' ||
+    firstArg === '-h' ||
+    firstArg === 'help' ||
+    !firstArg
+  ) {
     isSetup = true;
   }
 
@@ -526,7 +533,9 @@ export function matchConnectorCliCommand(commandLine, { connectors = null } = {}
   const hasLocalFileWrite =
     !isSetup &&
     (/^(download-attachment|download|export|save-attachment)$/i.test(actionWord) ||
-      argTokens.some((t) => t === '--output' || t.startsWith('--output=') || t === '-o' || t === '--out' || t.startsWith('--out=')));
+      argTokens.some(
+        (t) => t === '--output' || t.startsWith('--output=') || t === '-o' || t === '--out' || t.startsWith('--out=')
+      ));
   const hasLocalFileRead =
     !isSetup &&
     (/^(upload|import|send-with-attachment)$/i.test(actionWord) ||
@@ -576,9 +585,15 @@ export function matchConnectorCliCommand(commandLine, { connectors = null } = {}
 }
 
 export function isReadOnlyExternalMcpTool(toolName) {
-  const name = String(toolName || '').trim().toLowerCase();
+  const name = String(toolName || '')
+    .trim()
+    .toLowerCase();
   if (!name) return false;
-  if (/^(create|update|edit|delete|remove|send|post|merge|push|fork|add|write|set|put|patch|publish|deploy|archive|trash|close|reopen)_/.test(name)) {
+  if (
+    /^(create|update|edit|delete|remove|send|post|merge|push|fork|add|write|set|put|patch|publish|deploy|archive|trash|close|reopen)_/.test(
+      name
+    )
+  ) {
     return false;
   }
   return /^(list|get|search|read|fetch|query|describe|find|lookup|show|view|check|inspect)_/.test(name);
@@ -626,7 +641,9 @@ export function formatConnectedServicesPrompt(connectors = null) {
   }
 
   if (needsAuth.length) {
-    lines.push('Installed in Antigravity (check `list_plugin_accounts` or run once; user may need to sign in via Antigravity Plugins Manager):');
+    lines.push(
+      'Installed in Antigravity (check `list_plugin_accounts` or run once; user may need to sign in via Antigravity Plugins Manager):'
+    );
     for (const c of needsAuth) {
       const safeName = sanitizePromptInline(c.displayName || c.name, 64);
       const cliNote = c.clis?.length ? ` — CLI: ${c.clis.map((x) => `\`${x}\``).join(', ')}` : '';
@@ -636,7 +653,7 @@ export function formatConnectedServicesPrompt(connectors = null) {
 
   lines.push(
     'Connector usage rules:',
-    '- For OAuth plugin CLIs (e.g. `gmail`, `gcalendar`), ALWAYS run the bare CLI name with Antigravity\'s native `run_command` tool so Antigravity injects the user\'s sign-in—NEVER run them inside `bot_computer_exec`.',
+    "- For OAuth plugin CLIs (e.g. `gmail`, `gcalendar`), ALWAYS run the bare CLI name with Antigravity's native `run_command` tool so Antigravity injects the user's sign-in—NEVER run them inside `bot_computer_exec`.",
     '- Call `list_plugin_accounts` anytime to verify connected accounts or select an account with `AGY_ACCOUNT=<account>`.',
     '- Only Antigravity connector CLIs use native `run_command` in Chat-only / Browser / Bot Computer modes; general local shell commands still follow your Computer environment rules.'
   );
@@ -647,12 +664,7 @@ export function formatConnectedServicesPrompt(connectors = null) {
 export function toggleAntigravityConnector({ id, kind, name, enabled }) {
   const cleanName = String(name || '').trim();
   const cleanKind = String(kind || '').trim();
-  if (
-    !cleanName ||
-    cleanName.includes('..') ||
-    !SAFE_CLI_NAME_RE.test(cleanName) ||
-    /gravitybot/i.test(cleanName)
-  ) {
+  if (!cleanName || cleanName.includes('..') || !SAFE_CLI_NAME_RE.test(cleanName) || /gravitybot/i.test(cleanName)) {
     throw new Error('Invalid connector name');
   }
   if (cleanKind && !ALLOWED_CONNECTOR_KINDS.has(cleanKind)) {
@@ -671,7 +683,11 @@ export function toggleAntigravityConnector({ id, kind, name, enabled }) {
   if (testConnectorsOverride !== null) {
     testConnectorsOverride = testConnectorsOverride.map((c) => {
       if (c.id === target.id) {
-        const nextStatus = !wantEnabled ? 'disabled' : c.kind === 'oauth_cli' && !c.connected ? 'needs_auth' : 'connected';
+        const nextStatus = !wantEnabled
+          ? 'disabled'
+          : c.kind === 'oauth_cli' && !c.connected
+            ? 'needs_auth'
+            : 'connected';
         return {
           ...c,
           enabled: wantEnabled,

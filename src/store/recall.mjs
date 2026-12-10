@@ -3,10 +3,44 @@
 import { findBot, findSection } from './bots.mjs';
 
 const STOP_WORDS = new Set([
-  'a', 'an', 'and', 'are', 'as', 'at', 'be', 'by', 'can', 'do', 'for', 'from',
-  'have', 'how', 'i', 'in', 'is', 'it', 'me', 'my', 'of', 'on', 'or', 'our',
-  'please', 'should', 'that', 'the', 'this', 'to', 'us', 'we', 'what', 'when',
-  'where', 'with', 'you', 'your'
+  'a',
+  'an',
+  'and',
+  'are',
+  'as',
+  'at',
+  'be',
+  'by',
+  'can',
+  'do',
+  'for',
+  'from',
+  'have',
+  'how',
+  'i',
+  'in',
+  'is',
+  'it',
+  'me',
+  'my',
+  'of',
+  'on',
+  'or',
+  'our',
+  'please',
+  'should',
+  'that',
+  'the',
+  'this',
+  'to',
+  'us',
+  'we',
+  'what',
+  'when',
+  'where',
+  'with',
+  'you',
+  'your'
 ]);
 
 export function tokenizeRecall(text) {
@@ -46,7 +80,9 @@ export function bm25Search(query, docs = [], { limit = 10 } = {}) {
   const qTokens = Array.from(new Set(tokenizeRecall(query)));
   if (!qTokens.length || !docs.length) return [];
 
-  const qRaw = String(query || '').trim().toLowerCase();
+  const qRaw = String(query || '')
+    .trim()
+    .toLowerCase();
   const docTokens = docs.map((d) => tokenizeRecall(d.searchText || d.content || ''));
   const avgLen = docTokens.reduce((acc, t) => acc + t.length, 0) / Math.max(1, docs.length);
 
@@ -106,7 +142,10 @@ export function bm25Search(query, docs = [], { limit = 10 } = {}) {
   return scored.sort((a, b) => b.score - a.score).slice(0, limit);
 }
 
-export function searchMemoriesGlobal(state, { botId = null, sectionId = null, query = '', includeWorklog = true, limit = 15 } = {}) {
+export function searchMemoriesGlobal(
+  state,
+  { botId = null, sectionId = null, query = '', includeWorklog = true, limit = 15 } = {}
+) {
   const today = new Date().toISOString().slice(0, 10);
   const targets = botId ? [findBot(state, botId)].filter(Boolean) : state?.bots || [];
   const q = String(query || '').trim();
@@ -117,7 +156,11 @@ export function searchMemoriesGlobal(state, { botId = null, sectionId = null, qu
         .filter((m) => m.enabled !== false && !isMemoryExpired(m, today))
         .map((m) => ({ scope: 'private', botId: b.id, botName: b.name, ...m }))
     );
-    const sec = sectionId ? findSection(state, sectionId) : targets.length === 1 && targets[0].sectionId ? findSection(state, targets[0].sectionId) : null;
+    const sec = sectionId
+      ? findSection(state, sectionId)
+      : targets.length === 1 && targets[0].sectionId
+        ? findSection(state, targets[0].sectionId)
+        : null;
     return {
       query: '*',
       privateMemories: privateMemories.slice(0, limit),
@@ -189,14 +232,20 @@ export function searchMemoriesGlobal(state, { botId = null, sectionId = null, qu
   const hits = bm25Search(q, corpus, { limit });
   return {
     query: q,
-    privateMemories: hits.filter((h) => h.scope === 'private' || h.scope === 'archived').map((h) => ({ botId: h.botId, botName: h.botName, scope: h.scope, score: h.score, ...h.item })),
-    sectionMemory: hits.filter((h) => h.scope === 'section').map((h) => ({ sectionId: h.sectionId, sectionName: h.sectionName, score: h.score, ...h.item })),
+    privateMemories: hits
+      .filter((h) => h.scope === 'private' || h.scope === 'archived')
+      .map((h) => ({ botId: h.botId, botName: h.botName, scope: h.scope, score: h.score, ...h.item })),
+    sectionMemory: hits
+      .filter((h) => h.scope === 'section')
+      .map((h) => ({ sectionId: h.sectionId, sectionName: h.sectionName, score: h.score, ...h.item })),
     sharedMemory: hits.filter((h) => h.scope === 'shared').map((h) => ({ score: h.score, ...h.item })),
-    worklogHits: hits.filter((h) => h.scope === 'worklog').map((h) => ({ botId: h.botId, botName: h.botName, score: h.score, ...h.item }))
+    worklogHits: hits
+      .filter((h) => h.scope === 'worklog')
+      .map((h) => ({ botId: h.botId, botName: h.botName, score: h.score, ...h.item }))
   };
 }
 
-export function recallContextForTurn({ state, bot, query, maxChars = 3200 } = {}) {
+export function recallContextForTurn({ state: _state, bot, query, maxChars = 3200 } = {}) {
   const q = String(query || '').trim();
   if (!bot || q.length < 8) return '';
   const today = new Date().toISOString().slice(0, 10);

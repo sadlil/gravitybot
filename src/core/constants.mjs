@@ -37,7 +37,19 @@ export const MAX_MEMORY_JOURNAL = 50;
 export const MAX_ARCHIVED_MEMORIES = 100;
 export const MAX_FORGOTTEN_HASHES = 300;
 
-export const BOT_MASCOTS = ['gemini', 'twin', 'nova', 'bloom', 'hex', 'orb', 'shield', 'spark', 'prism', 'crown', 'egg'];
+export const BOT_MASCOTS = [
+  'gemini',
+  'twin',
+  'nova',
+  'bloom',
+  'hex',
+  'orb',
+  'shield',
+  'spark',
+  'prism',
+  'crown',
+  'egg'
+];
 export const BOT_COLORS = [
   '#3B82F6',
   '#8B5CF6',
@@ -54,12 +66,54 @@ export const BOT_COLORS = [
 ];
 
 export const STARTER_BOT_NAMES = [
-  'Atlas', 'Scout', 'Nova', 'Maya', 'Pixel', 'Vera', 'Orion', 'Miso',
-  'Lumen', 'Koda', 'Iris', 'Taro', 'Zephyr', 'Sage', 'Echo', 'Clio',
-  'Juno', 'Nori', 'Soren', 'Vesper', 'Arlo', 'Brio', 'Cleo', 'Delta',
-  'Ember', 'Fable', 'Gale', 'Halo', 'Indigo', 'Kestrel', 'Lyra', 'Maven',
-  'Nimbus', 'Onyx', 'Pulse', 'Quill', 'Riven', 'Sol', 'Talon', 'Uma',
-  'Vale', 'Wren', 'Xeno', 'Yara', 'Zuri', 'Cinder', 'Drift', 'Flint'
+  'Atlas',
+  'Scout',
+  'Nova',
+  'Maya',
+  'Pixel',
+  'Vera',
+  'Orion',
+  'Miso',
+  'Lumen',
+  'Koda',
+  'Iris',
+  'Taro',
+  'Zephyr',
+  'Sage',
+  'Echo',
+  'Clio',
+  'Juno',
+  'Nori',
+  'Soren',
+  'Vesper',
+  'Arlo',
+  'Brio',
+  'Cleo',
+  'Delta',
+  'Ember',
+  'Fable',
+  'Gale',
+  'Halo',
+  'Indigo',
+  'Kestrel',
+  'Lyra',
+  'Maven',
+  'Nimbus',
+  'Onyx',
+  'Pulse',
+  'Quill',
+  'Riven',
+  'Sol',
+  'Talon',
+  'Uma',
+  'Vale',
+  'Wren',
+  'Xeno',
+  'Yara',
+  'Zuri',
+  'Cinder',
+  'Drift',
+  'Flint'
 ];
 
 export const DEFAULT_BOT_MODEL = 'gemini-4-hydrogen-medium';

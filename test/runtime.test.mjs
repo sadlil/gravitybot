@@ -41,8 +41,20 @@ test('transcript parser extracts tool steps, final reply, and stores only files 
   mkdirSync(logsDir, { recursive: true });
   const lines = [
     { step_index: 0, type: 'USER_INPUT', created_at: '2026-11-22T10:00:00Z', content: 'Check status' },
-    { step_index: 1, type: 'PLANNER_RESPONSE', source: 'MODEL', status: 'DONE', tool_calls: [{ name: 'write_file', args: { Path: '/tmp/report.md' } }] },
-    { step_index: 2, type: 'PLANNER_RESPONSE', source: 'MODEL', status: 'DONE', content: 'Created report.md — see https://antigravity.google/docs' }
+    {
+      step_index: 1,
+      type: 'PLANNER_RESPONSE',
+      source: 'MODEL',
+      status: 'DONE',
+      tool_calls: [{ name: 'write_file', args: { Path: '/tmp/report.md' } }]
+    },
+    {
+      step_index: 2,
+      type: 'PLANNER_RESPONSE',
+      source: 'MODEL',
+      status: 'DONE',
+      content: 'Created report.md — see https://antigravity.google/docs'
+    }
   ];
   writeFileSync(join(logsDir, 'transcript_full.jsonl'), lines.map((l) => JSON.stringify(l)).join('\n') + '\n');
 
@@ -61,7 +73,10 @@ test('mention detection finds @name and @id while excluding sender', () => {
     { id: 'bot-scout', name: 'Scout' }
   ];
   const found = findMentionedBots(bots, 'Hey @Scout please review @bot-atlas notes', 'bot-atlas');
-  assert.deepEqual(found.map((b) => b.id), ['bot-scout']);
+  assert.deepEqual(
+    found.map((b) => b.id),
+    ['bot-scout']
+  );
 });
 
 test('transcript parser resolves explicit hook transcriptPath outside default brain dir', () => {
@@ -87,14 +102,27 @@ test('compact transcript hydrates truncated_fields from transcript_full.jsonl', 
     join(logsDir, 'transcript.jsonl'),
     [
       JSON.stringify({ step_index: 0, type: 'USER_INPUT', content: 'Summarize' }),
-      JSON.stringify({ step_index: 1, type: 'PLANNER_RESPONSE', source: 'MODEL', status: 'DONE', content: 'Trunc...', truncated_fields: ['content'] })
+      JSON.stringify({
+        step_index: 1,
+        type: 'PLANNER_RESPONSE',
+        source: 'MODEL',
+        status: 'DONE',
+        content: 'Trunc...',
+        truncated_fields: ['content']
+      })
     ].join('\n') + '\n'
   );
   writeFileSync(
     join(logsDir, 'transcript_full.jsonl'),
     [
       JSON.stringify({ step_index: 0, type: 'USER_INPUT', content: 'Summarize' }),
-      JSON.stringify({ step_index: 1, type: 'PLANNER_RESPONSE', source: 'MODEL', status: 'DONE', content: 'Full untruncated summary reply.' })
+      JSON.stringify({
+        step_index: 1,
+        type: 'PLANNER_RESPONSE',
+        source: 'MODEL',
+        status: 'DONE',
+        content: 'Full untruncated summary reply.'
+      })
     ].join('\n') + '\n'
   );
 
@@ -209,15 +237,62 @@ test('follow-up SYSTEM_MESSAGE turns from send-message split cleanly and deliver
   mkdirSync(logsDir, { recursive: true });
   const transcriptFile = join(logsDir, 'transcript_full.jsonl');
   const lines = [
-    { step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', created_at: '2026-11-23T16:43:00Z', content: 'Check email' },
-    { step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', tool_calls: [{ name: 'list_plugin_accounts', args: {} }] },
-    { step_index: 2, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', created_at: '2026-11-23T16:43:03Z', content: 'Add Gmail first.' },
+    {
+      step_index: 0,
+      source: 'USER_EXPLICIT',
+      type: 'USER_INPUT',
+      status: 'DONE',
+      created_at: '2026-11-23T16:43:00Z',
+      content: 'Check email'
+    },
+    {
+      step_index: 1,
+      source: 'MODEL',
+      type: 'PLANNER_RESPONSE',
+      status: 'DONE',
+      tool_calls: [{ name: 'list_plugin_accounts', args: {} }]
+    },
+    {
+      step_index: 2,
+      source: 'MODEL',
+      type: 'PLANNER_RESPONSE',
+      status: 'DONE',
+      created_at: '2026-11-23T16:43:03Z',
+      content: 'Add Gmail first.'
+    },
     // Low-priority host notice must NOT split turns
-    { step_index: 3, source: 'SYSTEM', type: 'SYSTEM_MESSAGE', status: 'DONE', content: '[Message] priority=MESSAGE_PRIORITY_LOW content=[BROWSER_HOST_FACTS]' },
+    {
+      step_index: 3,
+      source: 'SYSTEM',
+      type: 'SYSTEM_MESSAGE',
+      status: 'DONE',
+      content: '[Message] priority=MESSAGE_PRIORITY_LOW content=[BROWSER_HOST_FACTS]'
+    },
     // Real follow-up message sent via `agentapi send-message`
-    { step_index: 4, source: 'SYSTEM', type: 'SYSTEM_MESSAGE', status: 'DONE', created_at: '2026-11-23T16:59:11Z', content: '<SYSTEM_MESSAGE>\n[Message] timestamp=2026-11-23T16:59:11Z sender=system priority=MESSAGE_PRIORITY_HIGH content=okay added.\n</SYSTEM_MESSAGE>' },
-    { step_index: 5, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', tool_calls: [{ name: 'run_command', args: { toolSummary: 'Verify Gmail CLI' } }] },
-    { step_index: 6, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', created_at: '2026-11-23T16:59:24Z', content: 'Gmail is installed — please sign in.' }
+    {
+      step_index: 4,
+      source: 'SYSTEM',
+      type: 'SYSTEM_MESSAGE',
+      status: 'DONE',
+      created_at: '2026-11-23T16:59:11Z',
+      content:
+        '<SYSTEM_MESSAGE>\n[Message] timestamp=2026-11-23T16:59:11Z sender=system priority=MESSAGE_PRIORITY_HIGH content=okay added.\n</SYSTEM_MESSAGE>'
+    },
+    {
+      step_index: 5,
+      source: 'MODEL',
+      type: 'PLANNER_RESPONSE',
+      status: 'DONE',
+      tool_calls: [{ name: 'run_command', args: { toolSummary: 'Verify Gmail CLI' } }]
+    },
+    {
+      step_index: 6,
+      source: 'MODEL',
+      type: 'PLANNER_RESPONSE',
+      status: 'DONE',
+      created_at: '2026-11-23T16:59:24Z',
+      content: 'Gmail is installed — please sign in.'
+    }
   ];
   writeFileSync(transcriptFile, lines.map((l) => JSON.stringify(l)).join('\n') + '\n');
 
@@ -275,8 +350,21 @@ test('stopped silent turns and orphaned working activities finalize cleanly inst
   writeFileSync(
     transcriptFile,
     [
-      JSON.stringify({ step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', created_at: '2026-11-23T17:00:00Z', content: 'Run check' }),
-      JSON.stringify({ step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', tool_calls: [{ name: 'read_file', args: { Path: '/tmp/a.txt' } }] })
+      JSON.stringify({
+        step_index: 0,
+        source: 'USER_EXPLICIT',
+        type: 'USER_INPUT',
+        status: 'DONE',
+        created_at: '2026-11-23T17:00:00Z',
+        content: 'Run check'
+      }),
+      JSON.stringify({
+        step_index: 1,
+        source: 'MODEL',
+        type: 'PLANNER_RESPONSE',
+        status: 'DONE',
+        tool_calls: [{ name: 'read_file', args: { Path: '/tmp/a.txt' } }]
+      })
     ].join('\n') + '\n'
   );
 
@@ -366,7 +454,10 @@ test('MCP bot-to-bot handoff queues cleanly when LS env is absent, drains in sid
     assert.equal(loadState().pendingDispatches.length, 1);
     // Zero error messages dumped onto recipient Bot
     const recvBeforeDrain = findBot(loadState(), receiver.id);
-    assert.equal(recvBeforeDrain.messages.some((m) => m.kind === 'error'), false);
+    assert.equal(
+      recvBeforeDrain.messages.some((m) => m.kind === 'error'),
+      false
+    );
   } finally {
     if (prevDry !== undefined) process.env.GRAVITYBOT_DRY_RUN = prevDry;
     if (prevAddr !== undefined) process.env.ANTIGRAVITY_LS_ADDRESS = prevAddr;
@@ -380,7 +471,10 @@ test('MCP bot-to-bot handoff queues cleanly when LS env is absent, drains in sid
   await wait(140);
   const recvAfter = findBot(loadState(), receiver.id);
   assert.equal(recvAfter.status, 'idle');
-  assert.equal(recvAfter.messages.some((m) => m.kind === 'error'), false);
+  assert.equal(
+    recvAfter.messages.some((m) => m.kind === 'error'),
+    false
+  );
 });
 
 test('multi-subagent fan-out, send_message subagent resume, background task wakeup, silent subagent recovery, and post-turn async follow-ups propagate cleanly', async () => {
@@ -435,8 +529,20 @@ test('multi-subagent fan-out, send_message subagent resume, background task wake
         { name: 'invoke_subagent', args: { TypeName: 'research', Role: 'Site B Checker', Prompt: 'Check Site B' } }
       ]
     }),
-    JSON.stringify({ step_index: 2, source: 'MODEL', type: 'GENERIC', status: 'DONE', content: `{"conversationId": "${subA}"}` }),
-    JSON.stringify({ step_index: 3, source: 'MODEL', type: 'GENERIC', status: 'DONE', content: `{"conversationId": "${subB}"}` }),
+    JSON.stringify({
+      step_index: 2,
+      source: 'MODEL',
+      type: 'GENERIC',
+      status: 'DONE',
+      content: `{"conversationId": "${subA}"}`
+    }),
+    JSON.stringify({
+      step_index: 3,
+      source: 'MODEL',
+      type: 'GENERIC',
+      status: 'DONE',
+      content: `{"conversationId": "${subB}"}`
+    }),
     JSON.stringify({
       step_index: 4,
       source: 'MODEL',
@@ -511,7 +617,13 @@ test('multi-subagent fan-out, send_message subagent resume, background task wake
       status: 'DONE',
       tool_calls: [{ name: 'send_message', args: { Recipient: subA, Message: 'Confirm stock on Site A' } }]
     }),
-    JSON.stringify({ step_index: 9, source: 'MODEL', type: 'GENERIC', status: 'DONE', content: `Message sent to "${subA}".` }),
+    JSON.stringify({
+      step_index: 9,
+      source: 'MODEL',
+      type: 'GENERIC',
+      status: 'DONE',
+      content: `Message sent to "${subA}".`
+    }),
     JSON.stringify({
       step_index: 10,
       source: 'MODEL',
@@ -522,7 +634,11 @@ test('multi-subagent fan-out, send_message subagent resume, background task wake
   ];
   writeFileSync(transcriptPath, `${phase3.join('\n')}\n`, 'utf-8');
   runHook('Stop', { conversationId: convId, transcriptPath });
-  assert.equal(loadState().conversationBindings[convId].turns[0].status, 'running', 'send_message to spawned subagent keeps turn running');
+  assert.equal(
+    loadState().conversationBindings[convId].turns[0].status,
+    'running',
+    'send_message to spawned subagent keeps turn running'
+  );
 
   // Subagent A confirms stock -> parent emits final synthesized answer
   const phase4 = [
@@ -639,7 +755,11 @@ test('multi-subagent fan-out, send_message subagent resume, background task wake
   ];
   writeFileSync(bgTranscript, `${bgLines1.join('\n')}\n`, 'utf-8');
   runHook('Stop', { conversationId: bgConv, transcriptPath: bgTranscript });
-  assert.equal(loadState().conversationBindings[bgConv].turns[0].status, 'running', 'Background task keeps turn running');
+  assert.equal(
+    loadState().conversationBindings[bgConv].turns[0].status,
+    'running',
+    'Background task keeps turn running'
+  );
 
   // Task finishes, then parent spawns a custom subagent that finishes WITHOUT calling send_message
   const silentSubDir = join(env.brainDir, silentSub, '.system_generated', 'logs');
@@ -680,9 +800,17 @@ test('multi-subagent fan-out, send_message subagent resume, background task wake
       source: 'MODEL',
       type: 'PLANNER_RESPONSE',
       status: 'DONE',
-      tool_calls: [{ name: 'invoke_subagent', args: { TypeName: 'self', Role: 'Bench Summarizer', Prompt: 'Summarize benchmark' } }]
+      tool_calls: [
+        { name: 'invoke_subagent', args: { TypeName: 'self', Role: 'Bench Summarizer', Prompt: 'Summarize benchmark' } }
+      ]
     }),
-    JSON.stringify({ step_index: 6, source: 'MODEL', type: 'GENERIC', status: 'DONE', content: `{"conversationId": "${silentSub}"}` }),
+    JSON.stringify({
+      step_index: 6,
+      source: 'MODEL',
+      type: 'GENERIC',
+      status: 'DONE',
+      content: `{"conversationId": "${silentSub}"}`
+    }),
     JSON.stringify({
       step_index: 7,
       source: 'MODEL',
@@ -708,15 +836,30 @@ test('multi-subagent fan-out, send_message subagent resume, background task wake
   writeFileSync(
     contTranscript,
     [
-      JSON.stringify({ step_index: 0, type: 'USER_INPUT', content: 'Open browser go to amazon and find winter gloves' }),
+      JSON.stringify({
+        step_index: 0,
+        type: 'USER_INPUT',
+        content: 'Open browser go to amazon and find winter gloves'
+      }),
       JSON.stringify({
         step_index: 1,
         source: 'MODEL',
         type: 'PLANNER_RESPONSE',
         status: 'DONE',
-        tool_calls: [{ name: 'invoke_subagent', args: { TypeName: 'browser', Role: 'Amazon Searcher', Prompt: 'Find winter gloves' } }]
+        tool_calls: [
+          {
+            name: 'invoke_subagent',
+            args: { TypeName: 'browser', Role: 'Amazon Searcher', Prompt: 'Find winter gloves' }
+          }
+        ]
       }),
-      JSON.stringify({ step_index: 2, source: 'MODEL', type: 'GENERIC', status: 'DONE', content: `{"conversationId": "${contSub}"}` }),
+      JSON.stringify({
+        step_index: 2,
+        source: 'MODEL',
+        type: 'GENERIC',
+        status: 'DONE',
+        content: `{"conversationId": "${contSub}"}`
+      }),
       JSON.stringify({
         step_index: 3,
         source: 'MODEL',
@@ -817,7 +960,11 @@ test('subagent Stop hook, GravityBot Subagent Callback continuation, idle approv
     b.activeConversationId = parentConv;
     b.status = 'working';
     if (b.computer) b.computer.status = 'working';
-    const binding = bindConversation(parentConv, { botId: bot.id, kind: 'direct', transcriptPath: parentTranscript }).result;
+    const binding = bindConversation(parentConv, {
+      botId: bot.id,
+      kind: 'direct',
+      transcriptPath: parentTranscript
+    }).result;
     binding.turns.push({
       id: 'turn_sub_close_1',
       expectedTurnIndex: 0,
@@ -850,9 +997,20 @@ test('subagent Stop hook, GravityBot Subagent Callback continuation, idle approv
       source: 'MODEL',
       type: 'PLANNER_RESPONSE',
       status: 'DONE',
-      tool_calls: [{ name: 'invoke_subagent', args: { TypeName: 'google-date-checker', Role: 'Date Checker', Prompt: 'Check date' } }]
+      tool_calls: [
+        {
+          name: 'invoke_subagent',
+          args: { TypeName: 'google-date-checker', Role: 'Date Checker', Prompt: 'Check date' }
+        }
+      ]
     }),
-    JSON.stringify({ step_index: 2, source: 'MODEL', type: 'GENERIC', status: 'DONE', content: `{"conversationId": "${childSub}"}` }),
+    JSON.stringify({
+      step_index: 2,
+      source: 'MODEL',
+      type: 'GENERIC',
+      status: 'DONE',
+      content: `{"conversationId": "${childSub}"}`
+    }),
     JSON.stringify({
       step_index: 3,
       source: 'MODEL',
@@ -952,7 +1110,8 @@ test('subagent Stop hook, GravityBot Subagent Callback continuation, idle approv
       step_index: 6,
       source: 'SYSTEM',
       type: 'SYSTEM_MESSAGE',
-      content: '[Message] timestamp=2026-11-24T20:13:00Z sender=system priority=MESSAGE_PRIORITY_HIGH content=What day of the week is tomorrow?'
+      content:
+        '[Message] timestamp=2026-11-24T20:13:00Z sender=system priority=MESSAGE_PRIORITY_HIGH content=What day of the week is tomorrow?'
     }),
     JSON.stringify({
       step_index: 7,
@@ -983,7 +1142,10 @@ test('subagent Stop hook, GravityBot Subagent Callback continuation, idle approv
 
 test('continuous messages release long background shell tasks cleanly, deliver late task callbacks, and coalesce rapid inputs without hanging', () => {
   const { runHook } = awaitSyncHook();
-  const { result: bot } = upsertBot({ name: 'PulseContinuous', instructions: 'Run diagnostics and answer follow-ups.' });
+  const { result: bot } = upsertBot({
+    name: 'PulseContinuous',
+    instructions: 'Run diagnostics and answer follow-ups.'
+  });
   const convId = '6e4d0429-aaaa-4a71-817f-44b71be9fc11';
   const logsDir = join(env.brainDir, convId, '.system_generated', 'logs');
   const tasksDir = join(env.brainDir, convId, '.system_generated', 'tasks');
@@ -1024,13 +1186,24 @@ test('continuous messages release long background shell tasks cleanly, deliver l
   });
 
   const baseLines = [
-    JSON.stringify({ step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', content: 'Run longer diagnostic shells' }),
+    JSON.stringify({
+      step_index: 0,
+      source: 'USER_EXPLICIT',
+      type: 'USER_INPUT',
+      status: 'DONE',
+      content: 'Run longer diagnostic shells'
+    }),
     JSON.stringify({
       step_index: 1,
       source: 'MODEL',
       type: 'PLANNER_RESPONSE',
       status: 'DONE',
-      tool_calls: [{ name: 'run_command', args: { CommandLine: '"ping -c 5 1.1.1.1 && iostat -c 3 1"', toolSummary: '"Run diagnostics"' } }]
+      tool_calls: [
+        {
+          name: 'run_command',
+          args: { CommandLine: '"ping -c 5 1.1.1.1 && iostat -c 3 1"', toolSummary: '"Run diagnostics"' }
+        }
+      ]
     }),
     JSON.stringify({
       step_index: 2,
@@ -1122,13 +1295,15 @@ test('continuous messages release long background shell tasks cleanly, deliver l
       step_index: 4,
       source: 'SYSTEM',
       type: 'SYSTEM_MESSAGE',
-      content: '[Message] timestamp=2026-11-24T21:49:00Z sender=system priority=MESSAGE_PRIORITY_HIGH content=Quick check 1'
+      content:
+        '[Message] timestamp=2026-11-24T21:49:00Z sender=system priority=MESSAGE_PRIORITY_HIGH content=Quick check 1'
     }),
     JSON.stringify({
       step_index: 5,
       source: 'SYSTEM',
       type: 'SYSTEM_MESSAGE',
-      content: '[Message] timestamp=2026-11-24T21:49:01Z sender=system priority=MESSAGE_PRIORITY_HIGH content=Quick check 2'
+      content:
+        '[Message] timestamp=2026-11-24T21:49:01Z sender=system priority=MESSAGE_PRIORITY_HIGH content=Quick check 2'
     }),
     JSON.stringify({
       step_index: 6,
@@ -1212,10 +1387,14 @@ test('bot-to-bot handoffs and delegated tasks propagate replies back to the call
   assert.equal(atlasAfterHandoff.status, 'idle');
   assert.equal(pixelAfterHandoff.status, 'idle');
   // Atlas has both the incoming handoff card AND a propagated role:'bot' reply in Atlas's chat (with no Done activity card)
-  assert.ok(atlasAfterHandoff.messages.some((m) => m.role === 'handoff' && m.direction === 'incoming' && m.isReply === true));
+  assert.ok(
+    atlasAfterHandoff.messages.some((m) => m.role === 'handoff' && m.direction === 'incoming' && m.isReply === true)
+  );
   assert.ok(!atlasAfterHandoff.messages.some((m) => m.role === 'activity'));
   assert.ok(
-    atlasAfterHandoff.messages.some((m) => m.role === 'bot' && m.fromBotId === atlas.id && /Teammate reply from PixelWorker|PixelWorker/i.test(m.text)),
+    atlasAfterHandoff.messages.some(
+      (m) => m.role === 'bot' && m.fromBotId === atlas.id && /Teammate reply from PixelWorker|PixelWorker/i.test(m.text)
+    ),
     'Calling Bot wakes up and posts propagated teammate reply in its own chat'
   );
 
@@ -1334,7 +1513,10 @@ test('group chat hooks never hijack bound conversations on @mentions, parallel @
 
   // 1. Short slug mention (@dr-eggbot) resolves to bot-dr-eggbot
   const shortSlugMatches = findMentionedBots([drBot, atlasBot], 'Hey @dr-eggbot please audit this');
-  assert.deepEqual(shortSlugMatches.map((b) => b.id), [drBot.id]);
+  assert.deepEqual(
+    shortSlugMatches.map((b) => b.id),
+    [drBot.id]
+  );
 
   // 2. PreInvocation on an existing bound group conversation mentioning another @Bot must NOT hijack botId or background flag
   const groupConvId = 'aaaa1111-bbbb-2222-cccc-3333dddd4444';
@@ -1360,7 +1542,11 @@ test('group chat hooks never hijack bound conversations on @mentions, parallel @
 
   const bindingAfterHook = loadState().conversationBindings[groupConvId];
   assert.equal(bindingAfterHook.botId, atlasBot.id, 'Group conversation botId must not be hijacked by @mention');
-  assert.equal(bindingAfterHook.background, true, 'Group conversation background flag must stay true for Studio approvals');
+  assert.equal(
+    bindingAfterHook.background,
+    true,
+    'Group conversation background flag must stay true for Studio approvals'
+  );
   assert.equal(bindingAfterHook.groupId, grp.id);
   assert.equal(bindingAfterHook.stableDigest, 'keep-me-stable', 'Group conversation digests must not be clobbered');
 
@@ -1380,9 +1566,18 @@ test('group chat hooks never hijack bound conversations on @mentions, parallel @
   const groupTurnConvId = 'cccc3333-dddd-4444-eeee-5555ffff6666';
   mutateState((s) => {
     const db = bindConversation(directConvId, { botId: atlasBot.id, kind: 'direct', background: true }).result;
-    db.turns = [{ id: 'turn_direct', targetThreadId: atlasBot.id, targetType: 'bot', botId: atlasBot.id, status: 'running' }];
-    const gb = bindConversation(groupTurnConvId, { botId: atlasBot.id, groupId: grp.id, kind: 'group', background: true }).result;
-    gb.turns = [{ id: 'turn_group', targetThreadId: grp.id, targetType: 'group', botId: atlasBot.id, status: 'running' }];
+    db.turns = [
+      { id: 'turn_direct', targetThreadId: atlasBot.id, targetType: 'bot', botId: atlasBot.id, status: 'running' }
+    ];
+    const gb = bindConversation(groupTurnConvId, {
+      botId: atlasBot.id,
+      groupId: grp.id,
+      kind: 'group',
+      background: true
+    }).result;
+    gb.turns = [
+      { id: 'turn_group', targetThreadId: grp.id, targetType: 'group', botId: atlasBot.id, status: 'running' }
+    ];
     findBot(s, atlasBot.id).status = 'working';
   });
 
@@ -1390,7 +1585,11 @@ test('group chat hooks never hijack bound conversations on @mentions, parallel @
   assert.equal(cancelRes.stoppedCount, 1);
   const afterCancel = loadState();
   assert.equal(afterCancel.conversationBindings[groupTurnConvId].turns[0].status, 'failed');
-  assert.equal(afterCancel.conversationBindings[directConvId].turns[0].status, 'running', 'Unrelated 1:1 turn stays running');
+  assert.equal(
+    afterCancel.conversationBindings[directConvId].turns[0].status,
+    'running',
+    'Unrelated 1:1 turn stays running'
+  );
   assert.equal(findBot(afterCancel, atlasBot.id).status, 'working', 'Bot stays working for its unrelated 1:1 turn');
 
   // Clean up the synthetic 1:1 turn

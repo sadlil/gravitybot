@@ -18,18 +18,21 @@ export function exportTeamPackage({ sectionId = null, botIds = null, includeSkil
   const section = sectionId ? findSection(state, sectionId) : null;
   if (sectionId && !section) throw new Error(`Section not found: ${sectionId}`);
 
-  const selectedBots = Array.isArray(botIds) && botIds.length
-    ? botIds.map((id) => findBot(state, id)).filter(Boolean)
-    : section
-      ? (state.bots || []).filter((b) => b.sectionId === section.id)
-      : [...(state.bots || [])];
+  const selectedBots =
+    Array.isArray(botIds) && botIds.length
+      ? botIds.map((id) => findBot(state, id)).filter(Boolean)
+      : section
+        ? (state.bots || []).filter((b) => b.sectionId === section.id)
+        : [...(state.bots || [])];
 
   if (!selectedBots.length) {
     throw new Error('Select at least one Bot or a non-empty section to export.');
   }
 
   const selectedIdSet = new Set(selectedBots.map((b) => b.id));
-  const groups = (state.groups || []).filter((g) => g.memberIds.length >= 2 && g.memberIds.every((id) => selectedIdSet.has(id)));
+  const groups = (state.groups || []).filter(
+    (g) => g.memberIds.length >= 2 && g.memberIds.every((id) => selectedIdSet.has(id))
+  );
   const routines = (state.routines || []).filter((r) => selectedIdSet.has(r.botId));
 
   const skillSlugs = new Set();
@@ -40,7 +43,11 @@ export function exportTeamPackage({ sectionId = null, botIds = null, includeSkil
   }
   const allSkills = includeSkills ? listSkillsOnDisk(state).filter((s) => skillSlugs.has(s.slug)) : [];
 
-  const title = section ? `${section.name} Team Package` : selectedBots.length === 1 ? `${selectedBots[0].name} Bot Package` : 'GravityBot Team Package';
+  const title = section
+    ? `${section.name} Team Package`
+    : selectedBots.length === 1
+      ? `${selectedBots[0].name} Bot Package`
+      : 'GravityBot Team Package';
 
   // Strictly strip private memories, chat messages, worklogs, bindings, and webhookKey secrets
   const manifest = {
@@ -106,7 +113,12 @@ export function exportTeamPackage({ sectionId = null, botIds = null, includeSkil
       ''
     ]),
     manifest.routines.length
-      ? ['## Suggested Routines (Imported Paused)', '', ...manifest.routines.map((r) => `- **${r.name}** (${r.botSlug} · \`${r.cronExpression}\`): ${r.prompt}`), ''].join('\n')
+      ? [
+          '## Suggested Routines (Imported Paused)',
+          '',
+          ...manifest.routines.map((r) => `- **${r.name}** (${r.botSlug} · \`${r.cronExpression}\`): ${r.prompt}`),
+          ''
+        ].join('\n')
       : '',
     '## Package Manifest',
     '',
@@ -281,7 +293,15 @@ export function importTeamPackage(markdown, { dryRun = false, targetSectionId = 
 // Inline Reversible Config Receipts (Undo support for conversational changes)
 // ---------------------------------------------------------------------------
 
-export function recordConfigReceipt({ botId, threadId = null, kind, summary, detail = '', routineId = null, undoAction }) {
+export function recordConfigReceipt({
+  botId,
+  threadId = null,
+  kind,
+  summary,
+  detail = '',
+  routineId = null,
+  undoAction
+}) {
   if (!botId || !undoAction) return null;
   return mutateState((state) => {
     const bot = findBot(state, botId);

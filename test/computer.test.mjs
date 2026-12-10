@@ -40,7 +40,9 @@ const { syncConversationTranscript } = await import('../src/runtime/executor.mjs
 const { bundleStudioJs } = await import('../src/studio/assets.mjs');
 const { createStudioServer } = await import('../src/studio/server.mjs');
 const { buildMcpTools } = await import('../src/mcp/tools.mjs');
-const { findChromeBinary, isBlockedIpAddress, runBotBrowserAction, validateBrowserUrl } = await import('../src/computer/browser_engine.mjs');
+const { findChromeBinary, isBlockedIpAddress, runBotBrowserAction, validateBrowserUrl } = await import(
+  '../src/computer/browser_engine.mjs'
+);
 
 test('bundled Studio frontend JS compiles cleanly with Computer tab, Computer window, and Takeover UI', () => {
   const bundled = bundleStudioJs();
@@ -113,7 +115,11 @@ test('bundled Studio frontend JS compiles cleanly with Computer tab, Computer wi
     fromBotId: 'bot-atlas',
     activity: { state: 'working', startedAt: '2026-11-24T20:00:00Z', steps: [] }
   });
-  assert.doesNotMatch(actChatOnlyHtml, /gb-act-comp-slot/, 'Plain chat turn without computer steps hides Computer chip');
+  assert.doesNotMatch(
+    actChatOnlyHtml,
+    /gb-act-comp-slot/,
+    'Plain chat turn without computer steps hides Computer chip'
+  );
 
   const actShellHtml = renderActivityRow({
     id: 'act-shell',
@@ -193,7 +199,11 @@ test('Bot Drive & Shared Team Drive confine paths, copy across scopes, and stage
   assert.ok(existsSync(join(sb.uploadsDir, 'q4-leads.csv')));
 
   // Prompt includes <computer_environment> and staged upload filenames
-  const compiled = compileBotPrompt(loadState().bots.find((b) => b.id === atlas.id), 'Upload leads', { timezone: 'UTC' });
+  const compiled = compileBotPrompt(
+    loadState().bots.find((b) => b.id === atlas.id),
+    'Upload leads',
+    { timezone: 'UTC' }
+  );
   assert.match(compiled.volatile, /<computer_environment>[\s\S]*Bot Computer/);
   assert.match(compiled.volatile, /q4-leads\.csv/);
 
@@ -217,7 +227,8 @@ test('Bot Drive & Shared Team Drive confine paths, copy across scopes, and stage
   const danglingLink = join(getBotComputerDir(atlas.id), 'outputs', 'dangling-escape.txt');
   symlinkSync(outsideFile, danglingLink);
   assert.throws(
-    () => writeComputerFile({ botId: atlas.id, scope: 'bot', relPath: 'outputs/dangling-escape.txt', content: 'escaped' }),
+    () =>
+      writeComputerFile({ botId: atlas.id, scope: 'bot', relPath: 'outputs/dangling-escape.txt', content: 'escaped' }),
     /Symbolic link/
   );
   assert.equal(existsSync(outsideFile), false, 'Dangling symlink must never write outside Bot Drive');
@@ -262,10 +273,28 @@ test('PreToolUse enforces off, browser, workspace, host consent, container targe
   // 2. Chat only ('off') blocks shell, file writes, and browser subagent, and locks per-chat overrides
   configureBotComputer(bot.id, { mode: 'off' });
   const offBot = loadState().bots.find((b) => b.id === bot.id);
-  assert.equal(evaluateToolCall({ state: loadState(), bot: offBot, toolCall: { name: 'run_command', args: { CommandLine: 'ls' } } }).verdict, 'deny');
-  assert.equal(evaluateToolCall({ state: loadState(), bot: offBot, toolCall: { name: 'write_file', args: { Path: botDriveFile } } }).verdict, 'deny');
   assert.equal(
-    evaluateToolCall({ state: loadState(), bot: offBot, toolCall: { name: 'invoke_subagent', args: { TypeName: 'browser', Prompt: 'Open site' } } }).verdict,
+    evaluateToolCall({
+      state: loadState(),
+      bot: offBot,
+      toolCall: { name: 'run_command', args: { CommandLine: 'ls' } }
+    }).verdict,
+    'deny'
+  );
+  assert.equal(
+    evaluateToolCall({
+      state: loadState(),
+      bot: offBot,
+      toolCall: { name: 'write_file', args: { Path: botDriveFile } }
+    }).verdict,
+    'deny'
+  );
+  assert.equal(
+    evaluateToolCall({
+      state: loadState(),
+      bot: offBot,
+      toolCall: { name: 'invoke_subagent', args: { TypeName: 'browser', Prompt: 'Open site' } }
+    }).verdict,
     'deny'
   );
   assert.throws(() => setThreadComputerOverride(bot.id, 'workspace'), /computer is turned off/);
@@ -274,12 +303,31 @@ test('PreToolUse enforces off, browser, workspace, host consent, container targe
   configureBotComputer(bot.id, { mode: 'browser' });
   const brBot = loadState().bots.find((b) => b.id === bot.id);
   assert.equal(
-    evaluateToolCall({ state: loadState(), bot: brBot, toolCall: { name: 'invoke_subagent', args: { TypeName: 'browser', Prompt: 'Check page' } } }).verdict,
+    evaluateToolCall({
+      state: loadState(),
+      bot: brBot,
+      toolCall: { name: 'invoke_subagent', args: { TypeName: 'browser', Prompt: 'Check page' } }
+    }).verdict,
     'allow'
   );
-  assert.equal(evaluateToolCall({ state: loadState(), bot: brBot, toolCall: { name: 'write_file', args: { Path: botDriveFile } } }).verdict, 'allow');
-  assert.equal(evaluateToolCall({ state: loadState(), bot: brBot, toolCall: { name: 'run_command', args: { CommandLine: 'ls' } } }).verdict, 'deny');
-  assert.equal(evaluateToolCall({ state: loadState(), bot: brBot, toolCall: { name: 'write_file', args: { Path: '/tmp/outside-browser.txt' } } }).verdict, 'ask');
+  assert.equal(
+    evaluateToolCall({ state: loadState(), bot: brBot, toolCall: { name: 'write_file', args: { Path: botDriveFile } } })
+      .verdict,
+    'allow'
+  );
+  assert.equal(
+    evaluateToolCall({ state: loadState(), bot: brBot, toolCall: { name: 'run_command', args: { CommandLine: 'ls' } } })
+      .verdict,
+    'deny'
+  );
+  assert.equal(
+    evaluateToolCall({
+      state: loadState(),
+      bot: brBot,
+      toolCall: { name: 'write_file', args: { Path: '/tmp/outside-browser.txt' } }
+    }).verdict,
+    'ask'
+  );
 
   // 4. Per-chat override on subthread without changing Bot default + workspace redirects run_command -> bot_computer_exec
   configureBotComputer(bot.id, { mode: 'workspace' });
@@ -360,37 +408,64 @@ test('PreToolUse enforces off, browser, workspace, host consent, container targe
   configureBotComputer(bot.id, { mode: 'container', containerTarget: 'docker:bot-box' });
   const cBot = loadState().bots.find((b) => b.id === bot.id);
   assert.equal(
-    evaluateToolCall({ state: loadState(), bot: cBot, toolCall: { name: 'run_command', args: { CommandLine: 'docker exec bot-box pytest' } } }).verdict,
+    evaluateToolCall({
+      state: loadState(),
+      bot: cBot,
+      toolCall: { name: 'run_command', args: { CommandLine: 'docker exec bot-box pytest' } }
+    }).verdict,
     'allow'
   );
   assert.equal(
-    evaluateToolCall({ state: loadState(), bot: cBot, toolCall: { name: 'run_command', args: { CommandLine: 'python3 host_script.py' } } }).verdict,
+    evaluateToolCall({
+      state: loadState(),
+      bot: cBot,
+      toolCall: { name: 'run_command', args: { CommandLine: 'python3 host_script.py' } }
+    }).verdict,
     'ask'
   );
   // Chained host commands and docker cp exfiltration must NOT bypass container mode
   assert.equal(
-    evaluateToolCall({ state: loadState(), bot: cBot, toolCall: { name: 'run_command', args: { CommandLine: 'docker ps bot-box && id' } } }).verdict,
+    evaluateToolCall({
+      state: loadState(),
+      bot: cBot,
+      toolCall: { name: 'run_command', args: { CommandLine: 'docker ps bot-box && id' } }
+    }).verdict,
     'ask'
   );
   assert.equal(
-    evaluateToolCall({ state: loadState(), bot: cBot, toolCall: { name: 'run_command', args: { CommandLine: 'echo ok && id' } } }).verdict,
+    evaluateToolCall({
+      state: loadState(),
+      bot: cBot,
+      toolCall: { name: 'run_command', args: { CommandLine: 'echo ok && id' } }
+    }).verdict,
     'ask'
   );
   assert.equal(
-    evaluateToolCall({ state: loadState(), bot: cBot, toolCall: { name: 'run_command', args: { CommandLine: 'docker cp /etc/passwd bot-box:/tmp/p' } } }).verdict,
+    evaluateToolCall({
+      state: loadState(),
+      bot: cBot,
+      toolCall: { name: 'run_command', args: { CommandLine: 'docker cp /etc/passwd bot-box:/tmp/p' } }
+    }).verdict,
     'ask'
   );
 
   // Relative path writes and allowNetwork: true in workspace mode must prompt for approval
   assert.equal(
-    evaluateToolCall({ state: loadState(), bot: wsBot, toolCall: { name: 'write_file', args: { Path: '../../outside.txt' } } }).verdict,
+    evaluateToolCall({
+      state: loadState(),
+      bot: wsBot,
+      toolCall: { name: 'write_file', args: { Path: '../../outside.txt' } }
+    }).verdict,
     'ask'
   );
   assert.equal(
     evaluateToolCall({
       state: loadState(),
       bot: wsBot,
-      toolCall: { name: 'mcp_gb_bot_computer_exec', args: { botId: wsBot.id, command: 'curl https://example.com', allowNetwork: true } }
+      toolCall: {
+        name: 'mcp_gb_bot_computer_exec',
+        args: { botId: wsBot.id, command: 'curl https://example.com', allowNetwork: true }
+      }
     }).verdict,
     'ask'
   );
@@ -423,7 +498,12 @@ test('BROWSER_HOST_FACTS parser and transcript sync capture live frames and post
       source: 'MODEL',
       type: 'PLANNER_RESPONSE',
       status: 'DONE',
-      tool_calls: [{ name: 'invoke_subagent', args: { TypeName: 'browser', Role: 'Dashboard Checker', Prompt: 'Open https://app.example.com/dashboard' } }]
+      tool_calls: [
+        {
+          name: 'invoke_subagent',
+          args: { TypeName: 'browser', Role: 'Dashboard Checker', Prompt: 'Open https://app.example.com/dashboard' }
+        }
+      ]
     }),
     JSON.stringify({ step_index: 2, source: 'SYSTEM', type: 'SYSTEM_MESSAGE', content: factsText }),
     JSON.stringify({
@@ -491,7 +571,13 @@ test('Studio Computer HTTP routes, dry-run Sign-in Takeover flow, and MCP comput
   assert.equal(loadState().bots.find((b) => b.id === bot.id).computer.mode, 'workspace');
 
   // MCP drive write + list
-  await filesTool.handler({ botId: bot.id, action: 'write', scope: 'bot', path: 'scripts/check.py', content: 'print("ok")\n' });
+  await filesTool.handler({
+    botId: bot.id,
+    action: 'write',
+    scope: 'bot',
+    path: 'scripts/check.py',
+    content: 'print("ok")\n'
+  });
   const mcpList = await filesTool.handler({ botId: bot.id, action: 'list', scope: 'bot', path: 'scripts' });
   assert.equal(mcpList.entries[0].name, 'check.py');
 
@@ -573,7 +659,9 @@ test('Studio Computer HTTP routes, dry-run Sign-in Takeover flow, and MCP comput
     }).then((r) => r.json());
     assert.equal(inputRes.ok, true);
 
-    const liveFrameRes = await fetch(`${base}/api/computer/live-frame?botId=${encodeURIComponent(bot.id)}&token=comp-token`);
+    const liveFrameRes = await fetch(
+      `${base}/api/computer/live-frame?botId=${encodeURIComponent(bot.id)}&token=comp-token`
+    );
     assert.equal(liveFrameRes.status, 200);
     assert.match(liveFrameRes.headers.get('content-security-policy') || '', /script-src 'none'/);
     const frameBytes = Buffer.from(await liveFrameRes.arrayBuffer());
@@ -596,7 +684,9 @@ test('Studio Computer HTTP routes, dry-run Sign-in Takeover flow, and MCP comput
       const b = s.bots.find((x) => x.id === xssBot.id);
       if (b) b.computer.lastScreenPath = outsideImg;
     });
-    const blockedFrame = await fetch(`${base}/api/computer/live-frame?botId=${encodeURIComponent(xssBot.id)}&token=comp-token`);
+    const blockedFrame = await fetch(
+      `${base}/api/computer/live-frame?botId=${encodeURIComponent(xssBot.id)}&token=comp-token`
+    );
     assert.equal(blockedFrame.status, 204, 'live-frame must refuse paths outside Bot Drive and brain dirs');
   } finally {
     await studio.stop();
@@ -648,7 +738,11 @@ test(
 
     // SSRF & Chrome CDP hardening checks
     const browserEngineSrc = readFileSync(join(process.cwd(), 'src', 'computer', 'browser_engine.mjs'), 'utf-8');
-    assert.doesNotMatch(browserEngineSrc, /--remote-allow-origins=\*/, 'Chrome CDP must never expose --remote-allow-origins=*');
+    assert.doesNotMatch(
+      browserEngineSrc,
+      /--remote-allow-origins=\*/,
+      'Chrome CDP must never expose --remote-allow-origins=*'
+    );
     for (const blockedUrl of [
       'http://127.0.0.1:8080/',
       'http://localhost:3000/',
@@ -699,7 +793,10 @@ test(
         { botId: navBot.id, action: 'human_input', kind: 'click', x: btnEl.x, y: btnEl.y, persistFrame: true },
         { forceRealChrome: true }
       );
-      const snapAfterHuman = await runBotBrowserAction({ botId: navBot.id, action: 'snapshot' }, { forceRealChrome: true });
+      const snapAfterHuman = await runBotBrowserAction(
+        { botId: navBot.id, action: 'snapshot' },
+        { forceRealChrome: true }
+      );
       assert.match(snapAfterHuman.text, /Added: Matcha \(2\)/);
 
       const tabsRes = await runBotBrowserAction({ botId: navBot.id, action: 'tabs' }, { forceRealChrome: true });
@@ -751,7 +848,12 @@ test('Hub-first browser subagent fallback stays in one turn and post-task cleanu
       source: 'MODEL',
       type: 'PLANNER_RESPONSE',
       status: 'DONE',
-      tool_calls: [{ name: 'invoke_subagent', args: { TypeName: 'browser', Model: 'flash', Role: 'Recipe Searcher', Prompt: 'Search rice recipe' } }]
+      tool_calls: [
+        {
+          name: 'invoke_subagent',
+          args: { TypeName: 'browser', Model: 'flash', Role: 'Recipe Searcher', Prompt: 'Search rice recipe' }
+        }
+      ]
     }),
     JSON.stringify({
       step_index: 2,
@@ -794,7 +896,8 @@ test('Hub-first browser subagent fallback stays in one turn and post-task cleanu
       source: 'MODEL',
       type: 'PLANNER_RESPONSE',
       status: 'DONE',
-      content: 'Found **Classic Steamed Rice** on https://example.com/rice-recipe — rinse 1 cup rice and simmer 18 minutes.'
+      content:
+        'Found **Classic Steamed Rice** on https://example.com/rice-recipe — rinse 1 cup rice and simmer 18 minutes.'
     })
   ];
   const transcriptPath = join(convLogsDir, 'transcript.jsonl');
@@ -812,7 +915,15 @@ test('Hub-first browser subagent fallback stays in one turn and post-task cleanu
   targetBot.computer.status = 'working';
   targetBot.computer.currentUrl = 'https://example.com/rice-recipe';
   targetBot.computer.lastScreenPath = tempShotPath;
-  targetBot.computer.screenHistory = [{ id: 'frm_1', path: tempShotPath, url: 'https://example.com/rice-recipe', label: 'Recipe', timestamp: new Date().toISOString() }];
+  targetBot.computer.screenHistory = [
+    {
+      id: 'frm_1',
+      path: tempShotPath,
+      url: 'https://example.com/rice-recipe',
+      label: 'Recipe',
+      timestamp: new Date().toISOString()
+    }
+  ];
   state.conversationBindings[convId] = {
     botId: bot.id,
     transcriptPath,
@@ -912,7 +1023,9 @@ test('PreToolUse redirects non-Hub Studio browser subagent to bot_browser and St
       source: 'MODEL',
       type: 'PLANNER_RESPONSE',
       status: 'DONE',
-      tool_calls: [{ name: 'invoke_subagent', args: { TypeName: 'research', Role: 'Glove Researcher', Prompt: 'Compare gloves' } }]
+      tool_calls: [
+        { name: 'invoke_subagent', args: { TypeName: 'research', Role: 'Glove Researcher', Prompt: 'Compare gloves' } }
+      ]
     }),
     JSON.stringify({
       step_index: 2,
@@ -979,27 +1092,38 @@ test('validateBrowserUrl blocks .local/.lan/.home.arpa suffixes and mapped-IPv6 
 
   // assertSafeResolvedHost rejects private/metadata DNS resolutions and unresolvable hosts
   await assert.rejects(
-    () => assertSafeResolvedHost('https://rebind.example.com/', { lookupFn: async () => [{ address: '169.254.169.254' }] }),
+    () =>
+      assertSafeResolvedHost('https://rebind.example.com/', { lookupFn: async () => [{ address: '169.254.169.254' }] }),
     /blocked private\/loopback\/metadata/i
   );
   await assert.rejects(
-    () => assertSafeResolvedHost('https://nxdomain.example.com/', { lookupFn: async () => { throw new Error('ENOTFOUND'); } }),
+    () =>
+      assertSafeResolvedHost('https://nxdomain.example.com/', {
+        lookupFn: async () => {
+          throw new Error('ENOTFOUND');
+        }
+      }),
     /Could not safely resolve/i
   );
   // Passive subresources do not stall page loads on transient DNS errors, while private/metadata IPs are still blocked
   const passiveOk = await assertSafeResolvedHost('https://cdn.example.com/a.png', {
-    lookupFn: async () => { throw new Error('ETIMEDOUT'); },
+    lookupFn: async () => {
+      throw new Error('ETIMEDOUT');
+    },
     failOpenOnDnsError: true
   });
   assert.equal(passiveOk, 'https://cdn.example.com/a.png');
   await assert.rejects(
-    () => assertSafeResolvedHost('https://rebind-img.example.com/a.png', {
-      lookupFn: async () => [{ address: '169.254.169.254' }],
-      failOpenOnDnsError: true
-    }),
+    () =>
+      assertSafeResolvedHost('https://rebind-img.example.com/a.png', {
+        lookupFn: async () => [{ address: '169.254.169.254' }],
+        failOpenOnDnsError: true
+      }),
     /blocked private\/loopback\/metadata/i
   );
-  const okUrl = await assertSafeResolvedHost('https://public.example.com/', { lookupFn: async () => [{ address: '93.184.216.34' }] });
+  const okUrl = await assertSafeResolvedHost('https://public.example.com/', {
+    lookupFn: async () => [{ address: '93.184.216.34' }]
+  });
   assert.equal(okUrl, 'https://public.example.com/');
 });
 
@@ -1029,7 +1153,10 @@ test('createTakeoverCard routes sign-in takeovers to originating subthread or gr
   const updatedBot = afterSub.bots.find((b) => b.id === bot.id);
   const updatedSub = updatedBot.subthreads.find((s) => s.id === subthread.id);
   assert.equal(updatedBot.messages.length, mainMsgsBefore, 'Main chat must not receive subthread takeover card');
-  assert.equal(updatedSub.messages.some((m) => m.role === 'takeover' && m.takeoverId === subCard.id), true);
+  assert.equal(
+    updatedSub.messages.some((m) => m.role === 'takeover' && m.takeoverId === subCard.id),
+    true
+  );
   assert.equal(updatedSub.unreadCount >= 1, true);
 
   // bot_browser MCP tool resolves threadId without failing on subthread-bound conversationId
@@ -1056,10 +1183,15 @@ test('createTakeoverCard routes sign-in takeovers to originating subthread or gr
 
   const afterGrp = loadState();
   const updatedGrp = afterGrp.groups.find((g) => g.id === group.id);
-  assert.equal(updatedGrp.messages.some((m) => m.role === 'takeover' && m.takeoverId === grpCard.id), true);
+  assert.equal(
+    updatedGrp.messages.some((m) => m.role === 'takeover' && m.takeoverId === grpCard.id),
+    true
+  );
   assert.equal(updatedGrp.unreadCount >= 1, true);
   assert.equal(
-    afterGrp.bots.find((b) => b.id === bot.id).messages.some((m) => m.role === 'takeover' && m.takeoverId === grpCard.id),
+    afterGrp.bots
+      .find((b) => b.id === bot.id)
+      .messages.some((m) => m.role === 'takeover' && m.takeoverId === grpCard.id),
     true
   );
 });

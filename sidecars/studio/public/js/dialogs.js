@@ -50,7 +50,8 @@ function renderBotDlgPickers() {
 function openCreateBotDlg({ sectionId = '' } = {}) {
   const next = snapshot?.nextIdentity || {};
   const n = getBots().length;
-  const defaultMascot = MASCOTS.includes(next.mascot) && next.mascot !== 'egg' ? next.mascot : MASCOTS[n % 10] || 'gemini';
+  const defaultMascot =
+    MASCOTS.includes(next.mascot) && next.mascot !== 'egg' ? next.mascot : MASCOTS[n % 10] || 'gemini';
   ui.botDlg = {
     id: null,
     mascot: defaultMascot,
@@ -155,7 +156,9 @@ function openSectionDlg({ id = null, onSaved = null } = {}) {
     const candidates = existing ? getBots().filter((b) => b.sectionId === existing.id || !b.sectionId) : getBots();
     leadSel.innerHTML =
       `<option value="">No lead</option>` +
-      candidates.map((b) => `<option value="${esc(b.id)}">${esc(b.name)}${b.label ? ` (${esc(b.label)})` : ''}</option>`).join('');
+      candidates
+        .map((b) => `<option value="${esc(b.id)}">${esc(b.name)}${b.label ? ` (${esc(b.label)})` : ''}</option>`)
+        .join('');
     leadSel.value = existing?.leadBotId || '';
     if ($('sectionLeadRow')) $('sectionLeadRow').hidden = candidates.length === 0;
   }
@@ -187,12 +190,11 @@ async function openPackageDlg({ mode = 'export', sectionId = '', botId = '' } = 
 async function refreshPackageExport() {
   if (!ui.pkgDlg) return;
   const scope = ui.pkgDlg.scope || 'all';
-  const payload =
-    scope.startsWith('sec:')
-      ? { sectionId: scope.slice(4) }
-      : scope.startsWith('bot:')
-        ? { botIds: [scope.slice(4)] }
-        : {};
+  const payload = scope.startsWith('sec:')
+    ? { sectionId: scope.slice(4) }
+    : scope.startsWith('bot:')
+      ? { botIds: [scope.slice(4)] }
+      : {};
   try {
     const res = await api('/api/packages/export', payload);
     ui.pkgDlg.markdown = res.markdown || '';
@@ -274,7 +276,7 @@ function renderPackageDlg() {
 
 function openSubthreadDlg({ botId, subthreadId = null } = {}) {
   const existing = subthreadId ? resolveThreadById(subthreadId) : null;
-  const ownerId = botId || existing?.bot?.id || (getSelected()?.bot?.id || getSelected()?.item?.id);
+  const ownerId = botId || existing?.bot?.id || getSelected()?.bot?.id || getSelected()?.item?.id;
   if (!ownerId) return;
   ui.subthreadDlg = { botId: ownerId, subthreadId: existing?.type === 'subthread' ? existing.item.id : null };
   $('dlgSubthreadTitle').textContent = ui.subthreadDlg.subthreadId ? 'Rename topic' : 'New topic';
@@ -286,8 +288,15 @@ function openSubthreadDlg({ botId, subthreadId = null } = {}) {
 }
 
 function openNewGroupDlg() {
-  if (getBots().length < 2) { showToast('Create at least 2 Bots first.'); return; }
-  ui.ngSelected = new Set(getBots().slice(0, 2).map((b) => b.id));
+  if (getBots().length < 2) {
+    showToast('Create at least 2 Bots first.');
+    return;
+  }
+  ui.ngSelected = new Set(
+    getBots()
+      .slice(0, 2)
+      .map((b) => b.id)
+  );
   $('ngName').value = '';
   renderNgMembers();
   openDlg('dlgNewGroup');
@@ -322,7 +331,8 @@ function inferPresetFromRoutine(r) {
 
 function openRoutineEditorDlg({ routineId = null, botId = null, prefillPrompt = '', prefillName = '' } = {}) {
   const existing = routineId ? (snapshot?.routines || []).find((x) => x.id === routineId) : null;
-  const fallbackBotId = botId || existing?.botId || (getSelected()?.bot?.id || getSelected()?.item?.id || getBots()[0]?.id || '');
+  const fallbackBotId =
+    botId || existing?.botId || getSelected()?.bot?.id || getSelected()?.item?.id || getBots()[0]?.id || '';
   if (!fallbackBotId) {
     showToast('Create a Bot first.');
     return;
@@ -384,7 +394,10 @@ function renderRoutineDlg() {
           <span class="gb-field-label">When</span>
           <div class="gb-preset-chips" role="group" aria-label="Schedule timing">
             ${simplePresets
-              .map(([k, label]) => `<button type="button" class="gb-chip-btn ${ed.preset === k ? 'active' : ''}" data-rt-preset="${k}" aria-pressed="${ed.preset === k}">${esc(label)}</button>`)
+              .map(
+                ([k, label]) =>
+                  `<button type="button" class="gb-chip-btn ${ed.preset === k ? 'active' : ''}" data-rt-preset="${k}" aria-pressed="${ed.preset === k}">${esc(label)}</button>`
+              )
               .join('')}
           </div>
           ${
@@ -401,7 +414,10 @@ function renderRoutineDlg() {
                       [720, 'Twice a day'],
                       [1440, 'Once a day']
                     ]
-                      .map(([v, lbl]) => `<option value="${v}" ${Number(ed.intervalMinutes) === v ? 'selected' : ''}>${lbl}</option>`)
+                      .map(
+                        ([v, lbl]) =>
+                          `<option value="${v}" ${Number(ed.intervalMinutes) === v ? 'selected' : ''}>${lbl}</option>`
+                      )
                       .join('')}
                   </select>
                 </div>`
@@ -416,7 +432,10 @@ function renderRoutineDlg() {
                         [180, 'In 3 hours'],
                         [1440, 'Tomorrow']
                       ]
-                        .map(([v, lbl]) => `<option value="${v}" ${Number(ed.delayMinutes) === v ? 'selected' : ''}>${lbl}</option>`)
+                        .map(
+                          ([v, lbl]) =>
+                            `<option value="${v}" ${Number(ed.delayMinutes) === v ? 'selected' : ''}>${lbl}</option>`
+                        )
                         .join('')}
                     </select>
                   </div>`
@@ -476,7 +495,10 @@ function renderRoutineDlg() {
   }
 
   const r = (snapshot?.routines || []).find((x) => x.id === ui.activeRoutineId);
-  if (!r) { closeDlg('dlgRoutine'); return; }
+  if (!r) {
+    closeDlg('dlgRoutine');
+    return;
+  }
   const bot = getBot(r.botId);
   const webhookUrl = `${window.location.origin}${r.webhookPath}`;
   $('dlgRoutineTitle').textContent = r.name;
@@ -526,7 +548,10 @@ function renderRoutineDlg() {
               <span class="gb-sec-title" style="margin-bottom:6px">Recent runs</span>
               <div class="gb-list-stack">${r.history
                 .slice(0, 5)
-                .map((h) => `<div class="gb-item-row"><span class="gb-run-pill ${h.status === 'succeeded_quiet' ? 'succeeded' : h.status}">${esc(h.status === 'succeeded_quiet' ? 'quiet' : h.status)}</span><span class="gb-item-sub" style="flex:1">${esc(h.summary || h.error || relTime(h.timestamp))}</span></div>`)
+                .map(
+                  (h) =>
+                    `<div class="gb-item-row"><span class="gb-run-pill ${h.status === 'succeeded_quiet' ? 'succeeded' : h.status}">${esc(h.status === 'succeeded_quiet' ? 'quiet' : h.status)}</span><span class="gb-item-sub" style="flex:1">${esc(h.summary || h.error || relTime(h.timestamp))}</span></div>`
+                )
                 .join('')}</div>
             </div>`
           : ''
@@ -685,7 +710,18 @@ function renderSettingsDlg() {
   const curAppearance = s.appearance || 'system';
   const tab = SETTINGS_NAV_ITEMS.some((it) => it.id === ui.settingsTab) ? ui.settingsTab : 'general';
   const tzChoices = Array.from(
-    new Set(['auto', resolvedTz, 'UTC', 'America/Los_Angeles', 'America/New_York', 'Europe/London', 'Europe/Dublin', 'Europe/Berlin', 'Asia/Tokyo', 'Asia/Singapore'])
+    new Set([
+      'auto',
+      resolvedTz,
+      'UTC',
+      'America/Los_Angeles',
+      'America/New_York',
+      'Europe/London',
+      'Europe/Dublin',
+      'Europe/Berlin',
+      'Asia/Tokyo',
+      'Asia/Singapore'
+    ])
   );
 
   const nav = $('settingsNav');
@@ -737,7 +773,10 @@ function renderSettingsDlg() {
             </div>
             <select id="selTimezone" class="gb-nav-select">
               ${tzChoices
-                .map((tz) => `<option value="${esc(tz)}" ${curTz === tz ? 'selected' : ''}>${tz === 'auto' ? `Auto (${esc(resolvedTz)})` : esc(tz)}</option>`)
+                .map(
+                  (tz) =>
+                    `<option value="${esc(tz)}" ${curTz === tz ? 'selected' : ''}>${tz === 'auto' ? `Auto (${esc(resolvedTz)})` : esc(tz)}</option>`
+                )
                 .join('')}
             </select>
           </div>
@@ -1045,7 +1084,11 @@ function openConnectorsMenu() {
   if (!menu) return;
   renderConnectorsMenu();
   if (typeof menu.showPopover === 'function') {
-    try { menu.showPopover(); } catch { menu.classList.add('is-open'); }
+    try {
+      menu.showPopover();
+    } catch {
+      menu.classList.add('is-open');
+    }
   } else {
     menu.classList.add('is-open');
   }
@@ -1065,11 +1108,18 @@ function openPalette() {
 }
 
 function buildPalette(raw) {
-  const q = String(raw || '').trim().toLowerCase();
+  const q = String(raw || '')
+    .trim()
+    .toLowerCase();
   const items = [];
   for (const b of getBots()) {
     const sec = b.sectionId ? getSection(b.sectionId) : null;
-    if (!q || b.name.toLowerCase().includes(q) || (b.label || '').toLowerCase().includes(q) || (sec?.name || '').toLowerCase().includes(q)) {
+    if (
+      !q ||
+      b.name.toLowerCase().includes(q) ||
+      (b.label || '').toLowerCase().includes(q) ||
+      (sec?.name || '').toLowerCase().includes(q)
+    ) {
       const tag = [b.pinned ? 'Pinned' : '', sec?.name || '', b.label || ''].filter(Boolean).join(' · ') || 'Bot';
       items.push({ title: b.name, sub: tag, fn: () => selectThread(b.id) });
     }
@@ -1145,7 +1195,11 @@ function showContextMenuAt(x, y, items) {
   const menu = $('contextMenu');
   if (!menu) return;
   if (typeof menu.hidePopover === 'function') {
-    try { menu.hidePopover(); } catch { /* not open */ }
+    try {
+      menu.hidePopover();
+    } catch {
+      /* not open */
+    }
   }
   menu.classList.remove('is-open');
   menu.innerHTML = items
@@ -1159,7 +1213,11 @@ function showContextMenuAt(x, y, items) {
   menu.style.left = '0px';
   menu.style.top = '0px';
   if (typeof menu.showPopover === 'function') {
-    try { menu.showPopover(); } catch { menu.classList.add('is-open'); }
+    try {
+      menu.showPopover();
+    } catch {
+      menu.classList.add('is-open');
+    }
   } else {
     menu.classList.add('is-open');
   }
@@ -1196,10 +1254,8 @@ function openSidebarCtxMenu(x, y) {
         icon: 'trash',
         danger: true,
         fn: () =>
-          confirmAction(
-            `Delete "${sec.name}"?`,
-            'Your Bots inside this section are kept.',
-            () => api('/api/sections/delete', { sectionId: sec.id }).then(() => showToast('Section deleted'))
+          confirmAction(`Delete "${sec.name}"?`, 'Your Bots inside this section are kept.', () =>
+            api('/api/sections/delete', { sectionId: sec.id }).then(() => showToast('Section deleted'))
           )
       });
     }
@@ -1245,10 +1301,8 @@ function openSectionCtxMenu(x, y, secId) {
     icon: 'trash',
     danger: true,
     fn: () =>
-      confirmAction(
-        `Delete "${sec.name}"?`,
-        'Your Bots inside this section are kept.',
-        () => api('/api/sections/delete', { sectionId: sec.id }).then(() => showToast('Section deleted'))
+      confirmAction(`Delete "${sec.name}"?`, 'Your Bots inside this section are kept.', () =>
+        api('/api/sections/delete', { sectionId: sec.id }).then(() => showToast('Section deleted'))
       )
   });
   showContextMenuAt(x, y, items);
@@ -1260,8 +1314,16 @@ function openCtxMenu(x, y, id, type) {
     const resolved = resolveThreadById(id);
     if (!resolved || resolved.type !== 'subthread') return;
     const st = resolved.item;
-    items.push({ label: 'Rename topic', icon: 'edit', fn: () => openSubthreadDlg({ botId: resolved.bot.id, subthreadId: st.id }) });
-    items.push({ label: 'Clear messages', icon: 'refresh', fn: () => api('/api/messages/clear', { threadId: st.id }).then(() => showToast('Messages cleared')) });
+    items.push({
+      label: 'Rename topic',
+      icon: 'edit',
+      fn: () => openSubthreadDlg({ botId: resolved.bot.id, subthreadId: st.id })
+    });
+    items.push({
+      label: 'Clear messages',
+      icon: 'refresh',
+      fn: () => api('/api/messages/clear', { threadId: st.id }).then(() => showToast('Messages cleared'))
+    });
     items.push({ sep: true });
     items.push({
       label: 'Delete topic',
@@ -1279,13 +1341,27 @@ function openCtxMenu(x, y, id, type) {
     const b = getBot(id);
     if (!b) return;
     const sections = getSections();
-    if (b.status === 'working' || (snapshot?.takeovers || []).some((tk) => tk.botId === b.id && tk.status === 'pending')) {
+    if (
+      b.status === 'working' ||
+      (snapshot?.takeovers || []).some((tk) => tk.botId === b.id && tk.status === 'pending')
+    ) {
       items.push({ label: 'Watch Computer', icon: 'monitor', fn: () => openComputerWindow(b.id) });
     }
-    items.push({ label: b.pinned ? 'Unpin' : 'Pin to top', icon: b.pinned ? 'pinFilled' : 'pin', fn: () => api('/api/bots/upsert', { id: b.id, pinned: !b.pinned }) });
+    items.push({
+      label: b.pinned ? 'Unpin' : 'Pin to top',
+      icon: b.pinned ? 'pinFilled' : 'pin',
+      fn: () => api('/api/bots/upsert', { id: b.id, pinned: !b.pinned })
+    });
     items.push({ label: 'New topic…', icon: 'plus', fn: () => openSubthreadDlg({ botId: b.id }) });
     items.push({ label: 'Edit Bot', icon: 'edit', fn: () => openEditBotDlg(b.id) });
-    items.push({ label: 'Rename', icon: 'edit', fn: () => { ui.renamingId = b.id; renderSidebar(true); } });
+    items.push({
+      label: 'Rename',
+      icon: 'edit',
+      fn: () => {
+        ui.renamingId = b.id;
+        renderSidebar(true);
+      }
+    });
     items.push({
       label: b.unreadCount > 0 ? 'Mark as read' : 'Mark as unread',
       icon: 'check',
@@ -1294,7 +1370,11 @@ function openCtxMenu(x, y, id, type) {
     items.push({ sep: true });
     items.push({ heading: 'Move to section' });
     if (b.sectionId) {
-      items.push({ label: 'No section', icon: 'close', fn: () => api('/api/bots/upsert', { id: b.id, sectionId: null }).then(() => showToast('Removed from section')) });
+      items.push({
+        label: 'No section',
+        icon: 'close',
+        fn: () => api('/api/bots/upsert', { id: b.id, sectionId: null }).then(() => showToast('Removed from section'))
+      });
     }
     for (const sec of sections) {
       items.push({
@@ -1306,30 +1386,60 @@ function openCtxMenu(x, y, id, type) {
     items.push({
       label: 'New section…',
       icon: 'plus',
-      fn: () => openSectionDlg({ onSaved: (sec) => api('/api/bots/upsert', { id: b.id, sectionId: sec.id }).then(() => showToast(`Moved to ${sec.name}`)) })
+      fn: () =>
+        openSectionDlg({
+          onSaved: (sec) =>
+            api('/api/bots/upsert', { id: b.id, sectionId: sec.id }).then(() => showToast(`Moved to ${sec.name}`))
+        })
     });
     items.push({ sep: true });
-    items.push({ label: b.hidden ? 'Show in list' : 'Hide', icon: 'eyeOff', fn: () => api('/api/bots/upsert', { id: b.id, hidden: !b.hidden }) });
+    items.push({
+      label: b.hidden ? 'Show in list' : 'Hide',
+      icon: 'eyeOff',
+      fn: () => api('/api/bots/upsert', { id: b.id, hidden: !b.hidden })
+    });
     items.push({
       label: 'Delete',
       icon: 'trash',
       danger: true,
-      fn: () => confirmAction(`Delete ${b.name}?`, 'Erases its chat, memory, and schedules. This cannot be undone.', () => api('/api/bots/delete', { botId: b.id }))
+      fn: () =>
+        confirmAction(`Delete ${b.name}?`, 'Erases its chat, memory, and schedules. This cannot be undone.', () =>
+          api('/api/bots/delete', { botId: b.id })
+        )
     });
   } else {
     const g = getGroup(id);
     if (!g) return;
     const sections = getSections();
-    items.push({ label: g.pinned ? 'Unpin' : 'Pin to top', icon: g.pinned ? 'pinFilled' : 'pin', fn: () => api('/api/groups/upsert', { id: g.id, pinned: !g.pinned }) });
-    items.push({ label: 'Rename', icon: 'edit', fn: () => { ui.renamingId = g.id; renderSidebar(true); } });
+    items.push({
+      label: g.pinned ? 'Unpin' : 'Pin to top',
+      icon: g.pinned ? 'pinFilled' : 'pin',
+      fn: () => api('/api/groups/upsert', { id: g.id, pinned: !g.pinned })
+    });
+    items.push({
+      label: 'Rename',
+      icon: 'edit',
+      fn: () => {
+        ui.renamingId = g.id;
+        renderSidebar(true);
+      }
+    });
     if (sections.length) {
       items.push({ sep: true });
       items.push({ heading: 'Move to section' });
       if (g.sectionId) {
-        items.push({ label: 'No section', icon: 'close', fn: () => api('/api/groups/upsert', { id: g.id, sectionId: null }) });
+        items.push({
+          label: 'No section',
+          icon: 'close',
+          fn: () => api('/api/groups/upsert', { id: g.id, sectionId: null })
+        });
       }
       for (const sec of sections) {
-        items.push({ label: sec.name, icon: g.sectionId === sec.id ? 'check' : 'folder', fn: () => api('/api/groups/upsert', { id: g.id, sectionId: sec.id }) });
+        items.push({
+          label: sec.name,
+          icon: g.sectionId === sec.id ? 'check' : 'folder',
+          fn: () => api('/api/groups/upsert', { id: g.id, sectionId: sec.id })
+        });
       }
     }
     items.push({ sep: true });
@@ -1337,12 +1447,14 @@ function openCtxMenu(x, y, id, type) {
       label: 'Delete group',
       icon: 'trash',
       danger: true,
-      fn: () => confirmAction(`Delete "${g.name}"?`, 'Your Bots stay untouched.', () => api('/api/groups/delete', { groupId: g.id }))
+      fn: () =>
+        confirmAction(`Delete "${g.name}"?`, 'Your Bots stay untouched.', () =>
+          api('/api/groups/delete', { groupId: g.id })
+        )
     });
   }
   showContextMenuAt(x, y, items);
 }
-
 
 // ---------------------------------------------------------------------------
 // Interactive Bot Computer Window (Live Screen + Direct Click/Scroll/Key Control + Pop-Out)
@@ -1370,7 +1482,9 @@ function syncMiniComputerViewports({ fresh = false } = {}) {
     if (!document.querySelector(`.gb-comp-mini-img[data-comp-bot="${CSS.escape(botId)}"]`)) continue;
     if (miniCompInFlight.has(botId)) continue;
     miniCompInFlight.add(botId);
-    const url = withTokenUrl(`/api/computer/live-frame?botId=${encodeURIComponent(botId)}${fresh ? '&fresh=1' : ''}&t=${Date.now()}`);
+    const url = withTokenUrl(
+      `/api/computer/live-frame?botId=${encodeURIComponent(botId)}${fresh ? '&fresh=1' : ''}&t=${Date.now()}`
+    );
     const pre = new Image();
     let miniDone = false;
     const miniTimer = setTimeout(() => {
@@ -1416,7 +1530,9 @@ function preloadComputerLiveFrame(botId, { fresh = false } = {}) {
   const dlg = $('dlgComputer');
   if (!dlg || !dlg.open) return;
   compWinFrameBusy = true;
-  const url = withTokenUrl(`/api/computer/live-frame?botId=${encodeURIComponent(botId)}${fresh ? '&fresh=1' : ''}&t=${Date.now()}`);
+  const url = withTokenUrl(
+    `/api/computer/live-frame?botId=${encodeURIComponent(botId)}${fresh ? '&fresh=1' : ''}&t=${Date.now()}`
+  );
   const pre = new Image();
   let settled = false;
   const safetyTimer = setTimeout(() => {
@@ -1482,7 +1598,9 @@ function syncComputerWindowLifecycle() {
     ui.compWinLastFrameSrc = '';
     ui.compWinStatus = null;
     if (window.location.pathname === '/computer') {
-      try { window.close(); } catch {}
+      try {
+        window.close();
+      } catch {}
       renderComputerWindow();
     } else {
       closeDlg('dlgComputer');
@@ -1535,16 +1653,15 @@ function renderComputerWindow() {
   if (!bot) return;
   const comp = bot.computer || { mode: 'workspace', status: 'idle' };
   const st = ui.compWinStatus?.botId === bot.id ? ui.compWinStatus : null;
-  const currentUrl =
-    (st?.url && st.url !== 'about:blank' ? st.url : '') ||
-    comp.currentUrl ||
-    '';
+  const currentUrl = (st?.url && st.url !== 'about:blank' ? st.url : '') || comp.currentUrl || '';
   const tabs = st?.tabs || [];
   const isStandalone = window.location.pathname === '/computer';
   const pendingTko = (snapshot?.takeovers || []).find((tk) => tk.botId === bot.id && tk.status === 'pending');
   const frameSrc =
     ui.compWinLastFrameSrc ||
-    (comp.lastScreenPath ? withEmbedTokenUrl(`/api/artifact-embed?path=${encodeURIComponent(comp.lastScreenPath)}`) : '');
+    (comp.lastScreenPath
+      ? withEmbedTokenUrl(`/api/artifact-embed?path=${encodeURIComponent(comp.lastScreenPath)}`)
+      : '');
   const recentCmds = Array.isArray(comp.recentCommands) ? comp.recentCommands.slice(-12) : [];
   const latestCmd = recentCmds.at(-1) || null;
   const hasRunningCmd = Boolean(latestCmd?.status === 'running');
@@ -1568,8 +1685,9 @@ function renderComputerWindow() {
           ? 'Off'
           : 'Ready';
 
-  const browserStageHtml = frameSrc || st?.running
-    ? `<div class="gb-cwin-app-frame">
+  const browserStageHtml =
+    frameSrc || st?.running
+      ? `<div class="gb-cwin-app-frame">
         <div class="gb-cwin-browser-bar">
           <div class="gb-cwin-nav-btns">
             <button type="button" class="gb-mini-btn" data-cwin-act="back" title="Back" aria-label="Back">←</button>
@@ -1592,7 +1710,9 @@ function renderComputerWindow() {
             ? `<div class="gb-cwin-tabs" role="tablist" aria-label="Browser tabs">
                 ${tabs
                   .map(
-                    (t) => `<button type="button" class="gb-cwin-tab ${t.active ? 'active' : ''}" data-cwin-tab="${esc(t.id)}" role="tab" aria-selected="${Boolean(t.active)}">
+                    (
+                      t
+                    ) => `<button type="button" class="gb-cwin-tab ${t.active ? 'active' : ''}" data-cwin-tab="${esc(t.id)}" role="tab" aria-selected="${Boolean(t.active)}">
                       ${iconSvg('globe', 11)}
                       <span>${esc((t.title || t.url || 'Tab').slice(0, 30))}</span>
                     </button>`
@@ -1610,7 +1730,7 @@ function renderComputerWindow() {
           <span class="gb-cwin-ripple" id="compWinRipple" hidden></span>
         </div>
       </div>`
-    : `<div class="gb-cwin-empty" id="compWinEmpty">
+      : `<div class="gb-cwin-empty" id="compWinEmpty">
         ${mascotSvg(bot.mascot, bot.color, 44)}
         <h3>${esc(comp.mode === 'off' ? `${bot.name}'s Computer is off` : `${bot.name}'s Browser`)}</h3>
         <p>${esc(
@@ -1913,9 +2033,17 @@ function updatePreviewCodeSearchInPlace(query) {
 function buildCsvRowsHtml(rows, filterQuery) {
   const header = rows[0] || [];
   const dataRows = rows.slice(1);
-  const q = String(filterQuery || '').trim().toLowerCase();
+  const q = String(filterQuery || '')
+    .trim()
+    .toLowerCase();
   const filtered = q
-    ? dataRows.filter((r) => r.some((cell) => String(cell || '').toLowerCase().includes(q)))
+    ? dataRows.filter((r) =>
+        r.some((cell) =>
+          String(cell || '')
+            .toLowerCase()
+            .includes(q)
+        )
+      )
     : dataRows;
   const bodyHtml = filtered.length
     ? filtered
@@ -1942,7 +2070,9 @@ function updatePreviewCsvFilterInPlace(query) {
   const { totalRows, shownRows, bodyHtml } = buildCsvRowsHtml(rows, fp.csvQuery);
   tbody.innerHTML = bodyHtml;
   if (meta) {
-    meta.textContent = fp.csvQuery ? `${shownRows} of ${totalRows} rows` : `${totalRows} rows · ${(rows[0] || []).length} cols`;
+    meta.textContent = fp.csvQuery
+      ? `${shownRows} of ${totalRows} rows`
+      : `${totalRows} rows · ${(rows[0] || []).length} cols`;
   }
 }
 
@@ -1966,7 +2096,10 @@ function buildPreviewJsonStageHtml(file) {
   if (parseErr) {
     return buildPreviewCodeStageHtml(file, ensureFilePreviewState()).html;
   }
-  const treeHtml = typeof renderJsonTreeNode === 'function' ? renderJsonTreeNode(parsed, null, 0) : esc(JSON.stringify(parsed, null, 2));
+  const treeHtml =
+    typeof renderJsonTreeNode === 'function'
+      ? renderJsonTreeNode(parsed, null, 0)
+      : esc(JSON.stringify(parsed, null, 2));
   return `
     <div class="gb-preview-subbar">
       <div class="gb-preview-subbar-left">
@@ -1990,7 +2123,13 @@ function renderFilePreviewDlg() {
   const fp = ensureFilePreviewState();
 
   const file = fp.file;
-  const title = file?.name || String(fp.rawPath || '').split('/').pop()?.split('#')[0] || 'Preview';
+  const title =
+    file?.name ||
+    String(fp.rawPath || '')
+      .split('/')
+      .pop()
+      ?.split('#')[0] ||
+    'Preview';
   const absPath = file?.absPath || fp.rawPath || '';
   const canBack = fp.index > 0;
   const hasSourceToggle = file && ['html', 'svg', 'markdown', 'csv', 'json'].includes(file.kind);

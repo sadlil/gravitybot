@@ -41,7 +41,11 @@ test('expanded mascots, deterministic avatarSeed colors, cozy identity picker, a
   assert.ok(BOT_COLORS.includes(c1));
 
   // Creating a Bot without explicit color derives deterministic color from avatarSeed and preserves it across renames
-  const { result: b1 } = upsertBot({ name: 'Atlas', label: 'Coding & PR reviews', instructions: 'Review PRs and code' });
+  const { result: b1 } = upsertBot({
+    name: 'Atlas',
+    label: 'Coding & PR reviews',
+    instructions: 'Review PRs and code'
+  });
   const initialColor = b1.color;
   const { result: renamed } = upsertBot({ id: b1.id, name: 'Atlas Prime' });
   assert.equal(renamed.color, initialColor);

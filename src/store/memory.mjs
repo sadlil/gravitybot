@@ -151,10 +151,10 @@ export function addBotMemory(
     bot.memories.unshift(entry);
     if (bot.memories.length > MAX_MEMORIES_PER_BOT) {
       const overflow = bot.memories.splice(MAX_MEMORIES_PER_BOT);
-      bot.archivedMemories = [...overflow.map((o) => ({ ...o, archivedAt: ts, archivedReason: 'overflow' })), ...(bot.archivedMemories || [])].slice(
-        0,
-        MAX_ARCHIVED_MEMORIES
-      );
+      bot.archivedMemories = [
+        ...overflow.map((o) => ({ ...o, archivedAt: ts, archivedReason: 'overflow' })),
+        ...(bot.archivedMemories || [])
+      ].slice(0, MAX_ARCHIVED_MEMORIES);
     }
     pushMemoryJournal(bot, {
       action: 'added',
@@ -244,7 +244,15 @@ export function revertBotMemoryJournal(botId, journalId) {
   });
 }
 
-export function upsertSectionMemory({ sectionId, id, key, category = 'convention', content, authorBotId = 'user', pinned = false } = {}) {
+export function upsertSectionMemory({
+  sectionId,
+  id,
+  key,
+  category = 'convention',
+  content,
+  authorBotId = 'user',
+  pinned = false
+} = {}) {
   return mutateState((state) => {
     const section = findSection(state, sectionId);
     if (!section) throw new Error(`Section not found: ${sectionId}`);
@@ -332,7 +340,10 @@ export function deleteSharedMemory(idOrKey) {
   });
 }
 
-export function appendBotWorklog(botId, { type = 'task', title, summary, status = 'completed', conversationId = null } = {}) {
+export function appendBotWorklog(
+  botId,
+  { type = 'task', title, summary, status = 'completed', conversationId = null } = {}
+) {
   return mutateState((state) => {
     const bot = requireBot(state, botId);
     const entry = {
@@ -356,7 +367,8 @@ export function updateBotWorklog(botId, worklogId, patch = {}) {
     if (!bot || !Array.isArray(bot.worklog)) return null;
     const entry =
       (worklogId && bot.worklog.find((w) => w.id === worklogId)) ||
-      (patch.conversationId && bot.worklog.find((w) => w.conversationId === patch.conversationId && w.status === 'in_progress')) ||
+      (patch.conversationId &&
+        bot.worklog.find((w) => w.conversationId === patch.conversationId && w.status === 'in_progress')) ||
       null;
     if (!entry) return null;
     if (patch.status) entry.status = String(patch.status);
@@ -437,7 +449,12 @@ export function bindConversation(conversationId, fields = {}) {
       computerMode: fields.computerMode || existing.computerMode || null,
       kind: fields.kind || existing.kind || 'direct',
       routineAccess: fields.routineAccess || existing.routineAccess || 'standard',
-      background: fields.background !== undefined ? Boolean(fields.background) : existing.background !== undefined ? existing.background : true,
+      background:
+        fields.background !== undefined
+          ? Boolean(fields.background)
+          : existing.background !== undefined
+            ? existing.background
+            : true,
       hubAttached: fields.hubAttached !== undefined ? Boolean(fields.hubAttached) : Boolean(existing.hubAttached),
       trigger: fields.trigger || existing.trigger || 'chat',
       title: fields.title || existing.title || `[Bot] ${bot.name}`,
@@ -445,7 +462,8 @@ export function bindConversation(conversationId, fields = {}) {
       personaDigest: fields.personaDigest !== undefined ? fields.personaDigest : existing.personaDigest || null,
       stableDigest: fields.stableDigest !== undefined ? fields.stableDigest : existing.stableDigest || null,
       volatileDigest: fields.volatileDigest !== undefined ? fields.volatileDigest : existing.volatileDigest || null,
-      turnsSinceFull: fields.turnsSinceFull !== undefined ? Number(fields.turnsSinceFull) || 0 : Number(existing.turnsSinceFull) || 0,
+      turnsSinceFull:
+        fields.turnsSinceFull !== undefined ? Number(fields.turnsSinceFull) || 0 : Number(existing.turnsSinceFull) || 0,
       boundAt: existing.boundAt || ts,
       lastActiveAt: ts,
       turns: Array.isArray(existing.turns) ? existing.turns.slice(-MAX_TURNS_PER_BINDING) : []
@@ -470,7 +488,11 @@ export function bindConversation(conversationId, fields = {}) {
   });
 }
 
-export function bindConversationToBot(conversationId, botId, { title, trigger = 'manual', background, transcriptPath = null } = {}) {
+export function bindConversationToBot(
+  conversationId,
+  botId,
+  { title, trigger = 'manual', background, transcriptPath = null } = {}
+) {
   return bindConversation(conversationId, {
     botId,
     title,
@@ -505,12 +527,23 @@ export function updateSettings(patch = {}) {
     if (['simple', 'advanced'].includes(patch.interfaceMode)) s.interfaceMode = patch.interfaceMode;
     if (patch.autoReview !== undefined) s.autoReview = Boolean(patch.autoReview);
     if (patch.timezone !== undefined) s.timezone = String(patch.timezone || 'auto');
-    if (patch.everyBotRules !== undefined) s.everyBotRules = String(patch.everyBotRules || '').trim().slice(0, 2000);
+    if (patch.everyBotRules !== undefined)
+      s.everyBotRules = String(patch.everyBotRules || '')
+        .trim()
+        .slice(0, 2000);
     return s;
   });
 }
 
-export function upsertCustomRule({ id, description, pattern, action = 'ask', botId = null, toolName = null, source = 'user' } = {}) {
+export function upsertCustomRule({
+  id,
+  description,
+  pattern,
+  action = 'ask',
+  botId = null,
+  toolName = null,
+  source = 'user'
+} = {}) {
   return mutateState((state) => {
     const desc = String(description || pattern || '').trim();
     if (!desc) throw new Error('Describe the action this rule applies to.');

@@ -9,12 +9,9 @@ import {
   pushMessage,
   recordAuditEvent,
   shortId,
+  sleepSync,
   upsertCustomRule
 } from '../store/index.mjs';
-
-function sleepSync(ms) {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-}
 
 export function createApprovalCard({
   botId,

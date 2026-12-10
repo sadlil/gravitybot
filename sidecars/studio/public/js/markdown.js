@@ -108,7 +108,10 @@ function parsePluginCatalogId(catalogId) {
 
 function stripSelfStudioLinkClient(raw) {
   return String(raw || '')
-    .replace(/^[ \t]*(?:(?:[-*•]\s*)?(?:open|view|manage|see)?[^.\n]{0,42}?[:\-–—]\s*)?\[[^\]]*\]\(sidecar:\/\/gravitybot\/studio\/?[^)]*\)[ \t.!]*$/gim, '')
+    .replace(
+      /^[ \t]*(?:(?:[-*•]\s*)?(?:open|view|manage|see)?[^.\n]{0,42}?[:\-–—]\s*)?\[[^\]]*\]\(sidecar:\/\/gravitybot\/studio\/?[^)]*\)[ \t.!]*$/gim,
+      ''
+    )
     .replace(/[ \t]*\[[^\]]*\]\(sidecar:\/\/gravitybot\/studio\/?[^)]*\)/gi, '')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
@@ -116,7 +119,10 @@ function stripSelfStudioLinkClient(raw) {
 
 function stripMd(t) {
   return stripSelfStudioLinkClient(t)
-    .replace(/<plugin-card[^>]*catalog-id=["']([^"']+)["'][^>]*>(?:<\/plugin-card>)?/gi, (_m, cid) => `[Plugin: ${parsePluginCatalogId(cid).displayName}]`)
+    .replace(
+      /<plugin-card[^>]*catalog-id=["']([^"']+)["'][^>]*>(?:<\/plugin-card>)?/gi,
+      (_m, cid) => `[Plugin: ${parsePluginCatalogId(cid).displayName}]`
+    )
     .replace(/<agent-embed[^>]*>(?:<\/agent-embed>)?/gi, '[Interactive widget]')
     .replace(/```[\s\S]*?```/g, '[code]')
     .replace(/`([^`]+)`/g, '$1')
@@ -129,13 +135,13 @@ function stripMd(t) {
 
 function renderPluginCardHtml(catalogId) {
   const info = parsePluginCatalogId(catalogId);
-  const installedList = (typeof snapshot !== 'undefined' && snapshot?.installedPlugins) ? snapshot.installedPlugins : [];
-  const match = installedList.find(
-    (p) => p && String(p.name || '').toLowerCase() === info.name.toLowerCase()
-  );
+  const installedList = typeof snapshot !== 'undefined' && snapshot?.installedPlugins ? snapshot.installedPlugins : [];
+  const match = installedList.find((p) => p && String(p.name || '').toLowerCase() === info.name.toLowerCase());
   const isInstalled = Boolean(match);
   const isEnabled = Boolean(match?.enabled);
-  const desc = match?.description ? esc(match.description) : `${esc(info.publisher)} ${info.kind === 'skill' ? 'Skill' : 'Plugin'} · ${esc(info.catalogId)}`;
+  const desc = match?.description
+    ? esc(match.description)
+    : `${esc(info.publisher)} ${info.kind === 'skill' ? 'Skill' : 'Plugin'} · ${esc(info.catalogId)}`;
 
   let actionHtml = '';
   if (isInstalled && isEnabled) {
@@ -243,7 +249,10 @@ function renderMd(raw) {
       .filter(Boolean);
     if (!slides.length) return '';
     const slidesHtml = slides
-      .map((slideMd, idx) => `<div class="gb-carousel-slide" data-slide-idx="${idx}" ${idx === 0 ? '' : 'hidden'}>${renderMd(slideMd)}</div>`)
+      .map(
+        (slideMd, idx) =>
+          `<div class="gb-carousel-slide" data-slide-idx="${idx}" ${idx === 0 ? '' : 'hidden'}>${renderMd(slideMd)}</div>`
+      )
       .join('');
     return pushBlock(`
       <div class="gb-carousel" data-carousel-cur="0" data-carousel-total="${slides.length}">
@@ -278,7 +287,9 @@ function renderMd(raw) {
         </div>
       `);
     } else {
-      blocks.push(`<pre tabindex="0" data-lang="${esc(lang)}"><button type="button" class="gb-code-copy" data-copy-code="${idx}">Copy</button><code>${highlightedCode}</code></pre>`);
+      blocks.push(
+        `<pre tabindex="0" data-lang="${esc(lang)}"><button type="button" class="gb-code-copy" data-copy-code="${idx}">Copy</button><code>${highlightedCode}</code></pre>`
+      );
     }
     return `\n\u0000B${idx}\u0000\n`;
   });
@@ -288,9 +299,8 @@ function renderMd(raw) {
     /<plugin-card\b[^>]*\bcatalog-id\s*=\s*["']([^"']+)["'][^>]*>(?:\s*<\/plugin-card>)?/gi,
     (_m, catalogId) => pushBlock(renderPluginCardHtml(catalogId))
   );
-  pre = pre.replace(
-    /<agent-embed\b[^>]*\bsrc\s*=\s*["']([^"']+)["'][^>]*>(?:\s*<\/agent-embed>)?/gi,
-    (_m, src) => pushBlock(renderAgentEmbedHtml(src))
+  pre = pre.replace(/<agent-embed\b[^>]*\bsrc\s*=\s*["']([^"']+)["'][^>]*>(?:\s*<\/agent-embed>)?/gi, (_m, src) =>
+    pushBlock(renderAgentEmbedHtml(src))
   );
 
   // 4. Escape remaining Markdown safely
@@ -314,7 +324,9 @@ function renderMd(raw) {
         return hold(`<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${alt || esc(url)}</a>`);
       }
       const imgSrc = buildArtifactEmbedUrl(url);
-      return hold(`<figure class="gb-md-figure"><img class="gb-md-img" src="${esc(imgSrc)}" alt="${alt}" loading="lazy" />${alt ? `<figcaption class="gb-md-figcaption">${alt}</figcaption>` : ''}</figure>`);
+      return hold(
+        `<figure class="gb-md-figure"><img class="gb-md-img" src="${esc(imgSrc)}" alt="${alt}" loading="lazy" />${alt ? `<figcaption class="gb-md-figcaption">${alt}</figcaption>` : ''}</figure>`
+      );
     });
 
     // Sidecar UI Plugin Navigation Pills: [Label](sidecar://<id>/<path>)
@@ -352,8 +364,9 @@ function renderMd(raw) {
     );
 
     // Bare HTTP(S) URLs
-    s = s.replace(/(^|[\s(>])(https?:\/\/[^\s<)"]+)/g, (_m, preCh, url) =>
-      `${preCh}${hold(`<a href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`)}`
+    s = s.replace(
+      /(^|[\s(>])(https?:\/\/[^\s<)"]+)/g,
+      (_m, preCh, url) => `${preCh}${hold(`<a href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`)}`
     );
 
     // Thread #references
@@ -365,6 +378,7 @@ function renderMd(raw) {
     s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
     s = s.replace(/~~([^~]+)~~/g, '<del>$1</del>');
     s = s.replace(/(^|[^*])\*([^*]+)\*(?!\*)/g, '$1<em>$2</em>');
+    // eslint-disable-next-line no-control-regex -- internal inline placeholder delimiter
     return s.replace(/\u0001T(\d+)\u0001/g, (_m, i) => tokens[Number(i)]);
   };
 
@@ -380,12 +394,28 @@ function renderMd(raw) {
   let i = 0;
   while (i < lines.length) {
     const line = lines[i];
+    // eslint-disable-next-line no-control-regex -- internal block placeholder delimiter
     const b = /^\u0000B(\d+)\u0000$/.exec(line.trim());
-    if (b) { out.push(blocks[Number(b[1])]); i++; continue; }
-    if (!line.trim()) { i++; continue; }
-    if (/^\s*(?:---|\*\*\*|___)\s*$/.test(line)) { out.push('<hr/>'); i++; continue; }
+    if (b) {
+      out.push(blocks[Number(b[1])]);
+      i++;
+      continue;
+    }
+    if (!line.trim()) {
+      i++;
+      continue;
+    }
+    if (/^\s*(?:---|\*\*\*|___)\s*$/.test(line)) {
+      out.push('<hr/>');
+      i++;
+      continue;
+    }
     const h = /^(#{1,4})\s+(.+)$/.exec(line);
-    if (h) { out.push(`<h${h[1].length}>${inline(h[2])}</h${h[1].length}>`); i++; continue; }
+    if (h) {
+      out.push(`<h${h[1].length}>${inline(h[2])}</h${h[1].length}>`);
+      i++;
+      continue;
+    }
 
     // Blockquotes & GitHub/Antigravity Alerts (> [!NOTE], > [!TIP], > [!IMPORTANT], > [!WARNING], > [!CAUTION])
     if (/^\s*&gt;\s?/.test(line)) {
@@ -410,11 +440,7 @@ function renderMd(raw) {
     }
 
     // Markdown Tables
-    if (
-      line.includes('|') &&
-      i + 1 < lines.length &&
-      /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1])
-    ) {
+    if (line.includes('|') && i + 1 < lines.length && /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1])) {
       const headers = splitTableRow(line);
       i += 2;
       const bodyRows = [];
@@ -468,6 +494,7 @@ function renderMd(raw) {
     while (
       i < lines.length &&
       lines[i].trim() &&
+      // eslint-disable-next-line no-control-regex -- internal block placeholder delimiter
       !/^(#{1,4}\s+|\s*[-*]\s+|\s*\d+\.\s+|\s*&gt;\s?|\s*(?:---|\*\*\*|___)\s*$|\u0000B\d+\u0000$)/.test(lines[i])
     ) {
       para.push(inline(lines[i]));
@@ -476,5 +503,6 @@ function renderMd(raw) {
     const renderedPara = para.filter((p) => p.trim()).join('<br/>');
     if (renderedPara) out.push(`<p>${renderedPara}</p>`);
   }
+  // eslint-disable-next-line no-control-regex -- internal block placeholder delimiter
   return out.join('').replace(/\u0000B(\d+)\u0000/g, (_m, i) => blocks[Number(i)]);
 }

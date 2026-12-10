@@ -38,7 +38,9 @@ function readLocalConfig(env, localConfigPath = '') {
     !localConfigPath &&
     (String(env.GRAVITYBOT_DISABLE_LOCAL_CONFIG || '').trim() === '1' ||
       String(env.GRAVITYBOT_DRY_RUN || '').trim() === '1' ||
-      String(env.NODE_ENV || '').trim().toLowerCase() === 'test')
+      String(env.NODE_ENV || '')
+        .trim()
+        .toLowerCase() === 'test')
   ) {
     return {};
   }
@@ -63,7 +65,8 @@ export default function loadStudioConfig(env = process.env, { localConfigPath = 
   const local = readLocalConfig(env, localConfigPath);
   return {
     host: String(env.GRAVITYBOT_HOST || local.host || '127.0.0.1').trim() || '127.0.0.1',
-    port: Number.parseInt(String(env.ANTIGRAVITY_SIDECAR_WEB_PORT || env.GRAVITYBOT_PORT || local.port || '0'), 10) || 0,
+    port:
+      Number.parseInt(String(env.ANTIGRAVITY_SIDECAR_WEB_PORT || env.GRAVITYBOT_PORT || local.port || '0'), 10) || 0,
     token: String(
       env.ANTIGRAVITY_SIDECAR_UI_TOKEN ||
         env.ANTIGRAVITY_SIDECAR_AUTH_TOKEN ||

@@ -14,7 +14,10 @@ export function createBotSubthread({ botId, title, kind = 'topic', parentThreadI
     if (bot.subthreads.length >= MAX_SUBTHREADS_PER_BOT) {
       throw new Error(`${bot.name} already has ${MAX_SUBTHREADS_PER_BOT} open threads.`);
     }
-    const cleanTitle = String(title || 'New topic').trim().slice(0, 60) || 'New topic';
+    const cleanTitle =
+      String(title || 'New topic')
+        .trim()
+        .slice(0, 60) || 'New topic';
     const subKind = kind === 'task' ? 'task' : 'topic';
     const sub = {
       id: shortId('sub'),
@@ -48,7 +51,9 @@ export function renameBotSubthread(subthreadId, title) {
   return mutateState((state) => {
     const found = findThread(state, subthreadId);
     if (!found || found.type !== 'subthread') throw new Error(`Sub-thread not found: ${subthreadId}`);
-    const cleanTitle = String(title || '').trim().slice(0, 60);
+    const cleanTitle = String(title || '')
+      .trim()
+      .slice(0, 60);
     if (!cleanTitle) throw new Error('Thread title cannot be empty.');
     found.thread.title = cleanTitle;
     found.thread.updatedAt = nowIso();
@@ -85,7 +90,9 @@ export function createQuestionCard({ botId, threadId, question, options = [], co
       threadId: target.thread.id,
       question: qText.slice(0, 320),
       options: toStringList(options).slice(0, 6),
-      context: String(context || '').trim().slice(0, 300),
+      context: String(context || '')
+        .trim()
+        .slice(0, 300),
       status: 'pending',
       answer: null,
       createdAt: ts,

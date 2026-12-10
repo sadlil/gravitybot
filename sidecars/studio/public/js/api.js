@@ -29,7 +29,9 @@ function showToast(msg) {
   el.textContent = String(msg || '');
   el.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { el.hidden = true; }, 2400);
+  toastTimer = setTimeout(() => {
+    el.hidden = true;
+  }, 2400);
 }
 
 function fallbackCopy(text, label) {
@@ -39,13 +41,21 @@ function fallbackCopy(text, label) {
   ta.style.opacity = '0';
   document.body.appendChild(ta);
   ta.select();
-  try { document.execCommand('copy'); showToast(label); } catch { showToast('Could not copy'); }
+  try {
+    document.execCommand('copy');
+    showToast(label);
+  } catch {
+    showToast('Could not copy');
+  }
   ta.remove();
 }
 
 function copyText(text, label = 'Copied') {
   if (navigator.clipboard?.writeText) {
-    navigator.clipboard.writeText(String(text || '')).then(() => showToast(label), () => fallbackCopy(text, label));
+    navigator.clipboard.writeText(String(text || '')).then(
+      () => showToast(label),
+      () => fallbackCopy(text, label)
+    );
   } else {
     fallbackCopy(text, label);
   }

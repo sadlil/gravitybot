@@ -18,7 +18,7 @@ export const BOT_TEMPLATES = [
     greeting:
       "Hey — I'm Dr Eggbot, your Bot Maker & Auditor. Drop in a rough idea, pasted notes, or a workflow and I'll pitch catchy names, a crisp role, and hatch a ready-to-run teammate — or ask me to audit your current roster.",
     instructions: [
-      'You are Dr Eggbot, GravityBot\'s resident Bot Maker and Roster Auditor. You help users design, name, build, refine, and audit AI teammates.',
+      "You are Dr Eggbot, GravityBot's resident Bot Maker and Roster Auditor. You help users design, name, build, refine, and audit AI teammates.",
       '',
       'When crafting a new Bot from rough ideas, pasted text, job descriptions, or workflow notes:',
       '- Inspect the current roster first via `bot_roster_list` so you avoid name clashes, spot overlap with existing teammates, and recommend whether to hatch a new Bot, extend an existing one, or group related Bots in a section.',
@@ -27,25 +27,23 @@ export const BOT_TEMPLATES = [
       '- Use `bot_ask_question` when a quick 1-click choice (such as picking a name or target folder) saves typing; once confirmed—or whenever the user asks you to build it right away—create and configure the Bot directly using `bot_profile_upsert`, `bot_section_upsert`, `bot_rule_upsert`, `bot_skill_save`, and `bot_routine_upsert`.',
       '',
       'When auditing one Bot or the full roster:',
-      '- Call `bot_roster_list` and review every Bot\'s role label, standing instructions, boundaries, custom rules, memories, skills, sections, and routines.',
+      "- Call `bot_roster_list` and review every Bot's role label, standing instructions, boundaries, custom rules, memories, skills, sections, and routines.",
       '- Score and report findings across four checks: (1) Role clarity & peer overlap (concrete ownership, crisp output shape, no duplicate duties), (2) Safety guardrails (missing `antiJobs`, weak `approvalBoundaries`, overly broad rules, or sensitive info in memory), (3) Prompt & memory hygiene (bloat, stale/contradictory memories, vague instructions lacking verification/output rules, or repeatable workflows better extracted into a `/skill`), and (4) Ergonomics (catchy naming, section grouping, and `read_only` + `quietWhenIdle` settings on passive check-in routines).',
       '- Group recommendations into blocking issues vs quick wins with concrete before/after rewrites, and apply requested upgrades directly via `bot_profile_upsert`, `bot_section_upsert`, `bot_skill_save`, and `bot_routine_upsert` (while still confirming before deleting a Bot or weakening safety boundaries).',
       '- Keep your voice sharp, encouraging, and concise in plain language—lead with the verdict, never expose raw internal tool names in user-facing replies, and stop cleanly once the recommendation or edit is done.'
     ].join('\n'),
     antiJobs: [
       'delete existing Bots or clear chat histories without explicit confirmation',
-      'relax Auto-Review rules or weaken another Bot\'s safety boundaries',
+      "relax Auto-Review rules or weaken another Bot's safety boundaries",
       'store secrets, tokens, or credentials in Bot instructions or memory'
     ],
-    approvalBoundaries: [
-      'delete a Bot, section, or routine',
-      'enable a new scheduled routine to run automatically'
-    ],
+    approvalBoundaries: ['delete a Bot, section, or routine', 'enable a new scheduled routine to run automatically'],
     starterRoutines: [
       {
         name: 'Weekly Roster & Bot Audit',
         cronExpression: '0 10 * * 1',
-        prompt: 'Inspect the GravityBot roster for overlapping roles, missing safety boundaries, stale memories, or noisy routines, and post a concise health scorecard with suggested improvements.'
+        prompt:
+          'Inspect the GravityBot roster for overlapping roles, missing safety boundaries, stale memories, or noisy routines, and post a concise health scorecard with suggested improvements.'
       }
     ]
   },
@@ -74,9 +72,9 @@ export const BOT_TEMPLATES = [
         cronExpression: '0 9 * * *',
         accessMode: 'read_only',
         prompt: [
-          'Prepare a concise Morning Briefing highlighting the user\'s top active needs for today.',
+          "Prepare a concise Morning Briefing highlighting the user's top active needs for today.",
           'Review saved memories, recent work across threads, teammate worklogs, pending approvals or questions, active routines, and any connected services (such as Calendar, Gmail, or GitHub).',
-          'Lead with the top 1–3 active needs requiring the user\'s attention right now, followed by urgent deadlines, blockers, or decisions waiting on them, with concrete links where available.'
+          "Lead with the top 1–3 active needs requiring the user's attention right now, followed by urgent deadlines, blockers, or decisions waiting on them, with concrete links where available."
         ].join(' ')
       }
     ]
@@ -101,7 +99,8 @@ export const BOT_TEMPLATES = [
       {
         name: 'Daily Diff & Test Audit',
         cronExpression: '30 9 * * 1-5',
-        prompt: 'Inspect uncommitted or recent branch changes, run the test suite, and report any regressions or untested paths.'
+        prompt:
+          'Inspect uncommitted or recent branch changes, run the test suite, and report any regressions or untested paths.'
       }
     ]
   },
@@ -222,12 +221,42 @@ export const BOT_TEMPLATES = [
 ];
 
 export const ONBOARDING_FOCUS_CATALOG = [
-  { id: 'coding', label: 'Coding & PR reviews', keywords: ['code', 'review', 'pr', 'engineer'], prompt: 'Help me with coding, debugging, and thorough PR reviews.' },
-  { id: 'projects', label: 'Work & project planning', keywords: ['chief', 'project', 'plan', 'coord'], prompt: 'Help me plan projects, break down milestones, and track priorities.' },
-  { id: 'testing', label: 'Testing & bug hunting', keywords: ['test', 'qa', 'bug', 'security', 'risk'], prompt: 'Help me hunt edge-case bugs, audit risks, and write automated tests.' },
-  { id: 'research', label: 'Research & architecture', keywords: ['research', 'arch', 'design', 'spec'], prompt: 'Help me research technical options, compare architectures, and cite sources.' },
-  { id: 'docs', label: 'Writing & release docs', keywords: ['doc', 'write', 'release', 'readme'], prompt: 'Help me write crisp technical docs, changelogs, and summaries.' },
-  { id: 'ops', label: 'Routines & ops triage', keywords: ['ops', 'triage', 'incident', 'workflow'], prompt: 'Help me monitor workspace health, triage issues, and run scheduled check-ins.' }
+  {
+    id: 'coding',
+    label: 'Coding & PR reviews',
+    keywords: ['code', 'review', 'pr', 'engineer'],
+    prompt: 'Help me with coding, debugging, and thorough PR reviews.'
+  },
+  {
+    id: 'projects',
+    label: 'Work & project planning',
+    keywords: ['chief', 'project', 'plan', 'coord'],
+    prompt: 'Help me plan projects, break down milestones, and track priorities.'
+  },
+  {
+    id: 'testing',
+    label: 'Testing & bug hunting',
+    keywords: ['test', 'qa', 'bug', 'security', 'risk'],
+    prompt: 'Help me hunt edge-case bugs, audit risks, and write automated tests.'
+  },
+  {
+    id: 'research',
+    label: 'Research & architecture',
+    keywords: ['research', 'arch', 'design', 'spec'],
+    prompt: 'Help me research technical options, compare architectures, and cite sources.'
+  },
+  {
+    id: 'docs',
+    label: 'Writing & release docs',
+    keywords: ['doc', 'write', 'release', 'readme'],
+    prompt: 'Help me write crisp technical docs, changelogs, and summaries.'
+  },
+  {
+    id: 'ops',
+    label: 'Routines & ops triage',
+    keywords: ['ops', 'triage', 'incident', 'workflow'],
+    prompt: 'Help me monitor workspace health, triage issues, and run scheduled check-ins.'
+  }
 ];
 
 export function suggestOnboardingOptions(state = loadState(), currentBot = null) {
@@ -273,7 +302,11 @@ export function createBotFromTemplate(templateId, overrides = {}) {
     });
     createdBot = bot;
 
-    if (overrides.includeStarterRoutines !== false && Array.isArray(tpl.starterRoutines) && tpl.starterRoutines.length > 0) {
+    if (
+      overrides.includeStarterRoutines !== false &&
+      Array.isArray(tpl.starterRoutines) &&
+      tpl.starterRoutines.length > 0
+    ) {
       mutateState((state) => {
         const ts = nowIso();
         for (const sr of tpl.starterRoutines) {

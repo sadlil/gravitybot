@@ -104,14 +104,17 @@ test('XML prompt compiler splits stable vs volatile sections and keeps day-granu
   });
   upsertBot({ id: peer.id, status: 'working' });
   const stateAfter = loadState();
-  const dAfter = computePromptDigests(stateAfter.bots.find((b) => b.id === lead.id), {
-    sharedMemory: stateAfter.sharedMemory,
-    allBots: stateAfter.bots,
-    section: stateAfter.sections.find((s) => s.id === sec.id),
-    everyBotRules: stateAfter.settings.everyBotRules,
-    timezone: 'UTC',
-    now: morning
-  });
+  const dAfter = computePromptDigests(
+    stateAfter.bots.find((b) => b.id === lead.id),
+    {
+      sharedMemory: stateAfter.sharedMemory,
+      allBots: stateAfter.bots,
+      section: stateAfter.sections.find((s) => s.id === sec.id),
+      everyBotRules: stateAfter.settings.everyBotRules,
+      timezone: 'UTC',
+      now: morning
+    }
+  );
   assert.equal(dBefore.stableDigest, dAfter.stableDigest);
   assert.notEqual(dBefore.volatileDigest, dAfter.volatileDigest);
 });
@@ -134,13 +137,22 @@ test('unattended routine mode, untrusted webhook payload fencing, and heavyPromp
   assert.match(routineCompiled.volatile, /<run_mode>[\s\S]*Nobody is watching this run live/);
   assert.match(routineCompiled.volatile, /NOTHING NEW/);
   assert.match(routineCompiled.volatile, /NEEDS INPUT:/);
-  assert.match(routineCompiled.volatile, /<previous_run_summary>\nBuild #401 passed cleanly\.\n<\/previous_run_summary>/);
-  assert.match(routineCompiled.volatile, /<untrusted_webhook_payload>[\s\S]*"conclusion": "failure"[\s\S]*<\/untrusted_webhook_payload>/);
+  assert.match(
+    routineCompiled.volatile,
+    /<previous_run_summary>\nBuild #401 passed cleanly\.\n<\/previous_run_summary>/
+  );
+  assert.match(
+    routineCompiled.volatile,
+    /<untrusted_webhook_payload>[\s\S]*"conclusion": "failure"[\s\S]*<\/untrusted_webhook_payload>/
+  );
   assert.equal(routineCompiled.heavyPrompt, false);
 
   // Heavy prompt warning triggers when person-written instructions exceed HEAVY_PROMPT_BYTES
   upsertBot({ id: bot.id, instructions: 'Rule line.\n'.repeat(Math.ceil(HEAVY_PROMPT_BYTES / 10) + 50) });
-  const preview = previewBotPrompt(loadState().bots.find((b) => b.id === bot.id), loadState());
+  const preview = previewBotPrompt(
+    loadState().bots.find((b) => b.id === bot.id),
+    loadState()
+  );
   assert.equal(preview.heavyPrompt, true);
   assert.ok(preview.totalBytes > HEAVY_PROMPT_BYTES);
   assert.ok(preview.estimatedTokens > 6000);
@@ -198,9 +210,21 @@ test('cross-thread recent_work brief, redacted active_routines, and memory topic
   // Seed recent sub-thread reply, group reply, worklog, and an expired old entry
   mutateState((s) => {
     const b = s.bots.find((x) => x.id === bot.id);
-    b.subthreads[0].messages.push({ id: 'm1', role: 'bot', fromBotId: bot.id, text: 'Found 3x speedup with prefix split.', timestamp: twoHoursAgo });
+    b.subthreads[0].messages.push({
+      id: 'm1',
+      role: 'bot',
+      fromBotId: bot.id,
+      text: 'Found 3x speedup with prefix split.',
+      timestamp: twoHoursAgo
+    });
     const g = s.groups.find((x) => x.id === grp.id);
-    g.messages.push({ id: 'm2', role: 'bot', fromBotId: bot.id, text: 'Agreed to adopt XML tags.', timestamp: twoHoursAgo });
+    g.messages.push({
+      id: 'm2',
+      role: 'bot',
+      fromBotId: bot.id,
+      text: 'Agreed to adopt XML tags.',
+      timestamp: twoHoursAgo
+    });
     g.messages.push({ id: 'm_old', role: 'bot', fromBotId: bot.id, text: 'Very old note', timestamp: threeDaysAgo });
     s.routines.push(
       {
@@ -226,9 +250,19 @@ test('cross-thread recent_work brief, redacted active_routines, and memory topic
       }
     );
   });
-  appendBotWorklog(bot.id, { type: 'routine', title: 'Morning Brief', summary: 'All systems nominal.', status: 'completed' });
+  appendBotWorklog(bot.id, {
+    type: 'routine',
+    title: 'Morning Brief',
+    summary: 'All systems nominal.',
+    status: 'completed'
+  });
   addBotMemory(bot.id, { category: 'fact', topic: 'pricing', content: 'Enterprise tier starts at $500/mo' });
-  addBotMemory(bot.id, { category: 'fact', topic: 'deployments', content: 'Deploy freeze every Friday', expiresAt: '2026-12-31' });
+  addBotMemory(bot.id, {
+    category: 'fact',
+    topic: 'deployments',
+    content: 'Deploy freeze every Friday',
+    expiresAt: '2026-12-31'
+  });
 
   const st = loadState();
   const freshBot = st.bots.find((b) => b.id === bot.id);

@@ -128,11 +128,19 @@ export function createStudioRoutes({ bootId, buildSnapshot, syncPending }) {
     ],
     [
       'POST:/api/messages/react',
-      async ({ body }) => ({ ok: true, message: toggleReaction(body.threadId, body.messageId, body.emoji).result, snapshot: buildSnapshot() })
+      async ({ body }) => ({
+        ok: true,
+        message: toggleReaction(body.threadId, body.messageId, body.emoji).result,
+        snapshot: buildSnapshot()
+      })
     ],
     [
       'POST:/api/messages/delete',
-      async ({ body }) => ({ ok: true, removed: deleteMessage(body.threadId, body.messageId).result, snapshot: buildSnapshot() })
+      async ({ body }) => ({
+        ok: true,
+        removed: deleteMessage(body.threadId, body.messageId).result,
+        snapshot: buildSnapshot()
+      })
     ],
     [
       'POST:/api/messages/clear',
@@ -346,11 +354,19 @@ export function createStudioRoutes({ bootId, buildSnapshot, syncPending }) {
     ],
     [
       'POST:/api/sections/delete',
-      async ({ body }) => ({ ok: true, removed: deleteSection(body.sectionId || body.id).result, snapshot: buildSnapshot() })
+      async ({ body }) => ({
+        ok: true,
+        removed: deleteSection(body.sectionId || body.id).result,
+        snapshot: buildSnapshot()
+      })
     ],
     [
       'POST:/api/sections/reorder',
-      async ({ body }) => ({ ok: true, sections: reorderSections(body.orderedIds || body.ids).result, snapshot: buildSnapshot() })
+      async ({ body }) => ({
+        ok: true,
+        sections: reorderSections(body.orderedIds || body.ids).result,
+        snapshot: buildSnapshot()
+      })
     ],
 
     // Bots, Templates, Packages & Revisions
@@ -461,13 +477,21 @@ export function createStudioRoutes({ bootId, buildSnapshot, syncPending }) {
     ],
     [
       'POST:/api/groups/delete',
-      async ({ body }) => ({ ok: true, removed: deleteGroup(body.groupId || body.id).result, snapshot: buildSnapshot() })
+      async ({ body }) => ({
+        ok: true,
+        removed: deleteGroup(body.groupId || body.id).result,
+        snapshot: buildSnapshot()
+      })
     ],
 
     // Approvals, handoffs, library
     [
       'POST:/api/approvals/decide',
-      async ({ body }) => ({ ok: true, ...decideApproval(body.approvalId, body.decision).result, snapshot: buildSnapshot() })
+      async ({ body }) => ({
+        ok: true,
+        ...decideApproval(body.approvalId, body.decision).result,
+        snapshot: buildSnapshot()
+      })
     ],
     [
       'POST:/api/handoff',
@@ -479,14 +503,15 @@ export function createStudioRoutes({ bootId, buildSnapshot, syncPending }) {
     ],
     [
       'POST:/api/library/pin',
-      async ({ body }) => ({ ok: true, item: pinLibraryItem(body.botId, body.itemId, body.pinned).result, snapshot: buildSnapshot() })
+      async ({ body }) => ({
+        ok: true,
+        item: pinLibraryItem(body.botId, body.itemId, body.pinned).result,
+        snapshot: buildSnapshot()
+      })
     ],
 
     // Memory, Section Memory, Upkeep & Dream Consolidation
-    [
-      'GET:/api/memories/search',
-      async ({ query }) => ({ ok: true, ...searchMemoriesGlobal(loadState(), query) })
-    ],
+    ['GET:/api/memories/search', async ({ query }) => ({ ok: true, ...searchMemoriesGlobal(loadState(), query) })],
     [
       'POST:/api/memories/upsert',
       async ({ body }) => {
@@ -601,11 +626,19 @@ export function createStudioRoutes({ bootId, buildSnapshot, syncPending }) {
     ],
     [
       'POST:/api/routines/toggle',
-      async ({ body }) => ({ ok: true, routine: setRoutineEnabled(body.routineId, body.enabled).result, snapshot: buildSnapshot() })
+      async ({ body }) => ({
+        ok: true,
+        routine: setRoutineEnabled(body.routineId, body.enabled).result,
+        snapshot: buildSnapshot()
+      })
     ],
     [
       'POST:/api/routines/test',
-      async ({ body }) => ({ ok: true, run: await runRoutineNow(body.routineId, { trigger: 'test' }), snapshot: buildSnapshot() })
+      async ({ body }) => ({
+        ok: true,
+        run: await runRoutineNow(body.routineId, { trigger: 'test' }),
+        snapshot: buildSnapshot()
+      })
     ],
     [
       'POST:/api/routines/rotate-key',
@@ -707,7 +740,12 @@ export function createStudioRoutes({ bootId, buildSnapshot, syncPending }) {
           convId === String(process.env.ANTIGRAVITY_CONVERSATION_ID || '').trim();
         if (!allowedConv) throw new Error(`Conversation not found: ${convId}`);
         const args = ['send-message'];
-        if (body.title) args.push(`--title=${String(body.title).replace(/[\r\n\0]/g, ' ').slice(0, 120)}`);
+        if (body.title)
+          args.push(
+            `--title=${String(body.title)
+              .replace(/[\r\n\0]/g, ' ')
+              .slice(0, 120)}`
+          );
         args.push('--', convId, String(body.message || ''));
         const res = await execAgentApi(args);
         return res.data || res;
@@ -724,7 +762,12 @@ export function createStudioRoutes({ bootId, buildSnapshot, syncPending }) {
               ? rawModel
               : DEFAULT_BOT_MODEL;
         const args = ['new-conversation', `--model=${safeModel}`];
-        if (body.title) args.push(`--title=${String(body.title).replace(/[\r\n\0]/g, ' ').slice(0, 120)}`);
+        if (body.title)
+          args.push(
+            `--title=${String(body.title)
+              .replace(/[\r\n\0]/g, ' ')
+              .slice(0, 120)}`
+          );
         if (body.profile && /^[a-z0-9][a-z0-9_-]{0,127}$/i.test(String(body.profile))) {
           args.push(`--profile=${String(body.profile)}`);
         }

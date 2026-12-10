@@ -53,7 +53,10 @@ test('secret redaction, expiry parsing, tidy archival, journal revert, and forge
   assert.ok(afterTidy.archivedMemories.some((m) => m.id === expiring.id && m.archivedReason === 'expired'));
 
   // Deleting a memory records a forgottenHash so background upkeep/Dream skips it, while journal revert restores it
-  const { result: ruleMem } = addBotMemory(bot.id, { category: 'rule', content: 'Always format SQL keywords in uppercase' });
+  const { result: ruleMem } = addBotMemory(bot.id, {
+    category: 'rule',
+    content: 'Always format SQL keywords in uppercase'
+  });
   deleteBotMemory(bot.id, ruleMem.id);
 
   const blockedDream = addBotMemory(bot.id, {
@@ -165,7 +168,13 @@ test('Library stores only files and strips legacy link entries on normalization'
   // Legacy persisted link entries are removed during normalizeState
   const rawState = loadState();
   const rawBot = findBot(rawState, bot.id);
-  rawBot.library.push({ id: 'lib_legacy_link', kind: 'link', title: 'Old URL', url: 'https://old.example.com', path: null });
+  rawBot.library.push({
+    id: 'lib_legacy_link',
+    kind: 'link',
+    title: 'Old URL',
+    url: 'https://old.example.com',
+    path: null
+  });
   normalizeState(rawState);
   assert.equal(findBot(rawState, bot.id).library.length, 1);
   assert.equal(findBot(rawState, bot.id).library[0].path, '/tmp/q4-summary.md');
@@ -178,7 +187,8 @@ test('expanded secret redaction scrubs AWS/JWT/webhook keys in worklog and telem
 
   const { result: log } = appendBotWorklog(bot.id, {
     title: 'Deploy with AKIAIOSFODNN7EXAMPLE',
-    summary: 'Used jwt eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U and gbw_0123456789abcdef0123456789abcdef'
+    summary:
+      'Used jwt eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U and gbw_0123456789abcdef0123456789abcdef'
   });
   assert.doesNotMatch(log.title, /AKIAIOSFODNN7EXAMPLE/);
   assert.doesNotMatch(log.summary, /eyJhbGci/);

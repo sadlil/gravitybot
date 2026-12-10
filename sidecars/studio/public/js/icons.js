@@ -156,8 +156,12 @@ function iconSvg(name, size = 14) {
 }
 
 function geminiPalette(color) {
-  const key = String(color || '#3B82F6').trim().toLowerCase();
-  return COLOR_GRADIENTS[key] || { a: color || '#60A5FA', b: color || '#3B82F6', c: color || '#2563EB', dot: '#E0F2FE' };
+  const key = String(color || '#3B82F6')
+    .trim()
+    .toLowerCase();
+  return (
+    COLOR_GRADIENTS[key] || { a: color || '#60A5FA', b: color || '#3B82F6', c: color || '#2563EB', dot: '#E0F2FE' }
+  );
 }
 
 function geminiStarPath(cx, cy, r, plump = false) {
@@ -351,7 +355,10 @@ function renderAvatar(item, type = 'bot', size = 34) {
     const miniSize = Math.max(9, Math.floor((s - 10) / 2));
     const pad = s <= 28 ? 2 : 4;
     const radius = Math.max(7, Math.round(s * 0.3));
-    const members = (item.memberIds || []).slice(0, 4).map((id) => getBot(id)).filter(Boolean);
+    const members = (item.memberIds || [])
+      .slice(0, 4)
+      .map((id) => getBot(id))
+      .filter(Boolean);
     return `<span class="gb-group-av" style="width:${s}px;height:${s}px;padding:${pad}px;border-radius:${radius}px">${members.map((m) => mascotSvg(m.mascot, m.color, miniSize)).join('')}</span>`;
   }
   const working = item?.status === 'working' ? 'working' : '';

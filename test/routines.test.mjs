@@ -40,9 +40,17 @@ test('cron matching, nextRunAt, humanizeCron, and interval guard', () => {
 
 test('routine CRUD enforces >=5m cadence and supports webhook key rotation and toggle', () => {
   const { result: bot } = upsertBot({ name: 'Timer' });
-  assert.throws(() => upsertRoutine({ name: 'Too fast', botId: bot.id, prompt: 'Ping', cronExpression: '* * * * *' }), /5 minutes apart/);
+  assert.throws(
+    () => upsertRoutine({ name: 'Too fast', botId: bot.id, prompt: 'Ping', cronExpression: '* * * * *' }),
+    /5 minutes apart/
+  );
 
-  const { state, result: wh } = upsertRoutine({ name: 'Deploy hook', botId: bot.id, prompt: 'Inspect deploy', triggerType: 'webhook' });
+  const { state, result: wh } = upsertRoutine({
+    name: 'Deploy hook',
+    botId: bot.id,
+    prompt: 'Inspect deploy',
+    triggerType: 'webhook'
+  });
   assert.ok(wh.webhookKey.startsWith('gbw_'));
   const decorated = decorateRoutine(wh, state.settings);
   assert.equal(decorated.webhookPath, `/api/webhook/${wh.id}`);
@@ -64,7 +72,14 @@ test('interval & once triggers, 7-day timeline projection, quiet check-ins, need
 
   // Interval (<5m rejected, >=5m accepted)
   assert.throws(
-    () => upsertRoutine({ name: 'Fast interval', botId: bot.id, prompt: 'Check', triggerType: 'interval', intervalMinutes: 2 }),
+    () =>
+      upsertRoutine({
+        name: 'Fast interval',
+        botId: bot.id,
+        prompt: 'Check',
+        triggerType: 'interval',
+        intervalMinutes: 2
+      }),
     /5 minutes apart/
   );
   const { result: iv } = upsertRoutine({

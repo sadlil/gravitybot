@@ -77,7 +77,9 @@ export function saveSkillToDisk({
 
   let finalMarkdown = rawMarkdown ? String(rawMarkdown).trim() + '\n' : '';
   if (!finalMarkdown) {
-    const descText = String(description || whenToUse || `Repeatable workflow: ${name || skillSlug}.`).replace(/\r?\n/g, ' ').trim();
+    const descText = String(description || whenToUse || `Repeatable workflow: ${name || skillSlug}.`)
+      .replace(/\r?\n/g, ' ')
+      .trim();
     const stepList = toStringList(steps);
     const stepLines = stepList.length
       ? stepList.map((s, i) => `${i + 1}. ${s.replace(/^\d+[.)]\s*/, '')}`).join('\n')

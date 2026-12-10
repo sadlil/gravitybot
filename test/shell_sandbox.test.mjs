@@ -1,6 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { setupTestEnv } from './helpers.mjs';
@@ -147,7 +156,12 @@ test('platform spawn specs generate macOS Seatbelt, Linux bwrap, and Windows res
     sandboxTmpDir: 'C:\\bots\\win\\.tmp',
     cwd: 'C:\\bots\\win',
     platform: 'win32',
-    backendInfo: { platform: 'win32', backend: 'windows-restricted', binary: 'powershell.exe', enforcedOsBoundary: false }
+    backendInfo: {
+      platform: 'win32',
+      backend: 'windows-restricted',
+      binary: 'powershell.exe',
+      enforcedOsBoundary: false
+    }
   });
   assert.equal(winSpec.backend, 'windows-restricted');
   assert.equal(winSpec.file, 'powershell.exe');
@@ -165,7 +179,12 @@ test('runSandboxedBotCommand fails closed on Windows without OS sandbox and reje
         {
           forceReal: true,
           platform: 'win32',
-          backendInfo: { platform: 'win32', backend: 'windows-restricted', binary: 'powershell.exe', enforcedOsBoundary: false }
+          backendInfo: {
+            platform: 'win32',
+            backend: 'windows-restricted',
+            binary: 'powershell.exe',
+            enforcedOsBoundary: false
+          }
         }
       ),
     /without an OS-enforced sandbox/
@@ -204,7 +223,8 @@ test(
     const okRes = await runSandboxedBotCommand(
       {
         botId: botA.id,
-        command: 'echo "hello-sandbox" > outputs/hello.txt && echo "shared-note" > "$GRAVITYBOT_SHARED_DRIVE/note.txt" && cat outputs/hello.txt'
+        command:
+          'echo "hello-sandbox" > outputs/hello.txt && echo "shared-note" > "$GRAVITYBOT_SHARED_DRIVE/note.txt" && cat outputs/hello.txt'
       },
       { forceReal: true }
     );
@@ -262,7 +282,11 @@ test(
       { forceReal: true }
     );
     delete process.env.GRAVITYBOT_LAN_PORT;
-    assert.equal(netCheck.ok, true, `Expected allowNetwork Seatbelt profile to execute cleanly, stderr: ${netCheck.stderr}`);
+    assert.equal(
+      netCheck.ok,
+      true,
+      `Expected allowNetwork Seatbelt profile to execute cleanly, stderr: ${netCheck.stderr}`
+    );
     assert.match(netCheck.stdout, /LOOPBACK_ERR:(EPERM|EACCES|ECONNREFUSED)/);
     assert.match(netCheck.stdout, /UNIX_ERR:(EPERM|EACCES|ENOENT)/);
     assert.match(netCheck.stdout, /BIND_ERR:(EPERM|EACCES)/);
@@ -508,7 +532,10 @@ test('MCP server prioritizes authenticated conversationId, blocks cross-bot comp
       _meta: { 'antigravity.google/conversation_id': eggBgConvId }
     }
   });
-  assert.ok(!eggProfileEdit.result.isError, 'Dr Eggbot should modify peer Bot profile without background approval error');
+  assert.ok(
+    !eggProfileEdit.result.isError,
+    'Dr Eggbot should modify peer Bot profile without background approval error'
+  );
 
   const eggNonEscComp = await dispatch({
     id: 15,
@@ -570,7 +597,10 @@ test('mountedDirs validation rejects blocked/non-existent paths, keeps only extr
     { path: binDir, access: 'ro' }
   ]);
   // Default system paths like /usr or /bin are never stored in mountedDirs
-  assert.equal(configured.result.computer.mountedDirs.some((m) => m.path === '/usr' || m.path === '/bin'), false);
+  assert.equal(
+    configured.result.computer.mountedDirs.some((m) => m.path === '/usr' || m.path === '/bin'),
+    false
+  );
 
   // Prompt mentions mounted directories
   const promptText = compileBotPrompt(configured.result.bot, 'hello', { mode: 'foreground' }).text;
@@ -578,7 +608,10 @@ test('mountedDirs validation rejects blocked/non-existent paths, keeps only extr
   assert.match(promptText, /\(read-only\)/);
 
   // Rejects missing paths, files, null/control chars, blocked system/temp/user paths, ancestors of protected paths, and symlinks to blocked paths
-  assert.throws(() => configureBotComputer(bot.id, { mountedDirs: [join(env.root, 'does-not-exist')] }), /Folder not found/);
+  assert.throws(
+    () => configureBotComputer(bot.id, { mountedDirs: [join(env.root, 'does-not-exist')] }),
+    /Folder not found/
+  );
   assert.throws(() => configureBotComputer(bot.id, { mountedDirs: [sampleFile] }), /must be a folder/);
   assert.throws(() => configureBotComputer(bot.id, { mountedDirs: [`${rwDir}\0evil`] }), /Invalid folder path/);
   assert.throws(() => configureBotComputer(bot.id, { mountedDirs: [`${rwDir}\nevil`] }), /Invalid folder path/);
@@ -743,10 +776,16 @@ test('mountedDirs validation rejects blocked/non-existent paths, keeps only extr
   const askAdd = evaluateToolCall({
     state: loadState(),
     bot: latestBot,
-    toolCall: { name: 'bot_computer_configure', args: { botId: bot.id, mountedDirs: [...extraMounts, { path: newDir, access: 'ro' }] } }
+    toolCall: {
+      name: 'bot_computer_configure',
+      args: { botId: bot.id, mountedDirs: [...extraMounts, { path: newDir, access: 'ro' }] }
+    }
   });
   assert.equal(askAdd.verdict, 'ask');
-  assert.ok(askAdd.target.includes(`${newDir} (read-only)`), `Expected approval target to name ${newDir}, got: ${askAdd.target}`);
+  assert.ok(
+    askAdd.target.includes(`${newDir} (read-only)`),
+    `Expected approval target to name ${newDir}, got: ${askAdd.target}`
+  );
 
   const askUpgrade = evaluateToolCall({
     state: loadState(),
@@ -773,7 +812,10 @@ test('mountedDirs validation rejects blocked/non-existent paths, keeps only extr
     }).verdict,
     'ask'
   );
-  assert.throws(() => configureBotComputer(bot.id, { mountedDirs: { path: newDir, access: 'rw' } }), /must be an array/);
+  assert.throws(
+    () => configureBotComputer(bot.id, { mountedDirs: { path: newDir, access: 'rw' } }),
+    /must be an array/
+  );
 
   // Replacing allowedPaths with equal length or string allowedPaths also requires approval
   configureBotComputer(bot.id, { allowedPaths: [roDir] });
@@ -800,7 +842,10 @@ test('mountedDirs validation rejects blocked/non-existent paths, keeps only extr
     evaluateToolCall({
       state: loadState(),
       bot: latestBot,
-      toolCall: { name: 'bot_computer_configure', args: { botId: bot.id, mountedDirs: [{ path: roDir, access: 'ro' }] } }
+      toolCall: {
+        name: 'bot_computer_configure',
+        args: { botId: bot.id, mountedDirs: [{ path: roDir, access: 'ro' }] }
+      }
     }).verdict,
     'allow'
   );
@@ -999,7 +1044,11 @@ test(
 
       // 5. cwd edge cases: '..' traversal, non-existent cwd in ro mount (must not create dir), existing file as cwd
       await assert.rejects(
-        () => runSandboxedBotCommand({ botId: bot.id, cwd: join(rwDir, '..', 'secret-unmounted'), command: 'pwd' }, { forceReal: true }),
+        () =>
+          runSandboxedBotCommand(
+            { botId: bot.id, cwd: join(rwDir, '..', 'secret-unmounted'), command: 'pwd' },
+            { forceReal: true }
+          ),
         /inside the Bot Computer drive or a mounted directory/
       );
 
@@ -1011,7 +1060,8 @@ test(
       assert.equal(existsSync(missingRoSub), false);
 
       await assert.rejects(
-        () => runSandboxedBotCommand({ botId: bot.id, cwd: join(rwDir, 'input.txt'), command: 'pwd' }, { forceReal: true }),
+        () =>
+          runSandboxedBotCommand({ botId: bot.id, cwd: join(rwDir, 'input.txt'), command: 'pwd' }, { forceReal: true }),
         /Working directory is not a folder/
       );
 
@@ -1084,7 +1134,8 @@ test(
         {
           botId: bot.id,
           cwd: rwDir,
-          command: 'ls input.txt && echo "ok-rw" > out.txt && echo "ok-deep" > nested-ro/deep-rw/deep.txt && hello-mount'
+          command:
+            'ls input.txt && echo "ok-rw" > out.txt && echo "ok-deep" > nested-ro/deep-rw/deep.txt && hello-mount'
         },
         { forceReal: true }
       );
@@ -1137,5 +1188,3 @@ test(
     }
   }
 );
-
-

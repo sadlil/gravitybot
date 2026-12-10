@@ -614,9 +614,15 @@ export function buildMcpTools() {
         ) {
           throw new Error('Blocked by read-only check-in confinement on this routine.');
         }
+        const resolvedThreadId =
+          binding?.subthreadId ||
+          binding?.groupId ||
+          binding?.turns?.at(-1)?.targetThreadId ||
+          null;
         const res = await executeBotBrowserViaStudioOrLocal({
           ...args,
           botId: bot.id,
+          threadId: resolvedThreadId,
           conversationId: meta?.conversationId || null
         });
         const formattedElements = Array.isArray(res.elements)

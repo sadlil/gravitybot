@@ -1236,7 +1236,15 @@ export function createTakeoverCard({
     const bot = requireBot(state, botId);
     bot.computer = normalizeBotComputer(bot.computer);
     state.takeovers = Array.isArray(state.takeovers) ? state.takeovers : [];
-    const targetThread = threadId ? findThread(state, threadId)?.thread || bot : bot;
+    const binding = conversationId ? state.conversationBindings?.[conversationId] || null : null;
+    const boundThreadId =
+      binding?.subthreadId ||
+      binding?.groupId ||
+      binding?.turns?.at(-1)?.targetThreadId ||
+      null;
+    const effectiveThreadId = threadId || boundThreadId || bot.id;
+    const targetInfo = findThread(state, effectiveThreadId);
+    const targetThread = targetInfo?.thread || bot;
     const cleanOrigin = String(origin || url || '').trim();
     const normKind = ['signin', 'payment', 'captcha', 'takeover'].includes(kind) ? kind : 'signin';
 
@@ -1298,9 +1306,10 @@ export function createTakeoverCard({
     };
     pushMessage(targetThread, makeMessage(msgFields));
     if (targetThread.id !== bot.id) {
-      const grp = findGroup(state, targetThread.id);
-      if (grp) grp.unreadCount = (Number(grp.unreadCount) || 0) + 1;
-      pushMessage(bot, makeMessage(msgFields));
+      targetThread.unreadCount = (Number(targetThread.unreadCount) || 0) + 1;
+      if (targetInfo?.type === 'group') {
+        pushMessage(bot, makeMessage(msgFields));
+      }
     }
 
     bot.status = 'waiting';

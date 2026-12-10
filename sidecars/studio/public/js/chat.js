@@ -11,9 +11,7 @@ const MODEL_EFFORT_ORDER = { low: 1, medium: 2, med: 2, high: 3, xhigh: 4, max: 
 const MODEL_EFFORT_SHORT = { low: 'Low', medium: 'Med', high: 'High', xhigh: 'XHigh', max: 'Max' };
 
 function getAvailableModels() {
-  return Array.isArray(snapshot?.availableModels) && snapshot.availableModels.length
-    ? snapshot.availableModels
-    : [];
+  return Array.isArray(snapshot?.availableModels) && snapshot.availableModels.length ? snapshot.availableModels : [];
 }
 
 function getDefaultModelLabel() {
@@ -154,14 +152,28 @@ function renderChatMoreMenu(cur) {
     rows.push({ action: 'back-main', icon: 'reply', label: `Back to ${ownerBot.name}` });
     rows.push({ action: 'rename-topic', icon: 'edit', label: 'Rename topic' });
   } else {
-    rows.push({ action: 'toggle-pin', icon: item.pinned ? 'pinFilled' : 'pin', label: item.pinned ? 'Unpin' : 'Pin to top' });
-    rows.push({ action: 'open-drawer', icon: 'edit', label: type === 'group' ? 'Group details' : 'Bot details', kbd: '⌘⇧I' });
+    rows.push({
+      action: 'toggle-pin',
+      icon: item.pinned ? 'pinFilled' : 'pin',
+      label: item.pinned ? 'Unpin' : 'Pin to top'
+    });
+    rows.push({
+      action: 'open-drawer',
+      icon: 'edit',
+      label: type === 'group' ? 'Group details' : 'Bot details',
+      kbd: '⌘⇧I'
+    });
   }
 
   rows.push({ sep: true });
   rows.push({ action: 'new-section', icon: 'folder', label: 'New section' });
   if (getBots().length >= 2) rows.push({ action: 'new-group', icon: 'layers', label: 'New group chat', kbd: '⇧⌘N' });
-  rows.push({ action: 'toggle-sidebar', icon: 'layers', label: ui.sidebarCollapsed ? 'Show sidebar' : 'Hide sidebar', kbd: '⌘B' });
+  rows.push({
+    action: 'toggle-sidebar',
+    icon: 'layers',
+    label: ui.sidebarCollapsed ? 'Show sidebar' : 'Hide sidebar',
+    kbd: '⌘B'
+  });
   rows.push({ sep: true });
   rows.push({ action: 'clear-chat', icon: 'refresh', label: 'Clear messages' });
   if (type === 'subthread') {
@@ -186,9 +198,15 @@ function renderComposerToolsMenu(cur) {
   const parts = [];
 
   if (ownerBot) {
-    parts.push(`<button type="button" class="gb-menu-item" data-composer-tool="open-computer"><span class="gb-menu-label">${iconSvg('monitor', 14)}<span>Computer &amp; files</span></span></button>`);
-    parts.push(`<button type="button" class="gb-menu-item" data-composer-tool="new-topic"><span class="gb-menu-label">${iconSvg('plus', 14)}<span>New topic</span></span><kbd>⌘T</kbd></button>`);
-    parts.push(`<button type="button" class="gb-menu-item" data-composer-tool="schedule"><span class="gb-menu-label">${iconSvg('clock', 14)}<span>Schedule check-in</span></span></button>`);
+    parts.push(
+      `<button type="button" class="gb-menu-item" data-composer-tool="open-computer"><span class="gb-menu-label">${iconSvg('monitor', 14)}<span>Computer &amp; files</span></span></button>`
+    );
+    parts.push(
+      `<button type="button" class="gb-menu-item" data-composer-tool="new-topic"><span class="gb-menu-label">${iconSvg('plus', 14)}<span>New topic</span></span><kbd>⌘T</kbd></button>`
+    );
+    parts.push(
+      `<button type="button" class="gb-menu-item" data-composer-tool="schedule"><span class="gb-menu-label">${iconSvg('clock', 14)}<span>Schedule check-in</span></span></button>`
+    );
   }
   if (ownerBot && cur.type !== 'group' && (isAdvanced || cur.item.computerOverride)) {
     const botMode = ownerBot.computer?.mode || 'workspace';
@@ -296,9 +314,7 @@ function renderChatHead() {
       statusEl.hidden = false;
     }
   } else if (type === 'group') {
-    const groupPendingApr = (snapshot?.approvals || []).some(
-      (a) => a.status === 'pending' && a.threadId === item.id
-    );
+    const groupPendingApr = (snapshot?.approvals || []).some((a) => a.status === 'pending' && a.threadId === item.id);
     if (groupPendingApr) {
       statusEl.textContent = 'Needs your OK';
       statusEl.classList.add('attention');
@@ -337,7 +353,9 @@ function resolveComputerFrameUrl(bot) {
   if (!bot) return '';
   if (ui.miniCompFrames?.[bot.id]) return ui.miniCompFrames[bot.id];
   const signUrl = typeof withEmbedTokenUrl === 'function' ? withEmbedTokenUrl : withTokenUrl;
-  const pendingTko = (snapshot?.takeovers || []).find((tk) => tk.botId === bot.id && tk.status === 'pending' && tk.screenshotPath);
+  const pendingTko = (snapshot?.takeovers || []).find(
+    (tk) => tk.botId === bot.id && tk.status === 'pending' && tk.screenshotPath
+  );
   if (pendingTko?.screenshotPath) {
     return signUrl(`/api/artifact-embed?path=${encodeURIComponent(pendingTko.screenshotPath)}`);
   }
@@ -371,7 +389,9 @@ function isBotActivelyUsingComputer(bot, { activity = null, overrideMode = null 
     ...(bot.messages || []),
     ...(bot.subthreads || []).flatMap((st) => st.messages || []),
     ...getGroups().flatMap((g) => g.messages || [])
-  ].filter((m) => m?.role === 'activity' && m.activity?.state === 'working' && (!m.fromBotId || m.fromBotId === bot.id));
+  ].filter(
+    (m) => m?.role === 'activity' && m.activity?.state === 'working' && (!m.fromBotId || m.fromBotId === bot.id)
+  );
   return workingActs.some((m) =>
     (m.activity?.steps || []).some((s) => s && (s.kind === 'browser' || s.kind === 'command'))
   );
@@ -447,18 +467,25 @@ function renderActivityRow(m, { allowCompChip = true } = {}) {
   const open = ui.expandedAct.has(m.id);
   const cur = getSelected();
   const threadOverride = cur && cur.type !== 'group' ? cur.item.computerOverride : null;
-  const actBot = m.fromBotId ? getBot(m.fromBotId) : (cur?.bot || (cur?.type === 'bot' ? cur.item : null));
+  const actBot = m.fromBotId ? getBot(m.fromBotId) : cur?.bot || (cur?.type === 'bot' ? cur.item : null);
   const isGroupAct = cur?.type === 'group' && Boolean(actBot);
   const label = working
-    ? isGroupAct ? `${actBot.name} is working…` : 'Working…'
+    ? isGroupAct
+      ? `${actBot.name} is working…`
+      : 'Working…'
     : failed
-      ? isGroupAct ? `${actBot.name} stopped` : 'Stopped'
+      ? isGroupAct
+        ? `${actBot.name} stopped`
+        : 'Stopped'
       : isGroupAct
         ? `${actBot.name} · Done in ${durationText(act.startedAt || m.timestamp, act.finishedAt)}`
         : `Done in ${durationText(act.startedAt || m.timestamp, act.finishedAt)}`;
   const latest = steps.length ? steps[steps.length - 1].label : '';
   const showCompViewport = Boolean(
-    allowCompChip && working && actBot && isBotActivelyUsingComputer(actBot, { activity: act, overrideMode: threadOverride })
+    allowCompChip &&
+      working &&
+      actBot &&
+      isBotActivelyUsingComputer(actBot, { activity: act, overrideMode: threadOverride })
   );
   return `
     <div class="gb-activity-card ${working ? 'is-working' : ''}">
@@ -476,7 +503,14 @@ function renderActivityRow(m, { allowCompChip = true } = {}) {
               steps.length
                 ? steps
                     .map((s) => {
-                      const sIcon = s.kind === 'browser' ? 'globe' : s.kind === 'command' ? 'terminal' : s.kind === 'file' ? 'file' : 'dot';
+                      const sIcon =
+                        s.kind === 'browser'
+                          ? 'globe'
+                          : s.kind === 'command'
+                            ? 'terminal'
+                            : s.kind === 'file'
+                              ? 'file'
+                              : 'dot';
                       return `<div class="gb-act-step">${iconSvg(sIcon, sIcon === 'dot' ? 9 : 11)}<span>${esc(s.label)}</span></div>`;
                     })
                     .join('')
@@ -500,8 +534,12 @@ function renderApprovalCard(m) {
   const statusText = pending
     ? 'Needs your OK'
     : a.status === 'allowed'
-      ? a.decision === 'always' ? 'Always allowed' : 'Allowed'
-      : a.status === 'denied' ? 'Not allowed' : 'Expired';
+      ? a.decision === 'always'
+        ? 'Always allowed'
+        : 'Allowed'
+      : a.status === 'denied'
+        ? 'Not allowed'
+        : 'Expired';
 
   return `
     <div class="gb-approval-card ${a.status}">
@@ -568,9 +606,10 @@ function renderTakeoverCard(m) {
   const statusLabel = pending ? 'Waiting for you' : tk.status === 'dismissed' ? 'Dismissed' : 'Completed';
   const statusCls = pending ? 'pending' : tk.status === 'dismissed' ? 'denied' : 'allowed';
   const shotUrl = tk.screenshotPath
-    ? (typeof withEmbedTokenUrl === 'function' ? withEmbedTokenUrl : withTokenUrl)(`/api/artifact-embed?path=${encodeURIComponent(tk.screenshotPath)}`)
+    ? (typeof withEmbedTokenUrl === 'function' ? withEmbedTokenUrl : withTokenUrl)(
+        `/api/artifact-embed?path=${encodeURIComponent(tk.screenshotPath)}`
+      )
     : '';
-  const convId = tk.conversationId && !String(tk.conversationId).startsWith('dry_') ? tk.conversationId : '';
 
   return `
     <div class="gb-approval-card gb-takeover-card ${statusCls}">
@@ -619,7 +658,10 @@ function renderQuestionCard(m) {
                 options.length
                   ? `<div class="gb-apr-actions">
                       ${options
-                        .map((opt) => `<button type="button" class="gb-btn gb-btn-sm" data-answer-q="${esc(q.id)}" data-q-val="${esc(opt)}">${esc(opt)}</button>`)
+                        .map(
+                          (opt) =>
+                            `<button type="button" class="gb-btn gb-btn-sm" data-answer-q="${esc(q.id)}" data-q-val="${esc(opt)}">${esc(opt)}</button>`
+                        )
                         .join('')}
                     </div>`
                   : ''
@@ -787,7 +829,9 @@ function runFindInChat(step = 0) {
     .filter(
       (m) =>
         (m.role === 'user' || m.role === 'bot' || m.role === 'assistant' || m.role === 'handoff') &&
-        String(m.text || '').toLowerCase().includes(q)
+        String(m.text || '')
+          .toLowerCase()
+          .includes(q)
     )
     .map((m) => m.id);
   ui.findMatches = matches;
@@ -802,7 +846,9 @@ function runFindInChat(step = 0) {
   if ($('chatFindCount')) $('chatFindCount').textContent = `${ui.findIdx + 1} of ${matches.length}`;
   renderTranscript();
   const targetId = matches[ui.findIdx];
-  $('transcriptInner')?.querySelector(`[data-msg-id="${CSS.escape(targetId)}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  $('transcriptInner')
+    ?.querySelector(`[data-msg-id="${CSS.escape(targetId)}"]`)
+    ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
 function scrollTranscriptToBottom(scrollEl = $('transcriptScroll')) {
@@ -872,7 +918,14 @@ function renderTranscript(forceScroll = false) {
     tkoSnap.map((t) => [t.id, t.status, t.screenshotPath]),
     qSnap.map((q) => [q.id, q.status, q.answer]),
     rcptSnap.map((r) => [r.id, r.undone]),
-    relBots.map((b) => [b.id, b.status, b.statusText, b.computer?.mode, b.computer?.currentUrl, b.computer?.lastScreenPath]),
+    relBots.map((b) => [
+      b.id,
+      b.status,
+      b.statusText,
+      b.computer?.mode,
+      b.computer?.currentUrl,
+      b.computer?.lastScreenPath
+    ]),
     item.computerOverride || '',
     [...ui.expandedAct],
     anchor,
@@ -893,7 +946,11 @@ function renderTranscript(forceScroll = false) {
     if (anchor.afterMsgId) {
       const foundIdx = msgs.findIndex((m) => m.id === anchor.afterMsgId);
       if (foundIdx >= 0 && foundIdx < msgs.length - 1) dividerIdx = foundIdx + 1;
-    } else if (typeof anchor.fallbackIndex === 'number' && anchor.fallbackIndex > 0 && anchor.fallbackIndex < msgs.length) {
+    } else if (
+      typeof anchor.fallbackIndex === 'number' &&
+      anchor.fallbackIndex > 0 &&
+      anchor.fallbackIndex < msgs.length
+    ) {
       dividerIdx = anchor.fallbackIndex;
     }
   }
@@ -942,17 +999,35 @@ function renderTranscript(forceScroll = false) {
       html += renderActivityRow(m, { allowCompChip: latestWorkingActByBot.get(bKey) === m.id });
       continue;
     }
-    if (m.role === 'approval') { html += renderApprovalCard(m); continue; }
-    if (m.role === 'takeover') { html += renderTakeoverCard(m); continue; }
-    if (m.role === 'question') { html += renderQuestionCard(m); continue; }
-    if (m.role === 'task_link') { html += renderTaskLinkCard(m); continue; }
-    if (m.role === 'receipt') { html += renderReceiptCard(m); continue; }
+    if (m.role === 'approval') {
+      html += renderApprovalCard(m);
+      continue;
+    }
+    if (m.role === 'takeover') {
+      html += renderTakeoverCard(m);
+      continue;
+    }
+    if (m.role === 'question') {
+      html += renderQuestionCard(m);
+      continue;
+    }
+    if (m.role === 'task_link') {
+      html += renderTaskLinkCard(m);
+      continue;
+    }
+    if (m.role === 'receipt') {
+      html += renderReceiptCard(m);
+      continue;
+    }
     if (m.role === 'handoff') {
       const batch = [m];
       while (idx + 1 < msgs.length) {
         const nxt = msgs[idx + 1];
         if (!nxt || idx + 1 === dividerIdx) break;
-        if (isSilentHandoffDoneActivity(nxt, idx + 1)) { idx++; continue; }
+        if (isSilentHandoffDoneActivity(nxt, idx + 1)) {
+          idx++;
+          continue;
+        }
         if (nxt.role !== 'handoff') break;
         const ndk = nxt.timestamp ? new Date(nxt.timestamp).toDateString() : '';
         if (ndk && ndk !== lastDay) break;
@@ -974,7 +1049,10 @@ function renderTranscript(forceScroll = false) {
     const prev = idx > 0 ? msgs[idx - 1] : null;
     const next = idx < msgs.length - 1 ? msgs[idx + 1] : null;
     const samePrev = !newDay && idx !== dividerIdx && isTextMsg(prev) && senderKey(prev) === senderKey(m);
-    const sameNext = isTextMsg(next) && senderKey(next) === senderKey(m) && (!next.timestamp || new Date(next.timestamp).toDateString() === dk);
+    const sameNext =
+      isTextMsg(next) &&
+      senderKey(next) === senderKey(m) &&
+      (!next.timestamp || new Date(next.timestamp).toDateString() === dk);
 
     const isUser = m.role === 'user';
     const sender = !isUser ? getBot(m.fromBotId) || ownerBot : null;
@@ -993,7 +1071,10 @@ function renderTranscript(forceScroll = false) {
           ${
             reactions.length
               ? `<div class="gb-reactions">${reactions
-                  .map((em) => `<button type="button" class="gb-react-pill" data-react-msg="${esc(m.id)}" data-emoji="${esc(em)}" aria-label="Toggle ${esc(em)} reaction">${esc(em)}</button>`)
+                  .map(
+                    (em) =>
+                      `<button type="button" class="gb-react-pill" data-react-msg="${esc(m.id)}" data-emoji="${esc(em)}" aria-label="Toggle ${esc(em)} reaction">${esc(em)}</button>`
+                  )
                   .join('')}</div>`
               : ''
           }
@@ -1092,9 +1173,7 @@ function isThreadWorkingNow(cur = getSelected()) {
 function isThreadBusy(cur = getSelected()) {
   if (!cur) return false;
   if (cur.type === 'group') {
-    const groupApr = (snapshot?.approvals || []).some(
-      (a) => a.status === 'pending' && a.threadId === cur.item.id
-    );
+    const groupApr = (snapshot?.approvals || []).some((a) => a.status === 'pending' && a.threadId === cur.item.id);
     return groupApr || isThreadWorkingNow(cur);
   }
   if (cur.type === 'subthread') {
@@ -1118,7 +1197,11 @@ function renderComposerQueue() {
   const cur = getSelected();
   if (!el || !cur) return;
   const list = ui.chatQueue?.[cur.item.id] || [];
-  if (!list.length) { el.hidden = true; el.innerHTML = ''; return; }
+  if (!list.length) {
+    el.hidden = true;
+    el.innerHTML = '';
+    return;
+  }
   el.hidden = false;
   el.innerHTML = list
     .map(
@@ -1142,31 +1225,47 @@ function updateMentions() {
   const skMatch = /^\/([a-z0-9_-]*)$/i.exec(before);
   if (skMatch && (snapshot?.skills || []).length) {
     const sq = skMatch[1].toLowerCase();
-    const skills = (snapshot.skills || []).filter((s) => !sq || s.slug.toLowerCase().includes(sq) || s.title.toLowerCase().includes(sq));
+    const skills = (snapshot.skills || []).filter(
+      (s) => !sq || s.slug.toLowerCase().includes(sq) || s.title.toLowerCase().includes(sq)
+    );
     if (skills.length) {
       ui.mentionItems = skills.map((s) => ({ kind: 'skill', skill: s }));
       ui.mentionIdx = 0;
       const el = $('mentionPicker');
       el.hidden = false;
       el.innerHTML = skills
-        .map((s, i) => `<button type="button" class="gb-picker-item ${i === 0 ? 'selected' : ''}" data-mention-i="${i}"><span style="font-weight:600">${esc(s.title)}</span><span style="color:var(--text-3);font-size:12px">/${esc(s.slug)}</span></button>`)
+        .map(
+          (s, i) =>
+            `<button type="button" class="gb-picker-item ${i === 0 ? 'selected' : ''}" data-mention-i="${i}"><span style="font-weight:600">${esc(s.title)}</span><span style="color:var(--text-3);font-size:12px">/${esc(s.slug)}</span></button>`
+        )
         .join('');
       return;
     }
   }
 
   const m = /(?:^|\s)@([a-z0-9_-]*)$/i.exec(before);
-  if (!m) { $('mentionPicker').hidden = true; ui.mentionItems = []; return; }
+  if (!m) {
+    $('mentionPicker').hidden = true;
+    ui.mentionItems = [];
+    return;
+  }
   const q = m[1].toLowerCase();
   const cur = getSelected();
-  const list = (cur?.type === 'group' ? cur.item.memberIds.map(getBot).filter(Boolean) : getBots().filter((b) => !b.hidden && b.id !== cur?.item?.id))
-    .filter((b) => !q || b.name.toLowerCase().includes(q) || b.id.toLowerCase().includes(q));
+  const list = (
+    cur?.type === 'group'
+      ? cur.item.memberIds.map(getBot).filter(Boolean)
+      : getBots().filter((b) => !b.hidden && b.id !== cur?.item?.id)
+  ).filter((b) => !q || b.name.toLowerCase().includes(q) || b.id.toLowerCase().includes(q));
   const items = [];
   if (cur?.type === 'group' && (!q || 'everyone'.startsWith(q))) {
     items.push({ kind: 'everyone' });
   }
   for (const b of list) items.push({ kind: 'bot', bot: b });
-  if (!items.length) { $('mentionPicker').hidden = true; ui.mentionItems = []; return; }
+  if (!items.length) {
+    $('mentionPicker').hidden = true;
+    ui.mentionItems = [];
+    return;
+  }
   ui.mentionItems = items;
   ui.mentionIdx = 0;
   const el = $('mentionPicker');
@@ -1277,7 +1376,14 @@ async function sendText(rawText, { forceNow = false } = {}) {
   const hubConversationId = window.sidecar?.conversationId || null;
   ui.sending = true;
   try {
-    await api('/api/chat/send', { threadId: targetThreadId, text, replyToId, skillSlug, modelOverride, hubConversationId });
+    await api('/api/chat/send', {
+      threadId: targetThreadId,
+      text,
+      replyToId,
+      skillSlug,
+      modelOverride,
+      hubConversationId
+    });
     renderTranscript(true);
   } catch (err) {
     $('composerInput').value = text;

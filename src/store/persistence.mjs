@@ -3,23 +3,13 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { randomBytes } from 'node:crypto';
-import {
-  BOT_COLORS,
-  BOT_MASCOTS,
-  COMPUTER_MODES,
-  DEFAULT_TOOLS,
-  SCHEMA_VERSION
-} from '../core/constants.mjs';
+import { BOT_COLORS, BOT_MASCOTS, COMPUTER_MODES, DEFAULT_TOOLS, SCHEMA_VERSION } from '../core/constants.mjs';
 import { getStatePath } from '../core/paths.mjs';
-import { cleanReplyText, newWebhookKey, nowIso, shortId, toStringList } from '../core/utils.mjs';
+import { cleanReplyText, newWebhookKey, nowIso, shortId, sleepSync, toStringList } from '../core/utils.mjs';
 import { normalizeMountedDirs } from './computer.mjs';
 
 const LOCK_STALE_MS = 10_000;
 const LOCK_WAIT_MS = 12_000;
-
-function sleepSync(ms) {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-}
 
 export function defaultSettings() {
   return {
@@ -244,7 +234,9 @@ export function normalizeState(state) {
     .map((s, idx) => ({
       id: String(s.id || shortId('sec')),
       name: String(s.name).trim().slice(0, 40),
-      instructions: String(s.instructions || '').trim().slice(0, 2000),
+      instructions: String(s.instructions || '')
+        .trim()
+        .slice(0, 2000),
       leadBotId: s.leadBotId ? String(s.leadBotId) : null,
       memories: Array.isArray(s.memories) ? s.memories : [],
       collapsed: Boolean(s.collapsed),
@@ -312,7 +304,9 @@ export function normalizeState(state) {
       b.onboardingDismissed = Boolean(b.instructions) || (b.messages || []).some((m) => m.role === 'user');
     }
     if (!Array.isArray(b.library)) b.library = [];
-    b.library = b.library.filter((it) => it && it.kind !== 'link' && Boolean(it.path) && !/^https?:\/\//i.test(String(it.path)));
+    b.library = b.library.filter(
+      (it) => it && it.kind !== 'link' && Boolean(it.path) && !/^https?:\/\//i.test(String(it.path))
+    );
     if (!Array.isArray(b.memories)) b.memories = [];
     for (const m of b.memories) {
       if (m.enabled === undefined) m.enabled = true;
@@ -354,7 +348,10 @@ export function normalizeState(state) {
     for (const st of b.subthreads) {
       if (!st.id) st.id = shortId('sub');
       st.botId = b.id;
-      st.title = String(st.title || 'Topic').trim().slice(0, 60) || 'Topic';
+      st.title =
+        String(st.title || 'Topic')
+          .trim()
+          .slice(0, 60) || 'Topic';
       if (!['topic', 'task'].includes(st.kind)) st.kind = 'topic';
       if (!Array.isArray(st.messages)) st.messages = [];
       if (typeof st.unreadCount !== 'number') st.unreadCount = 0;

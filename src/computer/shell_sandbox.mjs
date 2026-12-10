@@ -8,7 +8,7 @@ import { existsSync, lstatSync, mkdirSync, realpathSync, statSync } from 'node:f
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import loadStudioConfig from '../../studio.config.mjs';
-import { getBotComputerDir, getSharedComputerDir, isDryRun } from '../core/paths.mjs';
+import { isDryRun } from '../core/paths.mjs';
 import {
   ensureBotComputerDirs,
   expandHostDirInput,
@@ -107,8 +107,12 @@ export function escapeSbplString(str) {
 }
 
 function compareMountDepth(aPath, bPath) {
-  const aDepth = String(aPath || '').split('/').filter(Boolean).length;
-  const bDepth = String(bPath || '').split('/').filter(Boolean).length;
+  const aDepth = String(aPath || '')
+    .split('/')
+    .filter(Boolean).length;
+  const bDepth = String(bPath || '')
+    .split('/')
+    .filter(Boolean).length;
   return aDepth - bDepth || aPath.length - bPath.length || aPath.localeCompare(bPath);
 }
 
@@ -138,7 +142,11 @@ function resolveExecutable(candidates = []) {
 
 export function detectSandboxBackend({ platform = process.platform } = {}) {
   if (platform === 'darwin') {
-    const bin = resolveExecutable([process.env.GRAVITYBOT_SANDBOX_EXEC_PATH?.trim(), '/usr/bin/sandbox-exec', 'sandbox-exec']);
+    const bin = resolveExecutable([
+      process.env.GRAVITYBOT_SANDBOX_EXEC_PATH?.trim(),
+      '/usr/bin/sandbox-exec',
+      'sandbox-exec'
+    ]);
     if (bin) {
       return { platform, backend: 'macos-seatbelt', binary: bin, enforcedOsBoundary: true };
     }
@@ -193,7 +201,9 @@ export function buildSanitizedEnv({
 
   const extraBinDirs = [];
   for (const m of extraMounts || []) {
-    const raw = String(m?.path || '').trim().replace(/[\\/]+$/, '');
+    const raw = String(m?.path || '')
+      .trim()
+      .replace(/[\\/]+$/, '');
     if (raw && (raw.endsWith('/bin') || raw.endsWith('\\bin'))) {
       extraBinDirs.push(safeRealpath(raw));
     }
@@ -268,7 +278,9 @@ export function buildMacosSeatbeltProfile({
   const nodePrefixDir = dirname(nodeBinDir);
   const isTooBroad = (p) => {
     const norm = String(p || '').replace(/\/+$/, '') || '/';
-    return norm === '/' || norm === '/Users' || norm === '/home' || norm === userHome || userHome.startsWith(`${norm}/`);
+    return (
+      norm === '/' || norm === '/Users' || norm === '/home' || norm === userHome || userHome.startsWith(`${norm}/`)
+    );
   };
   const safeNodePath = !isTooBroad(nodePrefixDir) ? nodePrefixDir : !isTooBroad(nodeBinDir) ? nodeBinDir : null;
 
@@ -500,7 +512,14 @@ export function buildSandboxSpawnSpec({
   const realCwd = safeRealpath(cwd || botRoot);
 
   if (info.backend === 'macos-seatbelt') {
-    const profile = buildMacosSeatbeltProfile({ botRoot, sharedRoot, sandboxTmpDir, allowNetwork, readOnly, extraMounts });
+    const profile = buildMacosSeatbeltProfile({
+      botRoot,
+      sharedRoot,
+      sandboxTmpDir,
+      allowNetwork,
+      readOnly,
+      extraMounts
+    });
     return {
       backend: info.backend,
       enforcedOsBoundary: true,
@@ -512,7 +531,16 @@ export function buildSandboxSpawnSpec({
   }
 
   if (info.backend === 'linux-bwrap') {
-    const args = buildLinuxBwrapArgs({ command, botRoot, sharedRoot, sandboxTmpDir, cwd: realCwd, allowNetwork, readOnly, extraMounts });
+    const args = buildLinuxBwrapArgs({
+      command,
+      botRoot,
+      sharedRoot,
+      sandboxTmpDir,
+      cwd: realCwd,
+      allowNetwork,
+      readOnly,
+      extraMounts
+    });
     return {
       backend: info.backend,
       enforcedOsBoundary: true,
@@ -537,9 +565,7 @@ export function buildSandboxSpawnSpec({
   if (info.backend === 'windows-restricted') {
     const lowerBin = String(info.binary || '').toLowerCase();
     const isCmd = lowerBin.endsWith('cmd.exe');
-    const args = isCmd
-      ? ['/d', '/s', '/c', command]
-      : ['-NoProfile', '-NonInteractive', '-Command', command];
+    const args = isCmd ? ['/d', '/s', '/c', command] : ['-NoProfile', '-NonInteractive', '-Command', command];
     return {
       backend: info.backend,
       enforcedOsBoundary: false,

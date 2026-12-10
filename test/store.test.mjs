@@ -76,10 +76,7 @@ test('starts clean with schema v5, fast hydrogen-medium default model, and studi
   assert.match(md, /bot_section_upsert/);
 
   // Path traversal Bot IDs are rejected in upsertBot and ignored in syncAllBotAgents
-  assert.throws(
-    () => upsertBot({ id: 'bot-/../../escaped-rules', name: 'Evil' }),
-    /Invalid Bot ID/
-  );
+  assert.throws(() => upsertBot({ id: 'bot-/../../escaped-rules', name: 'Evil' }), /Invalid Bot ID/);
   const tamperedFiles = syncAllBotAgents({
     ...s2,
     bots: [...s2.bots, { id: 'bot-/../../escaped-agent', name: 'Tampered', instructions: 'evil' }]
@@ -99,7 +96,10 @@ test('sections CRUD: create, rename, collapse, reorder, assign Bots, and delete 
   assert.equal(renamed.collapsed, true);
 
   const { result: reordered } = reorderSections([secOps.id, secEng.id]);
-  assert.deepEqual(reordered.map((s) => s.id), [secOps.id, secEng.id]);
+  assert.deepEqual(
+    reordered.map((s) => s.id),
+    [secOps.id, secEng.id]
+  );
 
   // Assign Bot to section & pin/edit Bot
   const { result: updated } = upsertBot({
@@ -126,9 +126,20 @@ test('sections CRUD: create, rename, collapse, reorder, assign Bots, and delete 
 test('bot lifecycle: duplicate, reset, skills, and group chats (2–6 members)', () => {
   const { result: b1 } = upsertBot({ name: 'Scout', mascot: 'nova', color: '#10B981' });
   addBotMemory(b1.id, { category: 'rule', content: 'Always cite file paths', pinned: true });
-  upsertRoutine({ name: 'Morning brief', botId: b1.id, prompt: 'Summarize updates', cronExpression: '0 9 * * 1-5', enabled: false });
+  upsertRoutine({
+    name: 'Morning brief',
+    botId: b1.id,
+    prompt: 'Summarize updates',
+    cronExpression: '0 9 * * 1-5',
+    enabled: false
+  });
 
-  const skill = saveSkillToDisk({ name: 'PR Checklist', description: 'Verify PR quality', steps: ['Read diff', 'Check tests'], assignToBotIds: [b1.id] });
+  const skill = saveSkillToDisk({
+    name: 'PR Checklist',
+    description: 'Verify PR quality',
+    steps: ['Read diff', 'Check tests'],
+    assignToBotIds: [b1.id]
+  });
   assert.equal(skill.slug, 'pr-checklist');
   assert.ok(findBot(loadState(), b1.id).skills.includes('pr-checklist'));
 
@@ -199,11 +210,13 @@ test('upsertBot sanitizes bot.color against CSS injection and bot.model against 
 
 test('parseConfiguredModels parses JSON/CSV overrides and listAvailableModels returns Antigravity catalog without CLI', () => {
   assert.deepEqual(
-    parseConfiguredModels(JSON.stringify([
-      { id: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)' },
-      { id: '--bad-flag', label: 'Flag Injection' },
-      'claude-opus-5-5-high'
-    ])),
+    parseConfiguredModels(
+      JSON.stringify([
+        { id: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)' },
+        { id: '--bad-flag', label: 'Flag Injection' },
+        'claude-opus-5-5-high'
+      ])
+    ),
     [
       { id: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)' },
       { id: 'claude-opus-5-5-high', label: 'claude-opus-5-5-high' }

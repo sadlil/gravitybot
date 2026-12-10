@@ -25,8 +25,7 @@ const MAX_SAVED_SCREENS = 16;
 
 const AUTH_WALL_HOST_RE =
   /(?:^|\.)(?:accounts\.google\.com|myaccount\.google\.com|login\.microsoftonline\.com|appleid\.apple\.com|okta\.com|auth0\.com)(?:$|:|\/)/i;
-const PAYMENT_WALL_HOST_RE =
-  /(?:^|\.)(?:checkout\.stripe\.com|paypal\.com|pay\.google\.com|adyen\.com)(?:$|:|\/)/i;
+const PAYMENT_WALL_HOST_RE = /(?:^|\.)(?:checkout\.stripe\.com|paypal\.com|pay\.google\.com|adyen\.com)(?:$|:|\/)/i;
 
 const CHROME_CANDIDATES = {
   darwin: [
@@ -60,12 +59,7 @@ export function findChromeBinary() {
   return null;
 }
 
-const BLOCKED_METADATA_HOSTS = new Set([
-  'metadata.google.internal',
-  'metadata.goog',
-  'metadata',
-  'instance-data'
-]);
+const BLOCKED_METADATA_HOSTS = new Set(['metadata.google.internal', 'metadata.goog', 'metadata', 'instance-data']);
 
 function isBlockedIpv4(ip, { allowLoopback = false } = {}) {
   const parts = ip.split('.').map((n) => Number(n));
@@ -136,7 +130,11 @@ function getBlockedLoopbackPorts(extraPorts = []) {
 }
 
 function isLoopbackHost(host) {
-  const h = String(host || '').trim().toLowerCase().replace(/^\[|\]$/g, '').split('%')[0];
+  const h = String(host || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^\[|\]$/g, '')
+    .split('%')[0];
   if (!h) return false;
   if (h === 'localhost' || h.endsWith('.localhost')) return true;
   if (h.startsWith('127.')) return true;
@@ -253,7 +251,9 @@ export async function assertSafeResolvedHost(
   for (const rec of records) {
     if (isBlockedIpAddress(rec.address, { allowLoopback: effectiveAllowLoopback })) {
       safeDnsCache.delete(cacheKey);
-      throw new Error(`Resolved address "${rec.address}" for "${host}" is in a blocked private/loopback/metadata range.`);
+      throw new Error(
+        `Resolved address "${rec.address}" for "${host}" is in a blocked private/loopback/metadata range.`
+      );
     }
   }
 
@@ -381,7 +381,9 @@ class CdpConnection {
     await new Promise((resolvePromise, rejectPromise) => {
       const ws = new WebSocket(this.wsUrl);
       const timer = setTimeout(() => {
-        try { ws.close(); } catch {}
+        try {
+          ws.close();
+        } catch {}
         rejectPromise(new Error('Timed out connecting to Chrome DevTools WebSocket.'));
       }, timeoutMs);
 
@@ -405,7 +407,9 @@ class CdpConnection {
             else entry.resolve(msg.result || {});
           } else if (msg.method && this.eventHandlers.has(msg.method)) {
             for (const fn of this.eventHandlers.get(msg.method)) {
-              try { fn(msg.params || {}, msg.sessionId || null); } catch {}
+              try {
+                fn(msg.params || {}, msg.sessionId || null);
+              } catch {}
             }
           }
         } catch {
@@ -441,7 +445,9 @@ class CdpConnection {
 
   close() {
     if (this.ws) {
-      try { this.ws.close(); } catch {}
+      try {
+        this.ws.close();
+      } catch {}
       this.ws = null;
     }
   }
@@ -521,7 +527,9 @@ class BotBrowserSession {
     await this.stop();
     const binary = findChromeBinary();
     if (!binary) {
-      throw new Error('Google Chrome or Chromium was not found on this machine. Install Chrome or set GRAVITYBOT_CHROME_PATH.');
+      throw new Error(
+        'Google Chrome or Chromium was not found on this machine. Install Chrome or set GRAVITYBOT_CHROME_PATH.'
+      );
     }
 
     const { botRoot } = ensureBotComputerDirs(this.botId);
@@ -531,7 +539,9 @@ class BotBrowserSession {
     mkdirSync(downloadsDir, { recursive: true });
     // Remove stale SingletonLock if a previous process crashed
     for (const lockName of ['SingletonLock', 'SingletonCookie', 'SingletonSocket']) {
-      try { rmSync(join(profileDir, lockName), { force: true }); } catch {}
+      try {
+        rmSync(join(profileDir, lockName), { force: true });
+      } catch {}
     }
 
     const cleanUa =
@@ -572,7 +582,9 @@ class BotBrowserSession {
         if (settled) return;
         settled = true;
         cleanupStderr();
-        try { child.kill('SIGKILL'); } catch {}
+        try {
+          child.kill('SIGKILL');
+        } catch {}
         if (this.proc === child) {
           this.proc = null;
           this.port = 0;
@@ -597,7 +609,9 @@ class BotBrowserSession {
           this.port = 0;
           this.browserWsUrl = '';
           if (this.cdp) {
-            try { this.cdp.close(); } catch {}
+            try {
+              this.cdp.close();
+            } catch {}
             this.cdp = null;
           }
         }
@@ -642,7 +656,9 @@ class BotBrowserSession {
   async _attachActivePage(downloadsDir = null) {
     let pages = await this._listPages();
     if (!pages.length) {
-      const created = await fetch(`http://127.0.0.1:${this.port}/json/new?about:blank`, { method: 'PUT' }).then((r) => r.json());
+      const created = await fetch(`http://127.0.0.1:${this.port}/json/new?about:blank`, { method: 'PUT' }).then((r) =>
+        r.json()
+      );
       pages = created?.webSocketDebuggerUrl ? [created] : await this._listPages();
     }
     const chosen = pages.find((p) => p.id === this.activeTargetId) || pages[0];
@@ -684,7 +700,9 @@ class BotBrowserSession {
         });
         await this.cdp?.send('Fetch.continueRequest', { requestId }, 12000, sessionId).catch(() => {});
       } catch {
-        await this.cdp?.send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' }, 12000, sessionId).catch(() => {});
+        await this.cdp
+          ?.send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' }, 12000, sessionId)
+          .catch(() => {});
       }
     });
     this.cdp.onEvent('Target.attachedToTarget', async (params) => {
@@ -790,8 +808,30 @@ class BotBrowserSession {
         title: this.lastTitle || 'Dry Run Page',
         text: `Dry-run page content for ${curUrl}`,
         elements: [
-          { ref: 1, tag: 'input', type: 'search', role: 'searchbox', label: 'Search', href: '', x: 320, y: 180, w: 280, h: 38 },
-          { ref: 2, tag: 'a', type: '', role: 'link', label: 'Example Result', href: 'https://example.com/result', x: 220, y: 260, w: 180, h: 26 }
+          {
+            ref: 1,
+            tag: 'input',
+            type: 'search',
+            role: 'searchbox',
+            label: 'Search',
+            href: '',
+            x: 320,
+            y: 180,
+            w: 280,
+            h: 38
+          },
+          {
+            ref: 2,
+            tag: 'a',
+            type: '',
+            role: 'link',
+            label: 'Example Result',
+            href: 'https://example.com/result',
+            x: 220,
+            y: 260,
+            w: 180,
+            h: 26
+          }
         ],
         screenshotPath: frame.path,
         takeoverNeeded: false
@@ -819,14 +859,19 @@ class BotBrowserSession {
     let takeoverKind = null;
     if (PAYMENT_WALL_HOST_RE.test(info.url)) takeoverKind = 'payment';
     else if (info.hasCaptcha) takeoverKind = 'captcha';
-    else if (AUTH_WALL_HOST_RE.test(info.url) || (info.hasPasswordField && /\b(?:login|signin|sign-in|auth|sso)\b/i.test(info.url))) {
+    else if (
+      AUTH_WALL_HOST_RE.test(info.url) ||
+      (info.hasPasswordField && /\b(?:login|signin|sign-in|auth|sso)\b/i.test(info.url))
+    ) {
       takeoverKind = 'signin';
     }
 
     let takeoverCard = null;
     if (takeoverKind) {
       let origin = info.url;
-      try { origin = new URL(info.url).origin; } catch {}
+      try {
+        origin = new URL(info.url).origin;
+      } catch {}
       takeoverCard = createTakeoverCard({
         botId: this.botId,
         threadId: threadId || null,
@@ -877,9 +922,7 @@ class BotBrowserSession {
       allowLoopback: this.allowLoopback,
       blockedPorts: this.port ? [this.port] : []
     };
-    const url = this.isDry()
-      ? validateBrowserUrl(rawUrl, ssrfOpts)
-      : await assertSafeResolvedHost(rawUrl, ssrfOpts);
+    const url = this.isDry() ? validateBrowserUrl(rawUrl, ssrfOpts) : await assertSafeResolvedHost(rawUrl, ssrfOpts);
     if (this.isDry()) {
       this.dryHistory = this.dryHistory.slice(0, this.dryIdx + 1);
       this.dryHistory.push(url);
@@ -897,7 +940,10 @@ class BotBrowserSession {
     if (typeof x === 'number' && typeof y === 'number' && Number.isFinite(x) && Number.isFinite(y)) {
       return { x: Math.round(x), y: Math.round(y), label: `(${Math.round(x)}, ${Math.round(y)})` };
     }
-    const sel = ref !== undefined && ref !== null ? `[data-gb-ref="${String(ref).replace(/"/g, '')}"]` : String(selector || '').trim();
+    const sel =
+      ref !== undefined && ref !== null
+        ? `[data-gb-ref="${String(ref).replace(/"/g, '')}"]`
+        : String(selector || '').trim();
     if (!sel) throw new Error('Provide ref, selector, or x/y coordinates.');
 
     const res = await this.cdp.send('Runtime.evaluate', {
@@ -921,7 +967,11 @@ class BotBrowserSession {
 
   async click({ ref, selector, x, y, doubleClick = false } = {}, ctx = {}) {
     if (this.isDry()) {
-      return this.inspectPage({ saveScreenshot: true, label: `Clicked ${ref ? `ref=${ref}` : selector || `${x},${y}`}`, ...ctx });
+      return this.inspectPage({
+        saveScreenshot: true,
+        label: `Clicked ${ref ? `ref=${ref}` : selector || `${x},${y}`}`,
+        ...ctx
+      });
     }
     await this.ensureStarted();
     const pt = await this._resolveTargetCenter({ ref, selector, x, y });
@@ -943,8 +993,20 @@ class BotBrowserSession {
       clickCount: 1
     });
     if (doubleClick) {
-      await this.cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: pt.x, y: pt.y, button: 'left', clickCount: 2 });
-      await this.cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: pt.x, y: pt.y, button: 'left', clickCount: 2 });
+      await this.cdp.send('Input.dispatchMouseEvent', {
+        type: 'mousePressed',
+        x: pt.x,
+        y: pt.y,
+        button: 'left',
+        clickCount: 2
+      });
+      await this.cdp.send('Input.dispatchMouseEvent', {
+        type: 'mouseReleased',
+        x: pt.x,
+        y: pt.y,
+        button: 'left',
+        clickCount: 2
+      });
     }
     await this._waitForSettle(1800);
     return this.inspectPage({ saveScreenshot: true, label: `Clicked ${pt.label || ''}`.trim(), ...ctx });
@@ -958,10 +1020,23 @@ class BotBrowserSession {
     await this.ensureStarted();
     if (ref !== undefined || selector) {
       const pt = await this._resolveTargetCenter({ ref, selector });
-      await this.cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: pt.x, y: pt.y, button: 'left', clickCount: 1 });
-      await this.cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: pt.x, y: pt.y, button: 'left', clickCount: 1 });
+      await this.cdp.send('Input.dispatchMouseEvent', {
+        type: 'mousePressed',
+        x: pt.x,
+        y: pt.y,
+        button: 'left',
+        clickCount: 1
+      });
+      await this.cdp.send('Input.dispatchMouseEvent', {
+        type: 'mouseReleased',
+        x: pt.x,
+        y: pt.y,
+        button: 'left',
+        clickCount: 1
+      });
       if (clear) {
-        const sel = ref !== undefined && ref !== null ? `[data-gb-ref="${String(ref).replace(/"/g, '')}"]` : String(selector);
+        const sel =
+          ref !== undefined && ref !== null ? `[data-gb-ref="${String(ref).replace(/"/g, '')}"]` : String(selector);
         await this.cdp.send('Runtime.evaluate', {
           expression: `(() => {
             const el = document.querySelector(${JSON.stringify(sel)});
@@ -1010,7 +1085,12 @@ class BotBrowserSession {
     if (spec.text) {
       await this.cdp.send('Input.dispatchKeyEvent', { type: 'char', text: spec.text, key: spec.key });
     }
-    await this.cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: spec.key, code: spec.code, windowsVirtualKeyCode: spec.windowsVirtualKeyCode });
+    await this.cdp.send('Input.dispatchKeyEvent', {
+      type: 'keyUp',
+      key: spec.key,
+      code: spec.code,
+      windowsVirtualKeyCode: spec.windowsVirtualKeyCode
+    });
     if (skipInspect) return { ok: true };
     await this._waitForSettle(1000);
     return this.inspectPage({ saveScreenshot: true, label: `Pressed ${key}`, ...ctx });
@@ -1069,8 +1149,22 @@ class BotBrowserSession {
       const x = Math.max(0, Math.min(VIEWPORT_WIDTH - 1, Math.round(Number(input.x) || 0)));
       const y = Math.max(0, Math.min(VIEWPORT_HEIGHT - 1, Math.round(Number(input.y) || 0)));
       await this.cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
-      await this.cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
-      await this.cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 });
+      await this.cdp.send('Input.dispatchMouseEvent', {
+        type: 'mousePressed',
+        x,
+        y,
+        button: 'left',
+        buttons: 1,
+        clickCount: 1
+      });
+      await this.cdp.send('Input.dispatchMouseEvent', {
+        type: 'mouseReleased',
+        x,
+        y,
+        button: 'left',
+        buttons: 0,
+        clickCount: 1
+      });
       if (kind === 'dblclick') {
         await this.cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 2 });
         await this.cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 2 });
@@ -1107,7 +1201,10 @@ class BotBrowserSession {
       if (meta?.result?.value?.title !== undefined) this.lastTitle = meta.result.value.title;
     } catch {}
 
-    const frame = await this.captureAndPersist({ saveToDisk: Boolean(input.persistFrame), label: 'Interactive session' });
+    const frame = await this.captureAndPersist({
+      saveToDisk: Boolean(input.persistFrame),
+      label: 'Interactive session'
+    });
     return {
       ok: true,
       url: this.lastUrl,
@@ -1145,7 +1242,9 @@ class BotBrowserSession {
       return url === 'about:blank' ? this.inspectPage(ctx) : this.navigate(url, ctx);
     }
     await this.ensureStarted();
-    const created = await fetch(`http://127.0.0.1:${this.port}/json/new?${encodeURIComponent(url)}`, { method: 'PUT' }).then((r) => r.json());
+    const created = await fetch(`http://127.0.0.1:${this.port}/json/new?${encodeURIComponent(url)}`, {
+      method: 'PUT'
+    }).then((r) => r.json());
     if (created?.id) {
       this.activeTargetId = created.id;
       await this._attachActivePage();
@@ -1192,10 +1291,14 @@ class BotBrowserSession {
       this.proc = null;
       this.port = 0;
       this.browserWsUrl = '';
-      try { p.kill('SIGTERM'); } catch {}
+      try {
+        p.kill('SIGTERM');
+      } catch {}
       await new Promise((resolvePromise) => {
         const t = setTimeout(() => {
-          try { p.kill('SIGKILL'); } catch {}
+          try {
+            p.kill('SIGKILL');
+          } catch {}
           resolvePromise();
         }, 1200);
         p.once('exit', () => {
@@ -1225,10 +1328,7 @@ const pendingCleanupPromises = new Set();
 
 export function flushPendingBrowserCleanups(timeoutMs = 1500) {
   if (pendingCleanupPromises.size === 0) return Promise.resolve();
-  return Promise.race([
-    Promise.allSettled([...pendingCleanupPromises]),
-    new Promise((r) => setTimeout(r, timeoutMs))
-  ]);
+  return Promise.race([Promise.allSettled([...pendingCleanupPromises]), new Promise((r) => setTimeout(r, timeoutMs))]);
 }
 
 export function trackBrowserCleanup(promise) {
@@ -1257,11 +1357,15 @@ export async function runBotBrowserAction(args = {}, options = {}) {
   const bot = findBot(state, args.botId);
   if (!bot) throw new Error(`Bot not found: ${args.botId || ''}`);
   if (bot.computer?.mode === 'off') {
-    throw new Error(`${bot.name}'s computer is turned off ("Chat only"). Switch "Works on" to Bot Computer or Browser & Drive first.`);
+    throw new Error(
+      `${bot.name}'s computer is turned off ("Chat only"). Switch "Works on" to Bot Computer or Browser & Drive first.`
+    );
   }
 
   const session = getBotBrowserSession(bot.id, options);
-  const action = String(args.action || 'snapshot').trim().toLowerCase();
+  const action = String(args.action || 'snapshot')
+    .trim()
+    .toLowerCase();
   const ctx = {
     conversationId: args.conversationId || options.conversationId || bot.activeConversationId || null,
     threadId: args.threadId || bot.id
@@ -1464,7 +1568,9 @@ export async function executeBotBrowserViaStudioOrLocal(args = {}, options = {})
 process.once('exit', () => {
   for (const s of sessions.values()) {
     if (s.proc && !s.proc.killed) {
-      try { s.proc.kill('SIGTERM'); } catch {}
+      try {
+        s.proc.kill('SIGTERM');
+      } catch {}
     }
   }
 });

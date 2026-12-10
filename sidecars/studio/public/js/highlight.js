@@ -74,9 +74,14 @@ const LANG_META = {
 };
 
 function detectCodeLang(extOrLang, fileName = '') {
-  const raw = String(extOrLang || '').trim().toLowerCase().replace(/^\./, '');
+  const raw = String(extOrLang || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^\./, '');
   if (raw && LANG_META[raw]) return { key: raw, ...LANG_META[raw] };
-  const base = String(fileName || '').trim().toLowerCase();
+  const base = String(fileName || '')
+    .trim()
+    .toLowerCase();
   if (base === 'dockerfile' || base.endsWith('.dockerfile')) return { key: 'dockerfile', ...LANG_META.dockerfile };
   if (base === 'makefile' || base === 'gnumakefile') return { key: 'makefile', ...LANG_META.makefile };
   const dot = base.lastIndexOf('.');
@@ -191,16 +196,12 @@ function highlightMarkdownSource(src) {
       if (/^\s*```/.test(line)) return `<span class="hl-kw">${hlEsc(line)}</span>`;
       if (/^\s*#{1,6}\s/.test(line)) return `<span class="hl-tag">${hlEsc(line)}</span>`;
       if (/^\s*>\s?/.test(line)) return `<span class="hl-com">${hlEsc(line)}</span>`;
-      return highlightWithRules(
-        line,
-        /(`[^`]+`)|(\*\*[^*]+\*\*)|(\[[^\]]+\]\([^)]+\))/g,
-        (m) => {
-          if (m[1]) return { cls: 'str' };
-          if (m[2]) return { cls: 'kw' };
-          if (m[3]) return { cls: 'fn' };
-          return null;
-        }
-      );
+      return highlightWithRules(line, /(`[^`]+`)|(\*\*[^*]+\*\*)|(\[[^\]]+\]\([^)]+\))/g, (m) => {
+        if (m[1]) return { cls: 'str' };
+        if (m[2]) return { cls: 'kw' };
+        if (m[3]) return { cls: 'fn' };
+        return null;
+      });
     })
     .join('\n');
 }
@@ -349,7 +350,9 @@ function parseDelimitedText(text, delimiter = ',', maxRows = 500) {
   let row = [];
   let cell = '';
   let inQuotes = false;
-  const src = String(text || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  const src = String(text || '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n');
   for (let i = 0; i < src.length; i++) {
     const ch = src[i];
     if (inQuotes) {
@@ -390,7 +393,8 @@ function parseDelimitedText(text, delimiter = ',', maxRows = 500) {
 }
 
 function renderJsonTreeNode(val, keyName = null, depth = 0) {
-  const keyHtml = keyName !== null ? `<span class="hl-prop">"${hlEsc(keyName)}"</span><span class="hl-punc">: </span>` : '';
+  const keyHtml =
+    keyName !== null ? `<span class="hl-prop">"${hlEsc(keyName)}"</span><span class="hl-punc">: </span>` : '';
   if (val === null) return `<div class="gb-jt-leaf">${keyHtml}<span class="hl-atom">null</span></div>`;
   const t = typeof val;
   if (t === 'boolean') return `<div class="gb-jt-leaf">${keyHtml}<span class="hl-atom">${val}</span></div>`;
@@ -404,11 +408,14 @@ function renderJsonTreeNode(val, keyName = null, depth = 0) {
     return `<div class="gb-jt-leaf">${keyHtml}<span class="hl-punc">${openBracket}${closeBracket}</span></div>`;
   }
   const openAttr = depth < 2 ? ' open' : '';
-  const summaryLabel = isArr ? `${entries.length} item${entries.length === 1 ? '' : 's'}` : `${entries.length} key${entries.length === 1 ? '' : 's'}`;
+  const summaryLabel = isArr
+    ? `${entries.length} item${entries.length === 1 ? '' : 's'}`
+    : `${entries.length} key${entries.length === 1 ? '' : 's'}`;
   const childrenHtml = entries
     .slice(0, 300)
     .map(([k, v]) => renderJsonTreeNode(v, isArr ? null : k, depth + 1))
     .join('');
-  const moreHtml = entries.length > 300 ? `<div class="gb-jt-leaf gb-jt-more">… ${entries.length - 300} more</div>` : '';
+  const moreHtml =
+    entries.length > 300 ? `<div class="gb-jt-leaf gb-jt-more">… ${entries.length - 300} more</div>` : '';
   return `<details class="gb-jt-node"${openAttr}><summary class="gb-jt-sum">${keyHtml}<span class="hl-punc">${openBracket}</span><span class="gb-jt-meta">${summaryLabel}</span><span class="hl-punc">${closeBracket}</span></summary><div class="gb-jt-children">${childrenHtml}${moreHtml}</div></details>`;
 }

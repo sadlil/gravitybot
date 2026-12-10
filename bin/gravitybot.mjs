@@ -1,7 +1,14 @@
 #!/usr/bin/env node
 // GravityBot CLI (`install`, `uninstall`, `sync-agents`, `status`, `run-routine`).
 
-import { getDataDir, getSkillsDir, loadState, mutateState, resolveStudioProjectId, STUDIO_PROJECT_NAME } from '../src/store/index.mjs';
+import {
+  getDataDir,
+  getSkillsDir,
+  loadState,
+  mutateState,
+  resolveStudioProjectId,
+  STUDIO_PROJECT_NAME
+} from '../src/store/index.mjs';
 import { installPlugin, uninstallPlugin } from '../src/core/installer.mjs';
 import { syncAllBotAgents } from '../src/runtime/agent_sync.mjs';
 
@@ -61,7 +68,9 @@ if (cmd === 'help' || cmd === '--help' || cmd === '-h') {
       console.log(`[gravitybot] Already installed in place at ${res.targetDir}`);
     } else {
       const verb = res.method === 'link' ? 'Linked' : res.replaced ? 'Updated' : 'Installed';
-      console.log(`[gravitybot] ${verb} GravityBot${res.version ? ` v${res.version}` : ''} -> ${res.targetDir} (${res.method})`);
+      console.log(
+        `[gravitybot] ${verb} GravityBot${res.version ? ` v${res.version}` : ''} -> ${res.targetDir} (${res.method})`
+      );
     }
     console.log('[gravitybot] Antigravity loads it automatically — open GravityBot from the sidebar or Aux Pane (+).');
   } catch (err) {

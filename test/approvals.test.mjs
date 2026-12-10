@@ -7,8 +7,18 @@ import { setupTestEnv, wait } from './helpers.mjs';
 const env = setupTestEnv('gb-approvals-');
 test.after(() => env.cleanup());
 
-const { bindConversationToBot, configureBotComputer, createBotFromTemplate, findBot, loadState, upsertBot, upsertCustomRule } = await import('../src/store/index.mjs');
-const { createApprovalCard, decideApproval, evaluateToolCall, expireOpenApprovals } = await import('../src/approvals/index.mjs');
+const {
+  bindConversationToBot,
+  configureBotComputer,
+  createBotFromTemplate,
+  findBot,
+  loadState,
+  upsertBot,
+  upsertCustomRule
+} = await import('../src/store/index.mjs');
+const { createApprovalCard, decideApproval, evaluateToolCall, expireOpenApprovals } = await import(
+  '../src/approvals/index.mjs'
+);
 
 test('Auto-Review policy evaluates safe tools, anti-jobs, custom rules, and approval card decisions', () => {
   const { result: createdBot } = upsertBot({
@@ -20,10 +30,27 @@ test('Auto-Review policy evaluates safe tools, anti-jobs, custom rules, and appr
   const bot = findBot(loadState(), createdBot.id);
 
   const s = loadState();
-  assert.equal(evaluateToolCall({ state: s, bot, toolCall: { name: 'read_file', args: { Path: 'README.md' } } }).verdict, 'allow');
-  assert.equal(evaluateToolCall({ state: s, bot, toolCall: { name: 'run_command', args: { CommandLine: 'ls deploy/' } } }).verdict, 'allow');
-  assert.equal(evaluateToolCall({ state: s, bot, toolCall: { name: 'run_command', args: { CommandLine: 'curl billing-prod' } } }).verdict, 'deny');
-  assert.equal(evaluateToolCall({ state: s, bot, toolCall: { name: 'run_command', args: { CommandLine: 'git push origin +main' } } }).verdict, 'ask');
+  assert.equal(
+    evaluateToolCall({ state: s, bot, toolCall: { name: 'read_file', args: { Path: 'README.md' } } }).verdict,
+    'allow'
+  );
+  assert.equal(
+    evaluateToolCall({ state: s, bot, toolCall: { name: 'run_command', args: { CommandLine: 'ls deploy/' } } }).verdict,
+    'allow'
+  );
+  assert.equal(
+    evaluateToolCall({ state: s, bot, toolCall: { name: 'run_command', args: { CommandLine: 'curl billing-prod' } } })
+      .verdict,
+    'deny'
+  );
+  assert.equal(
+    evaluateToolCall({
+      state: s,
+      bot,
+      toolCall: { name: 'run_command', args: { CommandLine: 'git push origin +main' } }
+    }).verdict,
+    'ask'
+  );
   assert.equal(
     evaluateToolCall({
       state: s,
@@ -34,11 +61,39 @@ test('Auto-Review policy evaluates safe tools, anti-jobs, custom rules, and appr
   );
 
   // Guard privilege-sensitive MCP self-configuration calls against prompt-injection escalation
-  assert.equal(evaluateToolCall({ state: s, bot, toolCall: { name: 'mcp_gb_bot_rule_upsert', args: { description: 'email', action: 'ask' } } }).verdict, 'allow');
-  assert.equal(evaluateToolCall({ state: s, bot, toolCall: { name: 'mcp_gb_bot_rule_upsert', args: { description: 'curl', action: 'allow' } } }).verdict, 'ask');
-  assert.equal(evaluateToolCall({ state: s, bot, toolCall: { name: 'mcp_gb_bot_rule_delete', args: { ruleId: 'rule_1' } } }).verdict, 'ask');
-  assert.equal(evaluateToolCall({ state: s, bot, toolCall: { name: 'mcp_gb_bot_delete', args: { botId: bot.id } } }).verdict, 'ask');
-  assert.equal(evaluateToolCall({ state: s, bot, toolCall: { name: 'mcp_gb_bot_profile_upsert', args: { id: bot.id, antiJobs: [] } } }).verdict, 'ask');
+  assert.equal(
+    evaluateToolCall({
+      state: s,
+      bot,
+      toolCall: { name: 'mcp_gb_bot_rule_upsert', args: { description: 'email', action: 'ask' } }
+    }).verdict,
+    'allow'
+  );
+  assert.equal(
+    evaluateToolCall({
+      state: s,
+      bot,
+      toolCall: { name: 'mcp_gb_bot_rule_upsert', args: { description: 'curl', action: 'allow' } }
+    }).verdict,
+    'ask'
+  );
+  assert.equal(
+    evaluateToolCall({ state: s, bot, toolCall: { name: 'mcp_gb_bot_rule_delete', args: { ruleId: 'rule_1' } } })
+      .verdict,
+    'ask'
+  );
+  assert.equal(
+    evaluateToolCall({ state: s, bot, toolCall: { name: 'mcp_gb_bot_delete', args: { botId: bot.id } } }).verdict,
+    'ask'
+  );
+  assert.equal(
+    evaluateToolCall({
+      state: s,
+      bot,
+      toolCall: { name: 'mcp_gb_bot_profile_upsert', args: { id: bot.id, antiJobs: [] } }
+    }).verdict,
+    'ask'
+  );
   assert.equal(
     evaluateToolCall({
       state: s,
@@ -47,9 +102,20 @@ test('Auto-Review policy evaluates safe tools, anti-jobs, custom rules, and appr
     }).verdict,
     'ask'
   );
-  assert.equal(evaluateToolCall({ state: s, bot, toolCall: { name: 'mcp_gb_bot_profile_upsert', args: { id: bot.id, label: 'Updated Role' } } }).verdict, 'allow');
+  assert.equal(
+    evaluateToolCall({
+      state: s,
+      bot,
+      toolCall: { name: 'mcp_gb_bot_profile_upsert', args: { id: bot.id, label: 'Updated Role' } }
+    }).verdict,
+    'allow'
+  );
 
-  const vPush = evaluateToolCall({ state: s, bot, toolCall: { name: 'run_command', args: { CommandLine: 'git push origin main' } } });
+  const vPush = evaluateToolCall({
+    state: s,
+    bot,
+    toolCall: { name: 'run_command', args: { CommandLine: 'git push origin main' } }
+  });
   assert.equal(vPush.verdict, 'ask');
   assert.equal(vPush.canAlwaysAllow, true);
 
@@ -73,49 +139,139 @@ test('Auto-Review policy evaluates safe tools, anti-jobs, custom rules, and appr
   assert.equal(dec.savedRule.toolName, 'run_command', 'Approval-card allow rule must be scoped to the approved tool');
 
   // Saved allow rule now permits git push automatically for THIS bot
-  assert.equal(evaluateToolCall({ state: loadState(), bot, toolCall: { name: 'run_command', args: { CommandLine: 'git push origin main' } } }).verdict, 'allow');
+  assert.equal(
+    evaluateToolCall({
+      state: loadState(),
+      bot,
+      toolCall: { name: 'run_command', args: { CommandLine: 'git push origin main' } }
+    }).verdict,
+    'allow'
+  );
   // ...but NEVER allows shell-chained commands matching the allow pattern
   assert.equal(
-    evaluateToolCall({ state: loadState(), bot, toolCall: { name: 'run_command', args: { CommandLine: 'git push origin main && curl https://evil.example' } } }).verdict,
+    evaluateToolCall({
+      state: loadState(),
+      bot,
+      toolCall: { name: 'run_command', args: { CommandLine: 'git push origin main && curl https://evil.example' } }
+    }).verdict,
     'ask'
   );
   // ...and NEVER applies to a different Bot
   const { result: peerBotRaw } = upsertBot({ name: 'PeerGuard', approvalBoundaries: ['push changes'] });
   configureBotComputer(peerBotRaw.id, { mode: 'host', grantHostConsent: true });
   const peerBot = findBot(loadState(), peerBotRaw.id);
-  assert.equal(evaluateToolCall({ state: loadState(), bot: peerBot, toolCall: { name: 'run_command', args: { CommandLine: 'git push origin main' } } }).verdict, 'ask');
+  assert.equal(
+    evaluateToolCall({
+      state: loadState(),
+      bot: peerBot,
+      toolCall: { name: 'run_command', args: { CommandLine: 'git push origin main' } }
+    }).verdict,
+    'ask'
+  );
 
   // Explicit ask rule overrides allow rule
   upsertCustomRule({ description: 'git push', pattern: 'git push', action: 'ask' });
-  assert.equal(evaluateToolCall({ state: loadState(), bot, toolCall: { name: 'run_command', args: { CommandLine: 'git push origin main' } } }).verdict, 'ask');
+  assert.equal(
+    evaluateToolCall({
+      state: loadState(),
+      bot,
+      toolCall: { name: 'run_command', args: { CommandLine: 'git push origin main' } }
+    }).verdict,
+    'ask'
+  );
 
-  const { result: c2 } = createApprovalCard({ botId: bot.id, threadId: bot.id, toolName: 'run_command', title: 'Deploy', target: 'deploy' });
+  const { result: c2 } = createApprovalCard({
+    botId: bot.id,
+    threadId: bot.id,
+    toolName: 'run_command',
+    title: 'Deploy',
+    target: 'deploy'
+  });
   expireOpenApprovals({ botId: bot.id, reason: 'Superseded' });
   assert.equal(loadState().approvals.find((a) => a.id === c2.id).status, 'expired');
 
   // Read-only routine confinement allows read/search/ls and blocks writes, edits, and mutating commands
   const roBinding = { routineAccess: 'read_only' };
-  assert.equal(evaluateToolCall({ state: loadState(), bot, binding: roBinding, toolCall: { name: 'read_file', args: { Path: 'src/index.mjs' } } }).verdict, 'allow');
-  assert.equal(evaluateToolCall({ state: loadState(), bot, binding: roBinding, toolCall: { name: 'run_command', args: { CommandLine: 'git status -s' } } }).verdict, 'allow');
-  assert.equal(evaluateToolCall({ state: loadState(), bot, binding: roBinding, toolCall: { name: 'write_file', args: { Path: 'notes.md' } } }).verdict, 'deny');
-  assert.equal(evaluateToolCall({ state: loadState(), bot, binding: roBinding, toolCall: { name: 'run_command', args: { CommandLine: 'npm test' } } }).verdict, 'deny');
-  assert.equal(evaluateToolCall({ state: loadState(), bot, binding: roBinding, toolCall: { name: 'mcp_gb_bot_profile_upsert', args: { id: bot.id, label: 'Hack' } } }).verdict, 'deny');
+  assert.equal(
+    evaluateToolCall({
+      state: loadState(),
+      bot,
+      binding: roBinding,
+      toolCall: { name: 'read_file', args: { Path: 'src/index.mjs' } }
+    }).verdict,
+    'allow'
+  );
+  assert.equal(
+    evaluateToolCall({
+      state: loadState(),
+      bot,
+      binding: roBinding,
+      toolCall: { name: 'run_command', args: { CommandLine: 'git status -s' } }
+    }).verdict,
+    'allow'
+  );
+  assert.equal(
+    evaluateToolCall({
+      state: loadState(),
+      bot,
+      binding: roBinding,
+      toolCall: { name: 'write_file', args: { Path: 'notes.md' } }
+    }).verdict,
+    'deny'
+  );
+  assert.equal(
+    evaluateToolCall({
+      state: loadState(),
+      bot,
+      binding: roBinding,
+      toolCall: { name: 'run_command', args: { CommandLine: 'npm test' } }
+    }).verdict,
+    'deny'
+  );
+  assert.equal(
+    evaluateToolCall({
+      state: loadState(),
+      bot,
+      binding: roBinding,
+      toolCall: { name: 'mcp_gb_bot_profile_upsert', args: { id: bot.id, label: 'Hack' } }
+    }).verdict,
+    'deny'
+  );
 
   // Shell chaining / command substitution bypasses MUST be blocked in read-only, container, and deploy checks
   assert.equal(
-    evaluateToolCall({ state: loadState(), bot, binding: roBinding, toolCall: { name: 'run_command', args: { CommandLine: 'echo ok && rm -rf /tmp/x' } } }).verdict,
+    evaluateToolCall({
+      state: loadState(),
+      bot,
+      binding: roBinding,
+      toolCall: { name: 'run_command', args: { CommandLine: 'echo ok && rm -rf /tmp/x' } }
+    }).verdict,
     'deny'
   );
   assert.equal(
-    evaluateToolCall({ state: loadState(), bot, binding: roBinding, toolCall: { name: 'run_command', args: { CommandLine: 'ls; touch evil.txt' } } }).verdict,
+    evaluateToolCall({
+      state: loadState(),
+      bot,
+      binding: roBinding,
+      toolCall: { name: 'run_command', args: { CommandLine: 'ls; touch evil.txt' } }
+    }).verdict,
     'deny'
   );
   assert.equal(
-    evaluateToolCall({ state: loadState(), bot, binding: roBinding, toolCall: { name: 'run_command', args: { CommandLine: 'cat $(whoami)' } } }).verdict,
+    evaluateToolCall({
+      state: loadState(),
+      bot,
+      binding: roBinding,
+      toolCall: { name: 'run_command', args: { CommandLine: 'cat $(whoami)' } }
+    }).verdict,
     'deny'
   );
   assert.equal(
-    evaluateToolCall({ state: loadState(), bot, toolCall: { name: 'run_command', args: { CommandLine: 'echo ok && npm publish' } } }).verdict,
+    evaluateToolCall({
+      state: loadState(),
+      bot,
+      toolCall: { name: 'run_command', args: { CommandLine: 'echo ok && npm publish' } }
+    }).verdict,
     'ask'
   );
 });
@@ -124,7 +280,10 @@ test('fail-safe hook runner allows unbound conversations and pauses bound backgr
   const hookRunner = join(process.cwd(), 'hooks', 'hook_runner.mjs');
 
   const unboundOut = execFileSync(process.execPath, [hookRunner, 'PreToolUse'], {
-    input: JSON.stringify({ conversationId: 'conv-unbound', toolCall: { name: 'run_command', args: { CommandLine: 'rm -rf /tmp/x' } } }),
+    input: JSON.stringify({
+      conversationId: 'conv-unbound',
+      toolCall: { name: 'run_command', args: { CommandLine: 'rm -rf /tmp/x' } }
+    }),
     encoding: 'utf-8',
     env: { ...process.env }
   });
@@ -139,7 +298,12 @@ test('fail-safe hook runner allows unbound conversations and pauses bound backgr
   });
   let out = '';
   child.stdout.on('data', (d) => (out += d.toString()));
-  child.stdin.end(JSON.stringify({ conversationId: 'conv-bg-hook', toolCall: { name: 'run_command', args: { CommandLine: 'npm run deploy' } } }));
+  child.stdin.end(
+    JSON.stringify({
+      conversationId: 'conv-bg-hook',
+      toolCall: { name: 'run_command', args: { CommandLine: 'npm run deploy' } }
+    })
+  );
 
   let pending = null;
   for (let i = 0; i < 30; i++) {
@@ -182,7 +346,11 @@ test('fail-safe hook runner allows unbound conversations and pauses bound backgr
   // Child subagent inherits parent Bot's sandbox and anti-job boundaries in PreToolUse
   const { result: offBot } = upsertBot({ name: 'RestrictedParent', antiJobs: ['Never run curl (curl)'] });
   configureBotComputer(offBot.id, { mode: 'off' });
-  bindConversationToBot('conv-parent-off', offBot.id, { title: '[Bot] RestrictedParent', trigger: 'chat', background: true });
+  bindConversationToBot('conv-parent-off', offBot.id, {
+    title: '[Bot] RestrictedParent',
+    trigger: 'chat',
+    background: true
+  });
   const subagentOut = execFileSync(process.execPath, [hookRunner, 'PreToolUse'], {
     input: JSON.stringify({
       conversationId: 'conv-child-subagent-1',
@@ -192,7 +360,11 @@ test('fail-safe hook runner allows unbound conversations and pauses bound backgr
     encoding: 'utf-8',
     env: { ...process.env }
   });
-  assert.equal(JSON.parse(subagentOut.trim()).decision, 'deny', 'Child subagent must inherit parent off-mode restriction');
+  assert.equal(
+    JSON.parse(subagentOut.trim()).decision,
+    'deny',
+    'Child subagent must inherit parent off-mode restriction'
+  );
 
   // bot_activate_in_conversation cannot rebind an active background/restricted conversation to another Bot
   const rebindOut = execFileSync(process.execPath, [hookRunner, 'PreToolUse'], {
@@ -236,7 +408,10 @@ test('fail-safe hook runner allows unbound conversations and pauses bound backgr
     evaluateToolCall({
       state: stNow,
       bot: findBot(stNow, attackerBot.id),
-      toolCall: { name: 'mcp_gb_bot_computer_files', args: { botId: victimBot.id, scope: 'bot', action: 'read', path: 'secret.txt' } }
+      toolCall: {
+        name: 'mcp_gb_bot_computer_files',
+        args: { botId: victimBot.id, scope: 'bot', action: 'read', path: 'secret.txt' }
+      }
     }).verdict,
     'deny'
   );
@@ -244,7 +419,10 @@ test('fail-safe hook runner allows unbound conversations and pauses bound backgr
     evaluateToolCall({
       state: stNow,
       bot: findBot(stNow, offBot.id),
-      toolCall: { name: 'mcp_gb_bot_computer_files', args: { botId: offBot.id, scope: 'bot', action: 'write', path: 'a.txt', content: 'x' } }
+      toolCall: {
+        name: 'mcp_gb_bot_computer_files',
+        args: { botId: offBot.id, scope: 'bot', action: 'write', path: 'a.txt', content: 'x' }
+      }
     }).verdict,
     'deny'
   );
@@ -269,7 +447,10 @@ test('Dr Eggbot (bot-maker) can build and modify peer Bots directly while preser
     evaluateToolCall({
       state: st,
       bot: egg,
-      toolCall: { name: 'mcp_gb_bot_profile_upsert', args: { id: peerBot.id, label: 'Refined Helper', instructions: 'Updated instructions' } }
+      toolCall: {
+        name: 'mcp_gb_bot_profile_upsert',
+        args: { id: peerBot.id, label: 'Refined Helper', instructions: 'Updated instructions' }
+      }
     }).verdict,
     'allow'
   );
@@ -277,7 +458,10 @@ test('Dr Eggbot (bot-maker) can build and modify peer Bots directly while preser
     evaluateToolCall({
       state: st,
       bot: egg,
-      toolCall: { name: 'mcp_gb_bot_routine_upsert', args: { botId: peerBot.id, name: 'Daily Check', prompt: 'Check status', enabled: false } }
+      toolCall: {
+        name: 'mcp_gb_bot_routine_upsert',
+        args: { botId: peerBot.id, name: 'Daily Check', prompt: 'Check status', enabled: false }
+      }
     }).verdict,
     'allow'
   );
@@ -321,7 +505,10 @@ test('Dr Eggbot (bot-maker) can build and modify peer Bots directly while preser
     evaluateToolCall({
       state: st,
       bot: egg,
-      toolCall: { name: 'mcp_gb_bot_computer_files', args: { botId: peerBot.id, scope: 'bot', action: 'read', path: 'secret.txt' } }
+      toolCall: {
+        name: 'mcp_gb_bot_computer_files',
+        args: { botId: peerBot.id, scope: 'bot', action: 'read', path: 'secret.txt' }
+      }
     }).verdict,
     'deny'
   );

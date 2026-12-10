@@ -89,7 +89,9 @@ export function upsertSection(input = {}) {
     let section = input.id ? findSection(state, input.id) : null;
 
     if (!section) {
-      const name = String(input.name || '').trim().slice(0, 40);
+      const name = String(input.name || '')
+        .trim()
+        .slice(0, 40);
       if (!name) throw new Error('Section name is required.');
       if (state.sections.length >= MAX_SECTIONS) {
         throw new Error(`You can create up to ${MAX_SECTIONS} sections.`);
@@ -100,7 +102,9 @@ export function upsertSection(input = {}) {
       section = {
         id: shortId('sec'),
         name,
-        instructions: String(input.instructions || '').trim().slice(0, 2000),
+        instructions: String(input.instructions || '')
+          .trim()
+          .slice(0, 2000),
         leadBotId: input.leadBotId ? findBot(state, input.leadBotId)?.id || null : null,
         memories: [],
         collapsed: Boolean(input.collapsed),
@@ -113,12 +117,16 @@ export function upsertSection(input = {}) {
     }
 
     if (input.name !== undefined) {
-      const name = String(input.name || '').trim().slice(0, 40);
+      const name = String(input.name || '')
+        .trim()
+        .slice(0, 40);
       if (!name) throw new Error('Section name cannot be empty.');
       section.name = name;
     }
     if (input.instructions !== undefined) {
-      section.instructions = String(input.instructions || '').trim().slice(0, 2000);
+      section.instructions = String(input.instructions || '')
+        .trim()
+        .slice(0, 2000);
     }
     if (input.leadBotId !== undefined) {
       section.leadBotId = input.leadBotId ? findBot(state, input.leadBotId)?.id || null : null;
@@ -249,7 +257,7 @@ function makeBot(state, input, ts = nowIso()) {
     computerOverride: null,
     computer: {
       mode: COMPUTER_MODES.includes(input.computerMode || input.computer?.mode)
-        ? (input.computerMode || input.computer?.mode)
+        ? input.computerMode || input.computer?.mode
         : 'workspace',
       status: 'idle',
       currentUrl: null,
@@ -298,8 +306,13 @@ export function upsertBot(input = {}) {
     let bot = input.id ? findBot(state, input.id) : null;
     if (!bot) {
       const rawCustomId = input.id !== undefined && input.id !== null ? String(input.id).trim() : '';
-      if (rawCustomId && (/[/\\]|\.\./.test(rawCustomId) || (rawCustomId.startsWith('bot-') && !isValidBotId(rawCustomId)))) {
-        throw new Error(`Invalid Bot ID "${rawCustomId}". Bot IDs must use only lowercase letters, numbers, and hyphens.`);
+      if (
+        rawCustomId &&
+        (/[/\\]|\.\./.test(rawCustomId) || (rawCustomId.startsWith('bot-') && !isValidBotId(rawCustomId)))
+      ) {
+        throw new Error(
+          `Invalid Bot ID "${rawCustomId}". Bot IDs must use only lowercase letters, numbers, and hyphens.`
+        );
       }
       const id =
         rawCustomId && isValidBotId(rawCustomId) && !findBot(state, rawCustomId)
@@ -369,9 +382,17 @@ export function upsertBot(input = {}) {
     if (prevSnapshot.label !== bot.label) changedFields.push('role');
     if (prevSnapshot.instructions !== bot.instructions) changedFields.push('instructions');
     if (JSON.stringify(prevSnapshot.antiJobs) !== JSON.stringify(bot.antiJobs)) changedFields.push('never-do');
-    if (JSON.stringify(prevSnapshot.approvalBoundaries) !== JSON.stringify(bot.approvalBoundaries)) changedFields.push('ask-first');
+    if (JSON.stringify(prevSnapshot.approvalBoundaries) !== JSON.stringify(bot.approvalBoundaries))
+      changedFields.push('ask-first');
 
-    if (changedFields.length > 0 && !input.skipRevision && (prevSnapshot.instructions || prevSnapshot.label || prevSnapshot.antiJobs.length || prevSnapshot.approvalBoundaries.length)) {
+    if (
+      changedFields.length > 0 &&
+      !input.skipRevision &&
+      (prevSnapshot.instructions ||
+        prevSnapshot.label ||
+        prevSnapshot.antiJobs.length ||
+        prevSnapshot.approvalBoundaries.length)
+    ) {
       bot.revisions = Array.isArray(bot.revisions) ? bot.revisions : [];
       bot.revisions.unshift({
         id: shortId('rev'),
@@ -529,10 +550,17 @@ export function upsertGroup(input = {}) {
   return mutateState((state) => {
     const ts = nowIso();
     const memberIds = Array.from(
-      new Set(toStringList(input.memberIds).map((id) => findBot(state, id)?.id).filter(Boolean))
+      new Set(
+        toStringList(input.memberIds)
+          .map((id) => findBot(state, id)?.id)
+          .filter(Boolean)
+      )
     );
     let group = input.id ? findGroup(state, input.id) : null;
-    if (input.memberIds !== undefined && (memberIds.length < MIN_GROUP_MEMBERS || memberIds.length > MAX_GROUP_MEMBERS)) {
+    if (
+      input.memberIds !== undefined &&
+      (memberIds.length < MIN_GROUP_MEMBERS || memberIds.length > MAX_GROUP_MEMBERS)
+    ) {
       throw new Error(`A group chat needs ${MIN_GROUP_MEMBERS} to ${MAX_GROUP_MEMBERS} Bots.`);
     }
     if (!group) {
@@ -550,7 +578,9 @@ export function upsertGroup(input = {}) {
         id: shortId('grp'),
         name: String(input.name || '').trim() || names.join(', '),
         sectionId,
-        instructions: String(input.instructions || '').trim().slice(0, 2000),
+        instructions: String(input.instructions || '')
+          .trim()
+          .slice(0, 2000),
         responderMode,
         leadBotId,
         pausedBotIds: [],
@@ -562,7 +592,8 @@ export function upsertGroup(input = {}) {
         unreadCount: 0,
         lastReadMessageId: null,
         pinned: Boolean(input.pinned),
-        order: typeof input.order === 'number' && Number.isFinite(input.order) ? input.order : (state.groups || []).length,
+        order:
+          typeof input.order === 'number' && Number.isFinite(input.order) ? input.order : (state.groups || []).length,
         lastMessageAt: ts,
         createdAt: ts,
         updatedAt: ts
@@ -572,7 +603,10 @@ export function upsertGroup(input = {}) {
     }
     if (input.name !== undefined && String(input.name).trim()) group.name = String(input.name).trim();
     if (input.sectionId !== undefined) group.sectionId = resolveSectionId(state, input.sectionId);
-    if (input.instructions !== undefined) group.instructions = String(input.instructions || '').trim().slice(0, 2000);
+    if (input.instructions !== undefined)
+      group.instructions = String(input.instructions || '')
+        .trim()
+        .slice(0, 2000);
     if (input.responderMode !== undefined && ['smart', 'lead', 'mentions', 'everyone'].includes(input.responderMode)) {
       group.responderMode = input.responderMode;
     }
@@ -589,7 +623,11 @@ export function upsertGroup(input = {}) {
     }
     if (input.pausedBotIds !== undefined) {
       group.pausedBotIds = Array.from(
-        new Set(toStringList(input.pausedBotIds).map((id) => findBot(state, id)?.id).filter((id) => id && group.memberIds.includes(id)))
+        new Set(
+          toStringList(input.pausedBotIds)
+            .map((id) => findBot(state, id)?.id)
+            .filter((id) => id && group.memberIds.includes(id))
+        )
       );
     }
     if (input.pinned !== undefined) group.pinned = Boolean(input.pinned);

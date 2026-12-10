@@ -119,7 +119,7 @@ function renderPinnedTile({ type, item }) {
   const unread = Number(item.unreadCount) || 0;
   const attn = threadNeedsAttention(type, item);
   const accent = type === 'bot' ? safeCssColor(item.color) : '#6366F1';
-  const roleText = type === 'bot' ? (item.label || '') : `${(item.memberIds || []).length} Bots`;
+  const roleText = type === 'bot' ? item.label || '' : `${(item.memberIds || []).length} Bots`;
   const titleText = roleText ? `${item.name} · ${roleText}` : item.name;
   return `
     <div class="gb-row gb-pin-tile ${active ? 'active' : ''} ${unread > 0 ? 'has-unread' : ''}" style="--av-color:${esc(accent)}" draggable="true" data-thread-id="${esc(item.id)}" data-thread-type="${type}" data-reorder-scope="pinned">
@@ -208,7 +208,9 @@ function renderSidebar(force = false) {
 
   // 1. Pinned Bots right at the top (clean 2-col tiles, stable user order, drag-to-reorder)
   if (pinnedEntries.length) {
-    chunks.push(`<div class="gb-pinned-grid" data-drop-pinned="1">${pinnedEntries.map((e) => renderPinnedTile(e)).join('')}</div>`);
+    chunks.push(
+      `<div class="gb-pinned-grid" data-drop-pinned="1">${pinnedEntries.map((e) => renderPinnedTile(e)).join('')}</div>`
+    );
   }
 
   // 2. Collapsible Sections (> chevron + section name + bot count indicator on side)
@@ -219,8 +221,7 @@ function renderSidebar(force = false) {
     ]);
 
     const totalInSec =
-      visibleBots.filter((b) => b.sectionId === sec.id).length +
-      groups.filter((g) => g.sectionId === sec.id).length;
+      visibleBots.filter((b) => b.sectionId === sec.id).length + groups.filter((g) => g.sectionId === sec.id).length;
 
     chunks.push(`
       <div class="gb-sec-group ${sec.collapsed ? 'is-collapsed' : ''}" data-section-id="${esc(sec.id)}" data-drop-section="${esc(sec.id)}">
@@ -304,7 +305,10 @@ function renderSidebar(force = false) {
 
   if (ui.renamingId) {
     const inp = $('rosterList').querySelector('.gb-rename-input');
-    if (inp) { inp.focus(); inp.select(); }
+    if (inp) {
+      inp.focus();
+      inp.select();
+    }
   }
 
   $('hiddenWrap').hidden = hiddenBots.length === 0;
@@ -312,7 +316,10 @@ function renderSidebar(force = false) {
   $('hiddenList').hidden = !ui.hiddenOpen;
   if (ui.hiddenOpen) {
     $('hiddenList').innerHTML = hiddenBots
-      .map((b) => `<div class="gb-hidden-row"><span>${esc(b.name)}</span><button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-unhide="${esc(b.id)}">Show</button></div>`)
+      .map(
+        (b) =>
+          `<div class="gb-hidden-row"><span>${esc(b.name)}</span><button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-unhide="${esc(b.id)}">Show</button></div>`
+      )
       .join('');
   }
 }

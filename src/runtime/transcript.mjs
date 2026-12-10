@@ -11,10 +11,13 @@ import {
 } from '../core/index.mjs';
 
 const URL_RE = /https?:\/\/[^\s)>"'`\]]+/gi;
-const IMAGE_PATH_RE = /(?:file:\/\/)?(\/[^\s"'<>\]\)]+\.(?:png|jpg|jpeg|webp|gif|svg))/gi;
-const AUTH_HOST_RE = /(?:^|\.)(?:accounts\.google\.com|myaccount\.google\.com|login\.microsoftonline\.com|appleid\.apple\.com|okta\.com|auth0\.com)(?:$|:|\/)|\b(?:login|signin|sign-in|sso|oauth|auth)\./i;
-const PAYMENT_HOST_RE = /(?:^|\.)(?:stripe\.com|paypal\.com|adyen\.com|braintreegateway\.com|pay\.google\.com)(?:$|:|\/)|\b(?:checkout|billing|pay)\./i;
-const SUBAGENT_ID_IN_GENERIC_RE = /"conversationId"\s*:\s*"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"/i;
+const IMAGE_PATH_RE = /(?:file:\/\/)?(\/[^\s"'<>\])]+\.(?:png|jpg|jpeg|webp|gif|svg))/gi;
+const AUTH_HOST_RE =
+  /(?:^|\.)(?:accounts\.google\.com|myaccount\.google\.com|login\.microsoftonline\.com|appleid\.apple\.com|okta\.com|auth0\.com)(?:$|:|\/)|\b(?:login|signin|sign-in|sso|oauth|auth)\./i;
+const PAYMENT_HOST_RE =
+  /(?:^|\.)(?:stripe\.com|paypal\.com|adyen\.com|braintreegateway\.com|pay\.google\.com)(?:$|:|\/)|\b(?:checkout|billing|pay)\./i;
+const SUBAGENT_ID_IN_GENERIC_RE =
+  /"conversationId"\s*:\s*"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"/i;
 const BG_TASK_ID_IN_GENERIC_RE = /background task with task id:\s*([^\s\r\n]+)/i;
 const MSG_SENDER_RE = /\[Message\]\s+timestamp=[^\s]+\s+sender=([^\s]+)/i;
 const UUID_ONLY_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -31,7 +34,9 @@ const transcriptCache = new Map();
 const MAX_TRANSCRIPT_CACHE = 64;
 
 function normalizeExtractedUrl(raw) {
-  return String(raw || '').trim().replace(/[.,;:!?)\]]+$/, '');
+  return String(raw || '')
+    .trim()
+    .replace(/[.,;:!?)\]]+$/, '');
 }
 
 export function parseBrowserHostFacts(rawContent) {
@@ -53,12 +58,15 @@ export function parseBrowserHostFacts(rawContent) {
     if (!trimmed) continue;
 
     if (/screenshot/i.test(trimmed)) {
-      const shotMatch = /(?:file:\/\/)?(\/[^\s"'<>\]\)]+\.(?:png|jpg|jpeg|webp|gif|svg))/i.exec(trimmed);
+      const shotMatch = /(?:file:\/\/)?(\/[^\s"'<>\])]+\.(?:png|jpg|jpeg|webp|gif|svg))/i.exec(trimmed);
       if (shotMatch) screenshotPath = shotMatch[1];
     }
 
-    const isBlockedLine = /(?:^|[\s_.-])(?:blocked|declined|denied|payment_required|protected)(?:$|[\s_.:=-])/i.test(trimmed);
-    const isVisitedLine = !isBlockedLine && /(?:^|[\s_.-])(?:visited|step[-_ ]end|origins?|tabs?|navigated)(?:$|[\s_.:=-])/i.test(trimmed);
+    const isBlockedLine = /(?:^|[\s_.-])(?:blocked|declined|denied|payment_required|protected)(?:$|[\s_.:=-])/i.test(
+      trimmed
+    );
+    const isVisitedLine =
+      !isBlockedLine && /(?:^|[\s_.-])(?:visited|step[-_ ]end|origins?|tabs?|navigated)(?:$|[\s_.:=-])/i.test(trimmed);
 
     const urlsInLine = [...trimmed.matchAll(URL_RE)].map((m) => normalizeExtractedUrl(m[0]));
     if (isBlockedLine) {
@@ -170,17 +178,28 @@ function summarizeToolCall(tc, index) {
   }
   if (name === 'run_workflow') {
     const desc = unwrapQuotedString(args.Description || args.description);
-    return { id: `tc_${index}`, kind: 'tool', label: desc ? `Workflow: ${desc.slice(0, 64)}` : 'Ran workflow', detail: desc || name };
+    return {
+      id: `tc_${index}`,
+      kind: 'tool',
+      label: desc ? `Workflow: ${desc.slice(0, 64)}` : 'Ran workflow',
+      detail: desc || name
+    };
   }
   if (name === 'call_mcp_tool' || name.startsWith('mcp_')) {
     const toolName = name === 'call_mcp_tool' ? unwrapQuotedString(args.ToolName) : name.replace(/^mcp_[^_]+_/, '');
-    if (toolName === 'bot_send_message') return { id: `tc_${index}`, kind: 'message', label: 'Messaged a teammate', detail: toolName };
-    if (toolName === 'bot_memory_add' || toolName === 'shared_memory_upsert') return { id: `tc_${index}`, kind: 'memory', label: 'Saved to memory', detail: toolName };
-    if (toolName === 'bot_skill_save') return { id: `tc_${index}`, kind: 'tool', label: 'Saved a skill', detail: toolName };
-    if (toolName === 'bot_routine_upsert') return { id: `tc_${index}`, kind: 'tool', label: 'Updated a schedule', detail: toolName };
-    if (toolName === 'bot_section_upsert') return { id: `tc_${index}`, kind: 'tool', label: 'Organized section', detail: toolName };
+    if (toolName === 'bot_send_message')
+      return { id: `tc_${index}`, kind: 'message', label: 'Messaged a teammate', detail: toolName };
+    if (toolName === 'bot_memory_add' || toolName === 'shared_memory_upsert')
+      return { id: `tc_${index}`, kind: 'memory', label: 'Saved to memory', detail: toolName };
+    if (toolName === 'bot_skill_save')
+      return { id: `tc_${index}`, kind: 'tool', label: 'Saved a skill', detail: toolName };
+    if (toolName === 'bot_routine_upsert')
+      return { id: `tc_${index}`, kind: 'tool', label: 'Updated a schedule', detail: toolName };
+    if (toolName === 'bot_section_upsert')
+      return { id: `tc_${index}`, kind: 'tool', label: 'Organized section', detail: toolName };
     if (toolName === 'bot_computer_exec') {
-      const subArgs = name === 'call_mcp_tool' && args.Arguments && typeof args.Arguments === 'object' ? args.Arguments : args;
+      const subArgs =
+        name === 'call_mcp_tool' && args.Arguments && typeof args.Arguments === 'object' ? args.Arguments : args;
       const cmd = unwrapQuotedString(String(subArgs.command || ''));
       const shortCmd = cmd.split(/\r?\n/)[0].slice(0, 90);
       return {
@@ -191,7 +210,8 @@ function summarizeToolCall(tc, index) {
       };
     }
     if (toolName === 'bot_browser') {
-      const subArgs = name === 'call_mcp_tool' && args.Arguments && typeof args.Arguments === 'object' ? args.Arguments : args;
+      const subArgs =
+        name === 'call_mcp_tool' && args.Arguments && typeof args.Arguments === 'object' ? args.Arguments : args;
       const bAct = unwrapQuotedString(String(subArgs.action || 'snapshot')).toLowerCase();
       const bUrl = unwrapQuotedString(String(subArgs.url || ''));
       const bText = unwrapQuotedString(String(subArgs.text || ''));
@@ -402,7 +422,13 @@ function inspectSubagentState(subId, parentConversationId, parentMtimeMs, nowMs 
   return { active: idleMs < SUBAGENT_STEP_STALE_MS, silentReply: null };
 }
 
-function inspectBackgroundTaskState(taskId, parentConversationId, parentMtimeMs, nowMs = Date.now(), hasInterimReply = false) {
+function inspectBackgroundTaskState(
+  taskId,
+  parentConversationId,
+  parentMtimeMs,
+  nowMs = Date.now(),
+  hasInterimReply = false
+) {
   const parentIdleMs = parentMtimeMs ? Math.max(0, nowMs - parentMtimeMs) : 0;
   // Once the model already emitted an interim status message and paused, release after a brief window
   // so continuous chat messages are never held behind long-running shell commands; late task wakeups

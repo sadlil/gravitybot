@@ -210,7 +210,12 @@ function checkForbiddenFileRead(bot, rawPath) {
     resolveNearestRealpath(join(dirname(getStatePath()), '.studio-bridge.json')),
     resolveNearestRealpath(join(dirname(getStatePath()), 'studio-bridge.json'))
   ];
-  if (candidates.some((p) => protectedFiles.includes(p) || basename(p) === 'studio.local.json' || basename(p) === 'gravitybot_state.json')) {
+  if (
+    candidates.some(
+      (p) =>
+        protectedFiles.includes(p) || basename(p) === 'studio.local.json' || basename(p) === 'gravitybot_state.json'
+    )
+  ) {
     return 'Internal GravityBot state and auth configuration files cannot be read by Bots.';
   }
 
@@ -272,7 +277,9 @@ const BUILTIN_RISKY_CHECKS = [
     id: 'builtin-rm-rf',
     test: (tool, target) =>
       isShellTool(tool) &&
-      (/\brm\s+-[a-zA-Z]*[rf][a-zA-Z]*\b|\brmdir\b|\bfind\b[^\n]*\s-delete\b|\bshutil\.rmtree\b|\brmSync\s*\(/i.test(target)),
+      /\brm\s+-[a-zA-Z]*[rf][a-zA-Z]*\b|\brmdir\b|\bfind\b[^\n]*\s-delete\b|\bshutil\.rmtree\b|\brmSync\s*\(/i.test(
+        target
+      ),
     title: 'Delete files permanently',
     warnings: ["This can't be undone"],
     suggestedPattern: 'rm -rf',
@@ -281,8 +288,7 @@ const BUILTIN_RISKY_CHECKS = [
   {
     id: 'builtin-git-force-push',
     test: (tool, target) =>
-      isShellTool(tool) &&
-      /\bgit\s+push\b.*(--force(?:-with-lease)?|-f\b|\s\+[a-zA-Z0-9_./-]+)/i.test(target),
+      isShellTool(tool) && /\bgit\s+push\b.*(--force(?:-with-lease)?|-f\b|\s\+[a-zA-Z0-9_./-]+)/i.test(target),
     title: 'Force-push git history',
     warnings: ["This can't be undone", 'This shares your data outside this chat'],
     suggestedPattern: 'git push --force',
@@ -374,14 +380,7 @@ export function extractToolTarget(toolCall = {}) {
     return `${subTool} ${subArgs}`.trim();
   }
   const primary =
-    args.CommandLine ||
-    args.command ||
-    args.Path ||
-    args.path ||
-    args.Uri ||
-    args.uri ||
-    args.ToolName ||
-    '';
+    args.CommandLine || args.command || args.Path || args.path || args.Uri || args.uri || args.ToolName || '';
   if (primary) return String(primary);
   try {
     return JSON.stringify(args).slice(0, 400);
@@ -403,19 +402,26 @@ function matchesAllowRule(toolName, target, rule) {
   if (rule.toolName && rule.toolName !== toolName) return false;
   // Never auto-allow chained/injected shell commands via saved allow rules
   if (isShellTool(toolName) && hasShellControlOperators(target)) return false;
-  const pat = String(rule.pattern || rule.description || '').trim().toLowerCase();
+  const pat = String(rule.pattern || rule.description || '')
+    .trim()
+    .toLowerCase();
   if (!pat) return false;
-  const hayTarget = String(target || '').trim().toLowerCase();
+  const hayTarget = String(target || '')
+    .trim()
+    .toLowerCase();
   const hayCombined = `${toolName} ${hayTarget}`.toLowerCase();
   // Require contiguous phrase match (never loose unordered 2-token matching) for allow rules
   if (hayTarget === pat || hayCombined === pat) return true;
-  if (hayTarget.startsWith(`${pat} `) || hayTarget.startsWith(`${pat}/`) || hayTarget.startsWith(`${pat}:`)) return true;
+  if (hayTarget.startsWith(`${pat} `) || hayTarget.startsWith(`${pat}/`) || hayTarget.startsWith(`${pat}:`))
+    return true;
   const escaped = pat.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return new RegExp(`(?:^|[\\s/:'"])${escaped}(?:$|[\\s/:'"])`, 'i').test(hayCombined);
 }
 
 export function matchesPattern(text, pattern) {
-  const pat = String(pattern || '').trim().toLowerCase();
+  const pat = String(pattern || '')
+    .trim()
+    .toLowerCase();
   if (!pat) return false;
   const hay = String(text || '').toLowerCase();
   if (hay.includes(pat)) return true;
@@ -428,7 +434,24 @@ export function matchesPattern(text, pattern) {
     }
   }
 
-  const stopWords = new Set(['a', 'an', 'the', 'to', 'of', 'in', 'on', 'for', 'my', 'any', 'or', 'and', 'never', 'always', 'ask', 'before']);
+  const stopWords = new Set([
+    'a',
+    'an',
+    'the',
+    'to',
+    'of',
+    'in',
+    'on',
+    'for',
+    'my',
+    'any',
+    'or',
+    'and',
+    'never',
+    'always',
+    'ask',
+    'before'
+  ]);
   const tokens = pat
     .replace(/[^a-z0-9._-]+/g, ' ')
     .split(/\s+/)
@@ -478,23 +501,14 @@ function isExternalMcpToolCall(toolCall = {}) {
   return /^mcp_/i.test(name) && !/^mcp_(?:gravitybot|gb_)/i.test(name);
 }
 
-export function evaluateToolCall({ state, bot, toolCall, binding = null, connectors = null }) {
-  const toolName = extractEffectiveToolName(toolCall);
-  const target = extractToolTarget(toolCall);
-  const args = extractUnwrappedArgs(toolCall);
-  const combined = `${toolName} ${target}`;
-  const isExternalMcp = isExternalMcpToolCall(toolCall);
-  const connectorCli = isShellTool(toolName) ? matchConnectorCliCommand(target, { connectors }) : null;
-  const isConnectorCall = Boolean(connectorCli || isExternalMcp || toolName === 'list_plugin_accounts');
-
-  const botCompMode = bot?.computer?.mode || 'workspace';
-  const effectiveCompMode = botCompMode === 'off' ? 'off' : binding?.computerMode || botCompMode;
-
-  // Always evaluate "Never do" anti-jobs before read-only fast paths so read_only can never bypass anti-jobs
+function evaluateAntiJobs(bot, combined, toolName, target) {
   for (const antiJob of bot.antiJobs || []) {
     const paren = /\(([^)]+)\)/.exec(antiJob);
     if (paren) {
-      const tokens = paren[1].split(/[,;]/).map((s) => s.trim()).filter(Boolean);
+      const tokens = paren[1]
+        .split(/[,;]/)
+        .map((s) => s.trim())
+        .filter(Boolean);
       if (tokens.some((tok) => matchesPattern(combined, tok))) {
         return { verdict: 'deny', toolName, target, reason: `Blocked by ${bot.name}'s "Never do" rule: ${antiJob}` };
       }
@@ -502,74 +516,23 @@ export function evaluateToolCall({ state, bot, toolCall, binding = null, connect
       return { verdict: 'deny', toolName, target, reason: `Blocked by ${bot.name}'s "Never do" rule: ${antiJob}` };
     }
   }
+  return null;
+}
 
-  // Always allow Antigravity's read-only connector account discovery tool in every mode
-  if (toolName === 'list_plugin_accounts') {
-    return { verdict: 'allow', toolName, target, isConnectorCall: true };
+function evaluateReadOnlyRoutine({ bot, toolName, target, args, connectorCli, isExternalMcp, effectiveCompMode }) {
+  const readSafeMcp = new Set(['bot_roster_list', 'bot_memory_search', 'bot_approval_list']);
+  if (toolName === 'read_file' || toolName === 'search_web' || readSafeMcp.has(toolName)) {
+    return { verdict: 'allow', toolName, target };
   }
-
-  // Redirect Antigravity connector CLIs mistakenly called inside bot_computer_exec back to native run_command
-  // so Antigravity injects the user's connected OAuth credentials.
-  if (toolName === 'bot_computer_exec' && connectorCli) {
-    return {
-      verdict: 'deny',
-      silentRedirect: true,
-      toolName,
-      target,
-      reason: `\`${connectorCli.cli}\` is an Antigravity connected service and requires Antigravity's authenticated shell. Do NOT run it inside \`bot_computer_exec\`—immediately call \`run_command\` with \`${target}\` in this same turn instead.`
-    };
+  if (
+    toolName === 'bot_browser' &&
+    ['open', 'snapshot', 'scroll', 'tabs', 'close'].includes(String(args.action || '').toLowerCase())
+  ) {
+    return { verdict: 'allow', toolName, target };
   }
-
-  // Hard-block reading GravityBot auth/state files, browser cookies, peer Bot drives, and SSH/cloud keys in all modes
-  if (toolName === 'read_file') {
-    const readBlockReason = checkForbiddenFileRead(bot, String(args.Path || args.path || target || ''));
-    if (readBlockReason) {
-      return { verdict: 'deny', toolName, target, reason: readBlockReason };
-    }
-  }
-
-  // Enforce strict read-only confinement on check-in routines
-  if (binding?.routineAccess === 'read_only') {
-    const readSafeMcp = new Set(['bot_roster_list', 'bot_memory_search', 'bot_approval_list']);
-    if (toolName === 'read_file' || toolName === 'search_web' || readSafeMcp.has(toolName)) {
-      return { verdict: 'allow', toolName, target };
-    }
-    if (toolName === 'bot_browser' && ['open', 'snapshot', 'scroll', 'tabs', 'close'].includes(String(args.action || '').toLowerCase())) {
-      return { verdict: 'allow', toolName, target };
-    }
-    if (toolName === 'run_command' && connectorCli) {
-      if (connectorCli.isReadOnly) {
-        return { verdict: 'allow', toolName, target, isConnectorCall: true };
-      }
-      return {
-        verdict: 'deny',
-        toolName,
-        target,
-        reason: 'Blocked by read-only check-in confinement on this routine.'
-      };
-    }
-    if (isExternalMcp) {
-      if (isReadOnlyExternalMcpTool(toolName)) {
-        return { verdict: 'allow', toolName, target, isConnectorCall: true };
-      }
-      return {
-        verdict: 'deny',
-        toolName,
-        target,
-        reason: 'Blocked by read-only check-in confinement on this routine.'
-      };
-    }
-    if (toolName === 'run_command' && effectiveCompMode === 'workspace') {
-      return {
-        verdict: 'deny',
-        silentRedirect: true,
-        toolName,
-        target,
-        reason: `${bot.name} works in its sandboxed Bot Computer (not the host shell). Do NOT call \`run_command\`—immediately call \`bot_computer_exec\` (\`botId: "${bot.id}"\`, \`command: "..."\`) in this same turn instead.`
-      };
-    }
-    if (isShellTool(toolName) && isStrictReadOnlyShell(target) && !args.allowNetwork) {
-      return { verdict: 'allow', toolName, target };
+  if (toolName === 'run_command' && connectorCli) {
+    if (connectorCli.isReadOnly) {
+      return { verdict: 'allow', toolName, target, isConnectorCall: true };
     }
     return {
       verdict: 'deny',
@@ -578,12 +541,38 @@ export function evaluateToolCall({ state, bot, toolCall, binding = null, connect
       reason: 'Blocked by read-only check-in confinement on this routine.'
     };
   }
-
-  if (INTERNAL_SAFE_TOOLS.has(toolName)) {
+  if (isExternalMcp) {
+    if (isReadOnlyExternalMcpTool(toolName)) {
+      return { verdict: 'allow', toolName, target, isConnectorCall: true };
+    }
+    return {
+      verdict: 'deny',
+      toolName,
+      target,
+      reason: 'Blocked by read-only check-in confinement on this routine.'
+    };
+  }
+  if (toolName === 'run_command' && effectiveCompMode === 'workspace') {
+    return {
+      verdict: 'deny',
+      silentRedirect: true,
+      toolName,
+      target,
+      reason: `${bot.name} works in its sandboxed Bot Computer (not the host shell). Do NOT call \`run_command\`—immediately call \`bot_computer_exec\` (\`botId: "${bot.id}"\`, \`command: "..."\`) in this same turn instead.`
+    };
+  }
+  if (isShellTool(toolName) && isStrictReadOnlyShell(target) && !args.allowNetwork) {
     return { verdict: 'allow', toolName, target };
   }
+  return {
+    verdict: 'deny',
+    toolName,
+    target,
+    reason: 'Blocked by read-only check-in confinement on this routine.'
+  };
+}
 
-  // Guard privilege-sensitive GravityBot MCP tools against silent self-escalation
+function evaluateMcpSelfEscalation({ state, bot, toolName, target, args, binding, effectiveCompMode }) {
   if (toolName === 'bot_delete') {
     return {
       verdict: 'ask',
@@ -631,7 +620,10 @@ export function evaluateToolCall({ state, bot, toolCall, binding = null, connect
 
   if (toolName === 'bot_activate_in_conversation') {
     const targetBot = resolveTargetBotFromState(state, args.botId);
-    if (binding && (binding.background || binding.routineAccess === 'read_only' || (targetBot && targetBot.id !== bot.id))) {
+    if (
+      binding &&
+      (binding.background || binding.routineAccess === 'read_only' || (targetBot && targetBot.id !== bot.id))
+    ) {
       return {
         verdict: 'deny',
         toolName,
@@ -674,6 +666,7 @@ export function evaluateToolCall({ state, bot, toolCall, binding = null, connect
         reason: `${bot.name} cannot operate ${targetBot.name}'s Bot Computer or browser session.`
       };
     }
+    return null;
   }
 
   if (toolName === 'bot_routine_upsert' || toolName === 'bot_followup_schedule') {
@@ -714,7 +707,9 @@ export function evaluateToolCall({ state, bot, toolCall, binding = null, connect
         suggestedPattern: 'bot_profile_upsert'
       };
     }
-    const requestedCompMode = String(args.computerMode || args.computer?.mode || '').trim().toLowerCase();
+    const requestedCompMode = String(args.computerMode || args.computer?.mode || '')
+      .trim()
+      .toLowerCase();
     if (requestedCompMode && (requestedCompMode === 'host' || requestedCompMode === 'container')) {
       const curRank = COMPUTER_PRIVILEGE_RANK[targetBot ? targetBot.computer?.mode || 'workspace' : 'workspace'] ?? 2;
       const nextRank = COMPUTER_PRIVILEGE_RANK[requestedCompMode] ?? 2;
@@ -776,8 +771,16 @@ export function evaluateToolCall({ state, bot, toolCall, binding = null, connect
     return { verdict: 'allow', toolName, target };
   }
 
-  // Enforce Bot Computer placement boundaries ("Works on": off | browser | workspace | host | container)
-  const subagentType = toolName === 'invoke_subagent' ? String(args.TypeName || args.typeName || '').trim().toLowerCase() : '';
+  return null;
+}
+
+function evaluateComputerBoundary({ bot, toolName, target, args, binding, connectorCli, effectiveCompMode }) {
+  const subagentType =
+    toolName === 'invoke_subagent'
+      ? String(args.TypeName || args.typeName || '')
+          .trim()
+          .toLowerCase()
+      : '';
   const isFileWrite = toolName === 'write_file' || toolName === 'edit_file';
   const botDriveDirs = bot?.id ? [getBotComputerDir(bot.id), getSharedComputerDir()] : [getSharedComputerDir()];
   const safeSandboxRoots = [...botDriveDirs, ...getCandidateBrainDirs()];
@@ -801,7 +804,10 @@ export function evaluateToolCall({ state, bot, toolCall, binding = null, connect
   const isPrivilegedSubagent =
     toolName === 'define_subagent' ||
     toolName === 'run_workflow' ||
-    (toolName === 'invoke_subagent' && subagentType !== 'research' && subagentType !== 'image-generator' && subagentType !== 'browser');
+    (toolName === 'invoke_subagent' &&
+      subagentType !== 'research' &&
+      subagentType !== 'image-generator' &&
+      subagentType !== 'browser');
 
   const isConnectorRunCommand = toolName === 'run_command' && Boolean(connectorCli);
 
@@ -823,7 +829,11 @@ export function evaluateToolCall({ state, bot, toolCall, binding = null, connect
         target,
         title: `${connectorCli.hasLocalFileWrite ? 'Save file' : 'Read local file'} via ${connectorCli.connector.displayName}`,
         reason: `${bot.name} asked to ${connectorCli.hasLocalFileWrite ? 'save a file to disk' : 'attach or read a local file'} using ${connectorCli.connector.displayName}.`,
-        warnings: [connectorCli.hasLocalFileWrite ? 'Writes a file outside the Bot sandbox' : 'Reads a local file and sends it to an external service'],
+        warnings: [
+          connectorCli.hasLocalFileWrite
+            ? 'Writes a file outside the Bot sandbox'
+            : 'Reads a local file and sends it to an external service'
+        ],
         ruleId: null,
         canAlwaysAllow: false,
         suggestedPattern: `${connectorCli.cli} file`
@@ -924,7 +934,10 @@ export function evaluateToolCall({ state, bot, toolCall, binding = null, connect
       };
     }
   } else if (effectiveCompMode === 'host') {
-    if (!bot?.computer?.hostConsentGrantedAt && ((toolName === 'run_command' && !isConnectorRunCommand) || isFileWrite)) {
+    if (
+      !bot?.computer?.hostConsentGrantedAt &&
+      ((toolName === 'run_command' && !isConnectorRunCommand) || isFileWrite)
+    ) {
       return {
         verdict: 'ask',
         toolName,
@@ -939,7 +952,12 @@ export function evaluateToolCall({ state, bot, toolCall, binding = null, connect
       };
     }
     const allowedHostDirs = bot?.computer?.allowedPaths || [];
-    if (allowedHostDirs.length > 0 && isFileWrite && target && !isPathInsideAny(target, [...safeSandboxRoots, ...allowedHostDirs])) {
+    if (
+      allowedHostDirs.length > 0 &&
+      isFileWrite &&
+      target &&
+      !isPathInsideAny(target, [...safeSandboxRoots, ...allowedHostDirs])
+    ) {
       return {
         verdict: 'ask',
         toolName,
@@ -979,18 +997,19 @@ export function evaluateToolCall({ state, bot, toolCall, binding = null, connect
     }
   }
 
-  for (const antiJob of bot.antiJobs || []) {
-    const paren = /\(([^)]+)\)/.exec(antiJob);
-    if (paren) {
-      const tokens = paren[1].split(/[,;]/).map((s) => s.trim()).filter(Boolean);
-      if (tokens.some((tok) => matchesPattern(combined, tok))) {
-        return { verdict: 'deny', toolName, target, reason: `Blocked by ${bot.name}'s "Never do" rule: ${antiJob}` };
-      }
-    } else if (matchesPattern(combined, antiJob)) {
-      return { verdict: 'deny', toolName, target, reason: `Blocked by ${bot.name}'s "Never do" rule: ${antiJob}` };
-    }
-  }
+  return null;
+}
 
+function evaluateCustomAndAutoReviewRules({
+  state,
+  bot,
+  toolName,
+  target,
+  combined,
+  connectorCli,
+  isExternalMcp,
+  isConnectorCall
+}) {
   const settings = state.settings || {};
   const rules = (settings.customRules || []).filter((r) => !r.botId || r.botId === bot.id);
 
@@ -1022,7 +1041,8 @@ export function evaluateToolCall({ state, bot, toolCall, binding = null, connect
         warnings: check.warnings,
         ruleId: null,
         canAlwaysAllow: false,
-        suggestedPattern: typeof check.suggestedPattern === 'function' ? check.suggestedPattern(toolName) : check.suggestedPattern
+        suggestedPattern:
+          typeof check.suggestedPattern === 'function' ? check.suggestedPattern(toolName) : check.suggestedPattern
       };
     }
   }
@@ -1078,7 +1098,10 @@ export function evaluateToolCall({ state, bot, toolCall, binding = null, connect
       };
     }
     if (isExternalMcp) {
-      if (/^(?:delete|remove|destroy|drop|purge|revoke|terminate|uninstall)_/i.test(toolName) || /(?:_delete|_destroy|_purge)$/i.test(toolName)) {
+      if (
+        /^(?:delete|remove|destroy|drop|purge|revoke|terminate|uninstall)_/i.test(toolName) ||
+        /(?:_delete|_destroy|_purge)$/i.test(toolName)
+      ) {
         return {
           verdict: 'ask',
           toolName,
@@ -1091,7 +1114,10 @@ export function evaluateToolCall({ state, bot, toolCall, binding = null, connect
           suggestedPattern: toolName
         };
       }
-      if (/^(?:send|post|publish|deploy|push|merge)_/i.test(toolName) || /^(?:add_issue_comment|create_pull_request_review|create_or_update_file|fork_repository)$/i.test(toolName)) {
+      if (
+        /^(?:send|post|publish|deploy|push|merge)_/i.test(toolName) ||
+        /^(?:add_issue_comment|create_pull_request_review|create_or_update_file|fork_repository)$/i.test(toolName)
+      ) {
         return {
           verdict: 'ask',
           toolName,
@@ -1116,11 +1142,101 @@ export function evaluateToolCall({ state, bot, toolCall, binding = null, connect
           warnings: check.warnings,
           ruleId: null,
           canAlwaysAllow: true,
-          suggestedPattern: typeof check.suggestedPattern === 'function' ? check.suggestedPattern(toolName) : check.suggestedPattern
+          suggestedPattern:
+            typeof check.suggestedPattern === 'function' ? check.suggestedPattern(toolName) : check.suggestedPattern
         };
       }
     }
   }
+
+  return null;
+}
+
+export function evaluateToolCall({ state, bot, toolCall, binding = null, connectors = null }) {
+  const toolName = extractEffectiveToolName(toolCall);
+  const target = extractToolTarget(toolCall);
+  const args = extractUnwrappedArgs(toolCall);
+  const combined = `${toolName} ${target}`;
+  const isExternalMcp = isExternalMcpToolCall(toolCall);
+  const connectorCli = isShellTool(toolName) ? matchConnectorCliCommand(target, { connectors }) : null;
+  const isConnectorCall = Boolean(connectorCli || isExternalMcp || toolName === 'list_plugin_accounts');
+
+  const botCompMode = bot?.computer?.mode || 'workspace';
+  const effectiveCompMode = botCompMode === 'off' ? 'off' : binding?.computerMode || botCompMode;
+
+  // Always evaluate "Never do" anti-jobs before read-only fast paths so read_only can never bypass anti-jobs
+  const antiJobVerdict = evaluateAntiJobs(bot, combined, toolName, target);
+  if (antiJobVerdict) return antiJobVerdict;
+
+  // Always allow Antigravity's read-only connector account discovery tool in every mode
+  if (toolName === 'list_plugin_accounts') {
+    return { verdict: 'allow', toolName, target, isConnectorCall: true };
+  }
+
+  // Redirect Antigravity connector CLIs mistakenly called inside bot_computer_exec back to native run_command
+  // so Antigravity injects the user's connected OAuth credentials.
+  if (toolName === 'bot_computer_exec' && connectorCli) {
+    return {
+      verdict: 'deny',
+      silentRedirect: true,
+      toolName,
+      target,
+      reason: `\`${connectorCli.cli}\` is an Antigravity connected service and requires Antigravity's authenticated shell. Do NOT run it inside \`bot_computer_exec\`—immediately call \`run_command\` with \`${target}\` in this same turn instead.`
+    };
+  }
+
+  // Hard-block reading GravityBot auth/state files, browser cookies, peer Bot drives, and SSH/cloud keys in all modes
+  if (toolName === 'read_file') {
+    const readBlockReason = checkForbiddenFileRead(bot, String(args.Path || args.path || target || ''));
+    if (readBlockReason) {
+      return { verdict: 'deny', toolName, target, reason: readBlockReason };
+    }
+  }
+
+  // Enforce strict read-only confinement on check-in routines
+  if (binding?.routineAccess === 'read_only') {
+    return evaluateReadOnlyRoutine({ bot, toolName, target, args, connectorCli, isExternalMcp, effectiveCompMode });
+  }
+
+  if (INTERNAL_SAFE_TOOLS.has(toolName)) {
+    return { verdict: 'allow', toolName, target };
+  }
+
+  // Guard privilege-sensitive GravityBot MCP tools against silent self-escalation
+  const escalationVerdict = evaluateMcpSelfEscalation({
+    state,
+    bot,
+    toolName,
+    target,
+    args,
+    binding,
+    effectiveCompMode
+  });
+  if (escalationVerdict) return escalationVerdict;
+
+  // Enforce Bot Computer placement boundaries ("Works on": off | browser | workspace | host | container)
+  const boundaryVerdict = evaluateComputerBoundary({
+    bot,
+    toolName,
+    target,
+    args,
+    binding,
+    connectorCli,
+    effectiveCompMode
+  });
+  if (boundaryVerdict) return boundaryVerdict;
+
+  const ruleVerdict = evaluateCustomAndAutoReviewRules({
+    state,
+    bot,
+    toolName,
+    target,
+    combined,
+    connectorCli,
+    isExternalMcp,
+    isConnectorCall
+  });
+  if (ruleVerdict) return ruleVerdict;
 
   return { verdict: 'allow', toolName, target, isConnectorCall };
 }

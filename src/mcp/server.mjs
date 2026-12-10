@@ -7,11 +7,7 @@ import { buildMcpTools } from './tools.mjs';
 
 function extractAuthenticatedConversationId(params) {
   const meta = params?._meta && typeof params._meta === 'object' ? params._meta : {};
-  return (
-    meta['antigravity.google/conversation_id'] ||
-    process.env.ANTIGRAVITY_CONVERSATION_ID ||
-    undefined
-  );
+  return meta['antigravity.google/conversation_id'] || process.env.ANTIGRAVITY_CONVERSATION_ID || undefined;
 }
 
 function extractConversationId(params) {
@@ -50,7 +46,8 @@ export function createMcpDispatcher() {
     }
     if (method === 'tools/call') {
       const tool = toolMap.get(params?.name);
-      if (!tool) return { jsonrpc: '2.0', id, error: { code: -32601, message: `Unknown GravityBot tool: ${params?.name}` } };
+      if (!tool)
+        return { jsonrpc: '2.0', id, error: { code: -32601, message: `Unknown GravityBot tool: ${params?.name}` } };
       try {
         const authenticatedConversationId = extractAuthenticatedConversationId(params);
         const result = await tool.handler(params?.arguments || {}, {
@@ -62,7 +59,12 @@ export function createMcpDispatcher() {
         return {
           jsonrpc: '2.0',
           id,
-          result: { isError: true, content: [{ type: 'text', text: JSON.stringify({ error: err instanceof Error ? err.message : String(err) }) }] }
+          result: {
+            isError: true,
+            content: [
+              { type: 'text', text: JSON.stringify({ error: err instanceof Error ? err.message : String(err) }) }
+            ]
+          }
         };
       }
     }

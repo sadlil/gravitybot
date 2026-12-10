@@ -86,13 +86,27 @@ let lsDegradedNotified = false;
 // State selectors
 // ---------------------------------------------------------------------------
 
-function getBots() { return snapshot?.bots || []; }
-function getGroups() { return snapshot?.groups || []; }
-function getSections() { return snapshot?.sections || []; }
-function getBot(id) { return getBots().find((b) => b.id === id) || null; }
-function getGroup(id) { return getGroups().find((g) => g.id === id) || null; }
-function getSection(id) { return getSections().find((s) => s.id === id) || null; }
-function pendingApprovalsForBot(botId) { return (snapshot?.approvals || []).filter((a) => a.botId === botId && a.status === 'pending'); }
+function getBots() {
+  return snapshot?.bots || [];
+}
+function getGroups() {
+  return snapshot?.groups || [];
+}
+function getSections() {
+  return snapshot?.sections || [];
+}
+function getBot(id) {
+  return getBots().find((b) => b.id === id) || null;
+}
+function getGroup(id) {
+  return getGroups().find((g) => g.id === id) || null;
+}
+function getSection(id) {
+  return getSections().find((s) => s.id === id) || null;
+}
+function pendingApprovalsForBot(botId) {
+  return (snapshot?.approvals || []).filter((a) => a.botId === botId && a.status === 'pending');
+}
 
 function resolveThreadById(id) {
   if (!id) return null;
@@ -136,11 +150,20 @@ function getActiveBot() {
 }
 
 function jumpToNamedThread(rawName) {
-  const needle = String(rawName || '').trim().toLowerCase().replace(/^#/, '');
+  const needle = String(rawName || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^#/, '');
   if (!needle) return;
-  const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9_-]+/g, '-');
+  const norm = (s) =>
+    String(s || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, '-');
   for (const g of getGroups()) {
-    if (g.name.toLowerCase() === needle || norm(g.name) === needle) { selectThread(g.id); return; }
+    if (g.name.toLowerCase() === needle || norm(g.name) === needle) {
+      selectThread(g.id);
+      return;
+    }
   }
   for (const b of getBots()) {
     if (b.name.toLowerCase() === needle || norm(b.name) === needle || b.id.toLowerCase() === needle) {
@@ -364,7 +387,11 @@ function hidePopoverEl(el) {
   if (!el) return;
   el.classList.remove('is-open');
   if (typeof el.hidePopover === 'function') {
-    try { el.hidePopover(); } catch { /* already closed */ }
+    try {
+      el.hidePopover();
+    } catch {
+      /* already closed */
+    }
   }
 }
 
@@ -471,7 +498,11 @@ function bindDrawerResizer() {
     startX = e.clientX;
     startW = $('gbDrawer')?.getBoundingClientRect().width || ui.drawerWidth || 340;
     document.body.classList.add('is-resizing');
-    try { handle.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    try {
+      handle.setPointerCapture(e.pointerId);
+    } catch {
+      /* ignore */
+    }
     e.preventDefault();
   });
 
@@ -485,7 +516,11 @@ function bindDrawerResizer() {
     if (!dragging) return;
     dragging = false;
     document.body.classList.remove('is-resizing');
-    try { handle.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
+    try {
+      handle.releasePointerCapture(e.pointerId);
+    } catch {
+      /* ignore */
+    }
     applyDrawerWidth(ui.drawerWidth, true);
   };
 
@@ -494,9 +529,16 @@ function bindDrawerResizer() {
   handle.addEventListener('dblclick', () => applyDrawerWidth(340, true));
 
   handle.addEventListener('keydown', (e) => {
-    if (e.key === 'ArrowLeft') { e.preventDefault(); applyDrawerWidth(ui.drawerWidth + 20, true); }
-    else if (e.key === 'ArrowRight') { e.preventDefault(); applyDrawerWidth(ui.drawerWidth - 20, true); }
-    else if (e.key === 'Home') { e.preventDefault(); applyDrawerWidth(340, true); }
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      applyDrawerWidth(ui.drawerWidth + 20, true);
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      applyDrawerWidth(ui.drawerWidth - 20, true);
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      applyDrawerWidth(340, true);
+    }
   });
 }
 
@@ -555,10 +597,18 @@ function bindEvents() {
   document.addEventListener('click', (e) => {
     const t = e.target;
     const closeId = t.closest('[data-close-dlg]')?.dataset.closeDlg;
-    if (closeId) { closeDlg(closeId); return; }
+    if (closeId) {
+      closeDlg(closeId);
+      return;
+    }
 
     if (!('popover' in HTMLElement.prototype)) {
-      if (!t.closest('.gb-menu-anchor') && !t.closest('#contextMenu') && !t.closest('[data-quick-more]') && !t.closest('[data-sec-menu]')) {
+      if (
+        !t.closest('.gb-menu-anchor') &&
+        !t.closest('#contextMenu') &&
+        !t.closest('[data-quick-more]') &&
+        !t.closest('[data-sec-menu]')
+      ) {
         closePopovers();
       }
     }
@@ -573,9 +623,17 @@ function bindEvents() {
 
     // Create / Edit Bot pickers
     const dm = t.closest('[data-dlg-mascot]');
-    if (dm) { ui.botDlg.mascot = dm.dataset.dlgMascot; renderBotDlgPickers(); return; }
+    if (dm) {
+      ui.botDlg.mascot = dm.dataset.dlgMascot;
+      renderBotDlgPickers();
+      return;
+    }
     const dc = t.closest('[data-dlg-color]');
-    if (dc) { ui.botDlg.color = dc.dataset.dlgColor; renderBotDlgPickers(); return; }
+    if (dc) {
+      ui.botDlg.color = dc.dataset.dlgColor;
+      renderBotDlgPickers();
+      return;
+    }
 
     // Chat Header More menu actions
     const chatAct = t.closest('[data-chat-more-action]')?.dataset.chatMoreAction;
@@ -592,7 +650,9 @@ function bindEvents() {
         syncShell();
       } else if (chatAct === 'toggle-pin') {
         const ep = cur.type === 'group' ? '/api/groups/upsert' : '/api/bots/upsert';
-        api(ep, { id: cur.item.id, pinned: !cur.item.pinned }).then(() => showToast(cur.item.pinned ? 'Unpinned' : 'Pinned to top'));
+        api(ep, { id: cur.item.id, pinned: !cur.item.pinned }).then(() =>
+          showToast(cur.item.pinned ? 'Unpinned' : 'Pinned to top')
+        );
       } else if (chatAct === 'open-computer' && owner) {
         ui.drawerOpen = true;
         ui.drawerTab = 'computer';
@@ -619,8 +679,11 @@ function bindEvents() {
           api('/api/subthreads/delete', { subthreadId: cur.item.id }).then(() => selectThread(owner.id))
         );
       } else if (chatAct === 'clear-chat') {
-        confirmAction('Clear messages?', 'Clears messages in this chat while keeping saved memory and schedules.', () =>
-          api('/api/messages/clear', { threadId: cur.item.id }).then(() => showToast('Messages cleared')), 'Clear'
+        confirmAction(
+          'Clear messages?',
+          'Clears messages in this chat while keeping saved memory and schedules.',
+          () => api('/api/messages/clear', { threadId: cur.item.id }).then(() => showToast('Messages cleared')),
+          'Clear'
         );
       }
       return;
@@ -632,8 +695,11 @@ function bindEvents() {
       hidePopoverEl($('composerToolsMenu'));
       const cur = getSelected();
       const owner = cur?.bot || (cur?.type === 'bot' ? cur.item : null);
-      if (cTool === 'open-computer' && owner) { ui.drawerOpen = true; ui.drawerTab = 'computer'; renderAll(); }
-      else if (cTool === 'new-topic' && owner) openSubthreadDlg({ botId: owner.id });
+      if (cTool === 'open-computer' && owner) {
+        ui.drawerOpen = true;
+        ui.drawerTab = 'computer';
+        renderAll();
+      } else if (cTool === 'new-topic' && owner) openSubthreadDlg({ botId: owner.id });
       else if (cTool === 'schedule' && owner) openRoutineEditorDlg({ botId: owner.id });
       return;
     }
@@ -645,7 +711,13 @@ function bindEvents() {
       if (cur && cur.type !== 'group') {
         const nextMode = threadComp === 'follow' ? null : threadComp;
         api('/api/computer/thread-override', { threadId: cur.item.id, mode: nextMode })
-          .then((res) => showToast(res.computerOverride ? `This chat works on ${friendlyComputerMode(res.computerOverride)}` : 'Following Bot computer setting'))
+          .then((res) =>
+            showToast(
+              res.computerOverride
+                ? `This chat works on ${friendlyComputerMode(res.computerOverride)}`
+                : 'Following Bot computer setting'
+            )
+          )
           .catch((err) => showToast(err.message));
       }
       return;
@@ -675,7 +747,8 @@ function bindEvents() {
       if (pickModelEl.closest('[data-model-picker-scope="drawer"]')) {
         closeStyledSelectMenu({ restoreFocus: true });
         const b = getActiveBot();
-        if (b) api('/api/bots/upsert', { id: b.id, model: pickModel || 'default' }).then(() => showToast('Model updated'));
+        if (b)
+          api('/api/bots/upsert', { id: b.id, model: pickModel || 'default' }).then(() => showToast('Model updated'));
         return;
       }
       hidePopoverEl($('modelMenu'));
@@ -735,19 +808,40 @@ function bindEvents() {
 
     // Sidebar selection & unhide
     const unhide = t.closest('[data-unhide]');
-    if (unhide) { api('/api/bots/upsert', { id: unhide.dataset.unhide, hidden: false }); return; }
+    if (unhide) {
+      api('/api/bots/upsert', { id: unhide.dataset.unhide, hidden: false });
+      return;
+    }
     const selBtn = t.closest('[data-select-thread]');
-    if (selBtn) { selectThread(selBtn.dataset.selectThread); return; }
+    if (selBtn) {
+      selectThread(selBtn.dataset.selectThread);
+      return;
+    }
     const row = t.closest('.gb-row[data-thread-id]');
-    if (row && !t.closest('input') && !t.closest('[data-stop]')) { selectThread(row.dataset.threadId); return; }
+    if (row && !t.closest('input') && !t.closest('[data-stop]')) {
+      selectThread(row.dataset.threadId);
+      return;
+    }
 
     // Onboarding starter chips & Bot Templates
     const jobOpt = t.closest('[data-job-prompt]');
-    if (jobOpt) { sendText(jobOpt.dataset.jobPrompt); return; }
+    if (jobOpt) {
+      sendText(jobOpt.dataset.jobPrompt);
+      return;
+    }
     const dismissJob = t.closest('[data-dismiss-job]');
-    if (dismissJob) { api('/api/bots/upsert', { id: dismissJob.dataset.dismissJob, onboardingDismissed: true }); return; }
-    if (t.closest('#btnEmptyCreateBot')) { openCreateBotDlg(); return; }
-    if (t.closest('#btnFirstOpenGallery') || t.closest('[data-open-gallery]')) { openTemplatesDlg(); return; }
+    if (dismissJob) {
+      api('/api/bots/upsert', { id: dismissJob.dataset.dismissJob, onboardingDismissed: true });
+      return;
+    }
+    if (t.closest('#btnEmptyCreateBot')) {
+      openCreateBotDlg();
+      return;
+    }
+    if (t.closest('#btnFirstOpenGallery') || t.closest('[data-open-gallery]')) {
+      openTemplatesDlg();
+      return;
+    }
     const instTpl = t.closest('[data-install-tpl]');
     if (instTpl) {
       instTpl.disabled = true;
@@ -761,7 +855,9 @@ function bindEvents() {
           showToast(`Added ${res.bot.name}`);
         })
         .catch((err) => showToast(err.message))
-        .finally(() => { instTpl.disabled = false; });
+        .finally(() => {
+          instTpl.disabled = false;
+        });
       return;
     }
     const undoBtn = t.closest('[data-undo-receipt]');
@@ -769,7 +865,10 @@ function bindEvents() {
       undoBtn.disabled = true;
       api('/api/receipts/undo', { receiptId: undoBtn.dataset.undoReceipt })
         .then((res) => showToast(`Undid: ${res.receipt?.summary || 'change'}`))
-        .catch((err) => { undoBtn.disabled = false; showToast(err.message); });
+        .catch((err) => {
+          undoBtn.disabled = false;
+          showToast(err.message);
+        });
       return;
     }
 
@@ -798,12 +897,18 @@ function bindEvents() {
       showToast('Downloaded');
       return;
     }
-    if (t.closest('#btnPickPkgFile')) { $('pkgFileInput')?.click(); return; }
+    if (t.closest('#btnPickPkgFile')) {
+      $('pkgFileInput')?.click();
+      return;
+    }
     if (t.closest('#btnPreviewPkg') && ui.pkgDlg) {
       const md = $('pkgImportInput')?.value || '';
       ui.pkgDlg.importText = md;
       api('/api/packages/import', { markdown: md, dryRun: true })
-        .then((res) => { ui.pkgDlg.preview = res; renderPackageDlg(); })
+        .then((res) => {
+          ui.pkgDlg.preview = res;
+          renderPackageDlg();
+        })
         .catch((err) => showToast(err.message));
       return;
     }
@@ -823,7 +928,8 @@ function bindEvents() {
     const togAct = t.closest('[data-toggle-act]');
     if (togAct) {
       const id = togAct.dataset.toggleAct;
-      if (ui.expandedAct.has(id)) ui.expandedAct.delete(id); else ui.expandedAct.add(id);
+      if (ui.expandedAct.has(id)) ui.expandedAct.delete(id);
+      else ui.expandedAct.add(id);
       renderTranscript();
       return;
     }
@@ -831,11 +937,22 @@ function bindEvents() {
     if (apr) {
       apr.disabled = true;
       api('/api/approvals/decide', { approvalId: apr.dataset.apr, decision: apr.dataset.choice })
-        .then(() => showToast(apr.dataset.choice === 'deny' ? 'Not allowed' : apr.dataset.choice === 'always' ? 'Always allowed' : 'Allowed once'))
+        .then(() =>
+          showToast(
+            apr.dataset.choice === 'deny'
+              ? 'Not allowed'
+              : apr.dataset.choice === 'always'
+                ? 'Always allowed'
+                : 'Allowed once'
+          )
+        )
         .catch((err) => showToast(err.message));
       return;
     }
-    if (t.closest('[data-edit-rules]')) { openSettingsDlg({ tab: 'safety' }); return; }
+    if (t.closest('[data-edit-rules]')) {
+      openSettingsDlg({ tab: 'safety' });
+      return;
+    }
     const openCompTab = t.closest('[data-open-comp-tab]');
     if (openCompTab) {
       if (openCompTab.dataset.openCompTab && ui.selectedId !== openCompTab.dataset.openCompTab) {
@@ -852,33 +969,63 @@ function bindEvents() {
       const tkoStatus = resolveTko.dataset.tkoStatus || 'completed';
       api('/api/takeovers/resolve', { takeoverId: resolveTko.dataset.resolveTko, status: tkoStatus })
         .then(() => showToast(tkoStatus === 'dismissed' ? 'Dismissed' : 'Resumed'))
-        .catch((err) => { resolveTko.disabled = false; showToast(err.message); });
+        .catch((err) => {
+          resolveTko.disabled = false;
+          showToast(err.message);
+        });
       return;
     }
 
     // Transcript actions
     const jump = t.closest('[data-jump-thread]');
-    if (jump?.dataset.jumpThread) { selectThread(jump.dataset.jumpThread); return; }
+    if (jump?.dataset.jumpThread) {
+      selectThread(jump.dataset.jumpThread);
+      return;
+    }
     const jumpName = t.closest('[data-jump-name]');
-    if (jumpName?.dataset.jumpName) { jumpToNamedThread(jumpName.dataset.jumpName); return; }
+    if (jumpName?.dataset.jumpName) {
+      jumpToNamedThread(jumpName.dataset.jumpName);
+      return;
+    }
     const ansQ = t.closest('[data-answer-q]');
     if (ansQ) {
       ansQ.disabled = true;
       api('/api/questions/answer', { questionId: ansQ.dataset.answerQ, answer: ansQ.dataset.qVal })
         .then(() => showToast('Reply sent'))
-        .catch((err) => { ansQ.disabled = false; showToast(err.message); });
+        .catch((err) => {
+          ansQ.disabled = false;
+          showToast(err.message);
+        });
       return;
     }
     const reactBtn = t.closest('[data-react-msg]');
     if (reactBtn) {
       const cur = getSelected();
-      if (cur) api('/api/messages/react', { threadId: cur.item.id, messageId: reactBtn.dataset.reactMsg, emoji: reactBtn.dataset.emoji });
+      if (cur)
+        api('/api/messages/react', {
+          threadId: cur.item.id,
+          messageId: reactBtn.dataset.reactMsg,
+          emoji: reactBtn.dataset.emoji
+        });
       return;
     }
     const rep = t.closest('[data-reply-msg]');
-    if (rep) { ui.replyToId = rep.dataset.replyMsg; renderComposerChips(); $('composerInput')?.focus(); return; }
-    if (t.closest('[data-clear-reply]')) { ui.replyToId = null; renderComposerChips(); return; }
-    if (t.closest('[data-clear-skill]')) { ui.skillSlug = null; renderComposerChips(); return; }
+    if (rep) {
+      ui.replyToId = rep.dataset.replyMsg;
+      renderComposerChips();
+      $('composerInput')?.focus();
+      return;
+    }
+    if (t.closest('[data-clear-reply]')) {
+      ui.replyToId = null;
+      renderComposerChips();
+      return;
+    }
+    if (t.closest('[data-clear-skill]')) {
+      ui.skillSlug = null;
+      renderComposerChips();
+      return;
+    }
     const useSkill = t.closest('[data-use-skill]');
     if (useSkill) {
       hidePopoverEl($('composerToolsMenu'));
@@ -889,17 +1036,30 @@ function bindEvents() {
       return;
     }
     const cpyMsg = t.closest('[data-copy-msg]');
-    if (cpyMsg) { const m = getSelected()?.item.messages?.find((x) => x.id === cpyMsg.dataset.copyMsg); if (m) copyText(m.text); return; }
+    if (cpyMsg) {
+      const m = getSelected()?.item.messages?.find((x) => x.id === cpyMsg.dataset.copyMsg);
+      if (m) copyText(m.text);
+      return;
+    }
     const delMsg = t.closest('[data-del-msg]');
     if (delMsg) {
       const cur = getSelected();
-      if (cur) confirmAction('Delete message?', 'Removes this message from the chat.', () => api('/api/messages/delete', { threadId: cur.item.id, messageId: delMsg.dataset.delMsg }));
+      if (cur)
+        confirmAction('Delete message?', 'Removes this message from the chat.', () =>
+          api('/api/messages/delete', { threadId: cur.item.id, messageId: delMsg.dataset.delMsg })
+        );
       return;
     }
     const cpyCode = t.closest('[data-copy-code]');
-    if (cpyCode) { copyText(cpyCode.closest('.gb-mermaid-card, pre')?.querySelector('code')?.textContent || '', 'Code copied'); return; }
+    if (cpyCode) {
+      copyText(cpyCode.closest('.gb-mermaid-card, pre')?.querySelector('code')?.textContent || '', 'Code copied');
+      return;
+    }
     const cpyVal = t.closest('[data-copy-val]');
-    if (cpyVal) { copyText(cpyVal.dataset.copyVal); return; }
+    if (cpyVal) {
+      copyText(cpyVal.dataset.copyVal);
+      return;
+    }
 
     // Antigravity Native UI Component interactions (<plugin-card>, sidecar:// pills, conversation:// links, carousels)
     const pInstall = t.closest('[data-plugin-install]');
@@ -1004,7 +1164,9 @@ function bindEvents() {
         const cur = Number(car.dataset.carouselCur || 0);
         const next = (cur + Number(carStep.dataset.carouselStep) + total) % total;
         car.dataset.carouselCur = String(next);
-        car.querySelectorAll('.gb-carousel-slide').forEach((s, idx) => { s.hidden = idx !== next; });
+        car.querySelectorAll('.gb-carousel-slide').forEach((s, idx) => {
+          s.hidden = idx !== next;
+        });
         const cnt = car.querySelector('.gb-carousel-count');
         if (cnt) cnt.textContent = `${next + 1} / ${total}`;
       }
@@ -1013,9 +1175,15 @@ function bindEvents() {
 
     // Mention picker & queue
     const mItem = t.closest('[data-mention-i]');
-    if (mItem) { insertMention(Number(mItem.dataset.mentionI)); return; }
+    if (mItem) {
+      insertMention(Number(mItem.dataset.mentionI));
+      return;
+    }
     const qNow = t.closest('[data-queue-now]');
-    if (qNow) { sendQueuedNow(Number(qNow.dataset.queueNow)); return; }
+    if (qNow) {
+      sendQueuedNow(Number(qNow.dataset.queueNow));
+      return;
+    }
     const qRm = t.closest('[data-queue-rm]');
     if (qRm) {
       const cur = getSelected();
@@ -1028,34 +1196,57 @@ function bindEvents() {
 
     // Drawer interactions
     const dTab = t.closest('[data-drawer-tab]');
-    if (dTab) { ui.drawerTab = dTab.dataset.drawerTab; renderDrawer(true); return; }
+    if (dTab) {
+      ui.drawerTab = dTab.dataset.drawerTab;
+      renderDrawer(true);
+      return;
+    }
     const activeBot = () => {
       const c = getSelected();
       return c?.bot || (c?.type === 'bot' ? c.item : null);
     };
-    if (t.closest('#btnDrawerExportBot')) { const b = activeBot(); if (b) openPackageDlg({ mode: 'export', botId: b.id }); return; }
-    if (t.closest('#btnDrawerAskRoutine')) { const b = activeBot(); openRoutineEditorDlg({ botId: b?.id || null }); return; }
+    if (t.closest('#btnDrawerExportBot')) {
+      const b = activeBot();
+      if (b) openPackageDlg({ mode: 'export', botId: b.id });
+      return;
+    }
+    if (t.closest('#btnDrawerAskRoutine')) {
+      const b = activeBot();
+      openRoutineEditorDlg({ botId: b?.id || null });
+      return;
+    }
     const restRev = t.closest('[data-restore-rev]');
     if (restRev) {
       const b = activeBot();
-      if (b) api('/api/bots/restore-revision', { botId: b.id, revisionId: restRev.dataset.restoreRev }).then(() => showToast('Restored previous version')).catch((err) => showToast(err.message));
+      if (b)
+        api('/api/bots/restore-revision', { botId: b.id, revisionId: restRev.dataset.restoreRev })
+          .then(() => showToast('Restored previous version'))
+          .catch((err) => showToast(err.message));
       return;
     }
     const confMem = t.closest('[data-confirm-mem]');
     if (confMem) {
       const b = activeBot();
-      if (b) api('/api/memories/confirm', { botId: b.id, memoryId: confMem.dataset.confirmMem }).then(() => showToast('Saved to memory'));
+      if (b)
+        api('/api/memories/confirm', { botId: b.id, memoryId: confMem.dataset.confirmMem }).then(() =>
+          showToast('Saved to memory')
+        );
       return;
     }
     const revMj = t.closest('[data-revert-mj]');
     if (revMj) {
       const b = activeBot();
-      if (b) api('/api/memories/revert', { botId: b.id, journalId: revMj.dataset.revertMj }).then(() => showToast('Undid memory change'));
+      if (b)
+        api('/api/memories/revert', { botId: b.id, journalId: revMj.dataset.revertMj }).then(() =>
+          showToast('Undid memory change')
+        );
       return;
     }
     const delSecMem = t.closest('[data-del-secmem]');
     if (delSecMem) {
-      api('/api/section-memory/delete', { sectionId: delSecMem.dataset.secId, id: delSecMem.dataset.delSecmem }).then(() => showToast('Removed note'));
+      api('/api/section-memory/delete', { sectionId: delSecMem.dataset.secId, id: delSecMem.dataset.delSecmem }).then(
+        () => showToast('Removed note')
+      );
       return;
     }
     if (t.closest('#btnRunDream')) {
@@ -1071,7 +1262,10 @@ function bindEvents() {
     }
     if (t.closest('#btnTidyMem')) {
       const b = activeBot();
-      if (b) api('/api/memories/tidy', { botId: b.id }).then((res) => showToast(res.tidy?.archivedDelta ? `Cleaned up ${res.tidy.archivedDelta} note(s)` : 'Already tidy'));
+      if (b)
+        api('/api/memories/tidy', { botId: b.id }).then((res) =>
+          showToast(res.tidy?.archivedDelta ? `Cleaned up ${res.tidy.archivedDelta} note(s)` : 'Already tidy')
+        );
       return;
     }
     const applyIdea = t.closest('[data-apply-idea]');
@@ -1085,18 +1279,47 @@ function bindEvents() {
       return;
     }
     const disIdea = t.closest('[data-dismiss-idea]');
-    if (disIdea) { const b = activeBot(); if (b) api('/api/bots/dismiss-idea', { botId: b.id, ideaId: disIdea.dataset.dismissIdea }); return; }
-    if (t.closest('#btnToggleAvatarPick')) { ui.avatarPickerOpen = !ui.avatarPickerOpen; renderDrawer(true); return; }
-    if (t.closest('#btnDrawerEditBot')) { const b = activeBot(); if (b) openEditBotDlg(b.id, { focusDetails: true }); return; }
-    if (t.closest('#btnCloneBot')) {
+    if (disIdea) {
       const b = activeBot();
-      if (b) api('/api/bots/clone', { botId: b.id }).then((res) => { selectThread(res.bot.id); showToast(`Duplicated ${res.bot.name}`); });
+      if (b) api('/api/bots/dismiss-idea', { botId: b.id, ideaId: disIdea.dataset.dismissIdea });
       return;
     }
-    if (t.closest('#btnToggleAllLib')) { ui.showAllLib = !ui.showAllLib; renderDrawer(true); return; }
-    if (t.closest('#btnToggleAllMem')) { ui.showAllMem = !ui.showAllMem; renderDrawer(true); return; }
+    if (t.closest('#btnToggleAvatarPick')) {
+      ui.avatarPickerOpen = !ui.avatarPickerOpen;
+      renderDrawer(true);
+      return;
+    }
+    if (t.closest('#btnDrawerEditBot')) {
+      const b = activeBot();
+      if (b) openEditBotDlg(b.id, { focusDetails: true });
+      return;
+    }
+    if (t.closest('#btnCloneBot')) {
+      const b = activeBot();
+      if (b)
+        api('/api/bots/clone', { botId: b.id }).then((res) => {
+          selectThread(res.bot.id);
+          showToast(`Duplicated ${res.bot.name}`);
+        });
+      return;
+    }
+    if (t.closest('#btnToggleAllLib')) {
+      ui.showAllLib = !ui.showAllLib;
+      renderDrawer(true);
+      return;
+    }
+    if (t.closest('#btnToggleAllMem')) {
+      ui.showAllMem = !ui.showAllMem;
+      renderDrawer(true);
+      return;
+    }
     const pinLib = t.closest('[data-pin-lib]');
-    if (pinLib) { const b = activeBot(); if (b) api('/api/library/pin', { botId: b.id, itemId: pinLib.dataset.pinLib, pinned: pinLib.dataset.pinned !== '1' }); return; }
+    if (pinLib) {
+      const b = activeBot();
+      if (b)
+        api('/api/library/pin', { botId: b.id, itemId: pinLib.dataset.pinLib, pinned: pinLib.dataset.pinned !== '1' });
+      return;
+    }
     const openFile = t.closest('[data-open-file]');
     if (openFile?.dataset.openFile) {
       const rawPath = openFile.dataset.openFile;
@@ -1104,12 +1327,16 @@ function bindEvents() {
         openFilePreview(rawPath);
       } else {
         const fileUri = rawPath.startsWith('file://') ? rawPath : rawPath.startsWith('/') ? `file://${rawPath}` : '';
-        if (fileUri && window.sidecar?.ui?.toggleAuxPane) window.sidecar.ui.toggleAuxPane({ tabType: 'fileView', uri: fileUri });
+        if (fileUri && window.sidecar?.ui?.toggleAuxPane)
+          window.sidecar.ui.toggleAuxPane({ tabType: 'fileView', uri: fileUri });
         else copyText(rawPath, 'Path copied');
       }
       return;
     }
-    if (t.closest('#btnPreviewBack')) { navigateFilePreview(-1); return; }
+    if (t.closest('#btnPreviewBack')) {
+      navigateFilePreview(-1);
+      return;
+    }
     const pvMode = t.closest('[data-preview-view]');
     if (pvMode && ui.filePreview) {
       ui.filePreview.viewMode = pvMode.dataset.previewView === 'source' ? 'source' : 'demo';
@@ -1123,20 +1350,26 @@ function bindEvents() {
       if (labelSpan) {
         const orig = labelSpan.textContent;
         labelSpan.textContent = 'Copied';
-        setTimeout(() => { if (labelSpan.isConnected) labelSpan.textContent = orig; }, 1400);
+        setTimeout(() => {
+          if (labelSpan.isConnected) labelSpan.textContent = orig;
+        }, 1400);
       }
       return;
     }
     const pvCopyJsonBtn = t.closest('#btnPreviewCopyJson');
     if (pvCopyJsonBtn && ui.filePreview?.file?.content) {
       let pretty = ui.filePreview.file.content;
-      try { pretty = JSON.stringify(JSON.parse(pretty), null, 2); } catch {}
+      try {
+        pretty = JSON.stringify(JSON.parse(pretty), null, 2);
+      } catch {}
       copyText(pretty, 'Formatted JSON copied');
       const labelSpan = pvCopyJsonBtn.querySelector('span');
       if (labelSpan) {
         const orig = labelSpan.textContent;
         labelSpan.textContent = 'Copied';
-        setTimeout(() => { if (labelSpan.isConnected) labelSpan.textContent = orig; }, 1400);
+        setTimeout(() => {
+          if (labelSpan.isConnected) labelSpan.textContent = orig;
+        }, 1400);
       }
       return;
     }
@@ -1170,7 +1403,11 @@ function bindEvents() {
     if (imgZoomBtn && ui.filePreview) {
       const action = imgZoomBtn.dataset.imgZoom;
       if (action === 'fit') ui.filePreview.imgZoom = 100;
-      else ui.filePreview.imgZoom = Math.max(25, Math.min(400, (Number(ui.filePreview.imgZoom) || 100) + Number(action || 0)));
+      else
+        ui.filePreview.imgZoom = Math.max(
+          25,
+          Math.min(400, (Number(ui.filePreview.imgZoom) || 100) + Number(action || 0))
+        );
       renderFilePreviewDlg();
       return;
     }
@@ -1182,7 +1419,9 @@ function bindEvents() {
     const jsonToggle = t.closest('[data-json-toggle]');
     if (jsonToggle) {
       const expand = jsonToggle.dataset.jsonToggle === 'expand';
-      document.querySelectorAll('#previewJsonTree details.gb-jt-node').forEach((d) => { d.open = expand; });
+      document.querySelectorAll('#previewJsonTree details.gb-jt-node').forEach((d) => {
+        d.open = expand;
+      });
       return;
     }
     if (t.closest('#btnCloseFilePreview')) {
@@ -1190,13 +1429,37 @@ function bindEvents() {
       return;
     }
     const pinMem = t.closest('[data-pin-mem]');
-    if (pinMem) { const b = activeBot(); if (b) api('/api/memories/upsert', { botId: b.id, memoryId: pinMem.dataset.pinMem, pinned: pinMem.dataset.pinned !== '1' }); return; }
+    if (pinMem) {
+      const b = activeBot();
+      if (b)
+        api('/api/memories/upsert', {
+          botId: b.id,
+          memoryId: pinMem.dataset.pinMem,
+          pinned: pinMem.dataset.pinned !== '1'
+        });
+      return;
+    }
     const delMem = t.closest('[data-del-mem]');
-    if (delMem) { const b = activeBot(); if (b) api('/api/memories/delete', { botId: b.id, memoryId: delMem.dataset.delMem }).then(() => showToast('Forgotten')); return; }
+    if (delMem) {
+      const b = activeBot();
+      if (b)
+        api('/api/memories/delete', { botId: b.id, memoryId: delMem.dataset.delMem }).then(() =>
+          showToast('Forgotten')
+        );
+      return;
+    }
     const sm = t.closest('[data-set-mascot]');
-    if (sm) { const b = activeBot(); if (b) api('/api/bots/upsert', { id: b.id, mascot: sm.dataset.setMascot }); return; }
+    if (sm) {
+      const b = activeBot();
+      if (b) api('/api/bots/upsert', { id: b.id, mascot: sm.dataset.setMascot });
+      return;
+    }
     const sc = t.closest('[data-set-color]');
-    if (sc) { const b = activeBot(); if (b) api('/api/bots/upsert', { id: b.id, color: sc.dataset.setColor }); return; }
+    if (sc) {
+      const b = activeBot();
+      if (b) api('/api/bots/upsert', { id: b.id, color: sc.dataset.setColor });
+      return;
+    }
     const watchComp = t.closest('[data-watch-comp]');
     if (watchComp && !t.closest('button[data-frame-step]')) {
       openComputerWindow(watchComp.dataset.watchComp);
@@ -1242,7 +1505,13 @@ function bindEvents() {
         persistFrame: true
       })
         .then((res) => {
-          ui.compWinStatus = { ...(ui.compWinStatus || {}), botId: ui.compWinBotId, running: true, url: res.url, title: res.title };
+          ui.compWinStatus = {
+            ...(ui.compWinStatus || {}),
+            botId: ui.compWinBotId,
+            running: true,
+            url: res.url,
+            title: res.title
+          };
           preloadComputerLiveFrame(ui.compWinBotId, { fresh: false });
         })
         .catch((err) => showToast(err.message));
@@ -1254,18 +1523,33 @@ function bindEvents() {
       ui.compWinManual = true;
       api('/api/computer/browser', { botId: ui.compWinBotId, action: 'open', url: cwinLaunch.dataset.cwinLaunch })
         .then((res) => {
-          ui.compWinStatus = { ...(ui.compWinStatus || {}), botId: ui.compWinBotId, running: true, url: res.url, title: res.title };
+          ui.compWinStatus = {
+            ...(ui.compWinStatus || {}),
+            botId: ui.compWinBotId,
+            running: true,
+            url: res.url,
+            title: res.title
+          };
           preloadComputerLiveFrame(ui.compWinBotId, { fresh: false });
           renderComputerWindow();
         })
-        .catch((err) => { cwinLaunch.disabled = false; showToast(err.message); });
+        .catch((err) => {
+          cwinLaunch.disabled = false;
+          showToast(err.message);
+        });
       return;
     }
     const cwinAct = t.closest('[data-cwin-act]');
     if (cwinAct && ui.compWinBotId) {
       api('/api/computer/browser', { botId: ui.compWinBotId, action: cwinAct.dataset.cwinAct })
         .then((res) => {
-          ui.compWinStatus = { ...(ui.compWinStatus || {}), botId: ui.compWinBotId, running: true, url: res.url, title: res.title };
+          ui.compWinStatus = {
+            ...(ui.compWinStatus || {}),
+            botId: ui.compWinBotId,
+            running: true,
+            url: res.url,
+            title: res.title
+          };
           preloadComputerLiveFrame(ui.compWinBotId, { fresh: false });
           refreshComputerWindowStatus(ui.compWinBotId);
         })
@@ -1289,7 +1573,9 @@ function bindEvents() {
           rip.style.left = `${e.clientX - rect.left}px`;
           rip.style.top = `${e.clientY - rect.top}px`;
           rip.hidden = false;
-          setTimeout(() => { rip.hidden = true; }, 380);
+          setTimeout(() => {
+            rip.hidden = true;
+          }, 380);
         }
         $('compWinStage')?.focus();
         api('/api/computer/browser', {
@@ -1301,7 +1587,13 @@ function bindEvents() {
           persistFrame: true
         })
           .then((res) => {
-            ui.compWinStatus = { ...(ui.compWinStatus || {}), botId: ui.compWinBotId, running: true, url: res.url, title: res.title };
+            ui.compWinStatus = {
+              ...(ui.compWinStatus || {}),
+              botId: ui.compWinBotId,
+              running: true,
+              url: res.url,
+              title: res.title
+            };
             preloadComputerLiveFrame(ui.compWinBotId, { fresh: false });
             if ($('compWinUrlInput') && document.activeElement !== $('compWinUrlInput') && res.url) {
               $('compWinUrlInput').value = res.url;
@@ -1326,12 +1618,18 @@ function bindEvents() {
     }
     if (t.closest('#btnGrantHostConsent')) {
       const b = activeBot();
-      if (b) api('/api/computer/configure', { botId: b.id, grantHostConsent: true }).then(() => showToast(`Allowed ${b.name} on This Mac`)).catch((err) => showToast(err.message));
+      if (b)
+        api('/api/computer/configure', { botId: b.id, grantHostConsent: true })
+          .then(() => showToast(`Allowed ${b.name} on This Mac`))
+          .catch((err) => showToast(err.message));
       return;
     }
     if (t.closest('#btnRevokeHostConsent')) {
       const b = activeBot();
-      if (b) api('/api/computer/configure', { botId: b.id, grantHostConsent: false }).then(() => showToast('Revoked This Mac consent')).catch((err) => showToast(err.message));
+      if (b)
+        api('/api/computer/configure', { botId: b.id, grantHostConsent: false })
+          .then(() => showToast('Revoked This Mac consent'))
+          .catch((err) => showToast(err.message));
       return;
     }
     const rmHostPath = t.closest('[data-rm-host-path]');
@@ -1339,7 +1637,9 @@ function bindEvents() {
       const b = activeBot();
       if (b) {
         const nextPaths = (b.computer?.allowedPaths || []).filter((p) => p !== rmHostPath.dataset.rmHostPath);
-        api('/api/computer/configure', { botId: b.id, allowedPaths: nextPaths }).then(() => showToast('Removed folder')).catch((err) => showToast(err.message));
+        api('/api/computer/configure', { botId: b.id, allowedPaths: nextPaths })
+          .then(() => showToast('Removed folder'))
+          .catch((err) => showToast(err.message));
       }
       return;
     }
@@ -1378,11 +1678,22 @@ function bindEvents() {
       const b = activeBot();
       if (b) {
         const btn = $('btnCaptureHostScreen');
-        if (btn) { btn.disabled = true; btn.textContent = 'Capturing…'; }
+        if (btn) {
+          btn.disabled = true;
+          btn.textContent = 'Capturing…';
+        }
         api('/api/computer/capture-screen', { botId: b.id })
-          .then(() => { ui.compFrameIdx = null; showToast('Captured preview'); })
+          .then(() => {
+            ui.compFrameIdx = null;
+            showToast('Captured preview');
+          })
           .catch((err) => showToast(err.message))
-          .finally(() => { if (btn) { btn.disabled = false; btn.textContent = 'Capture'; } });
+          .finally(() => {
+            if (btn) {
+              btn.disabled = false;
+              btn.textContent = 'Capture';
+            }
+          });
       }
       return;
     }
@@ -1412,21 +1723,36 @@ function bindEvents() {
       const b = activeBot();
       const scope = ui.compScope === 'shared' ? 'shared' : 'bot';
       if (b) {
-        api(`/api/computer/read?botId=${encodeURIComponent(b.id)}&scope=${encodeURIComponent(scope)}&path=${encodeURIComponent(cPrev.dataset.compPreview)}`)
-          .then((res) => { ui.compPreview = res.file; renderDrawer(true); })
+        api(
+          `/api/computer/read?botId=${encodeURIComponent(b.id)}&scope=${encodeURIComponent(scope)}&path=${encodeURIComponent(cPrev.dataset.compPreview)}`
+        )
+          .then((res) => {
+            ui.compPreview = res.file;
+            renderDrawer(true);
+          })
           .catch((err) => showToast(err.message));
       }
       return;
     }
-    if (t.closest('#btnCloseCompPreview')) { ui.compPreview = null; renderDrawer(true); return; }
-    if (t.closest('#btnCompUpload')) { $('compFileInput')?.click(); return; }
+    if (t.closest('#btnCloseCompPreview')) {
+      ui.compPreview = null;
+      renderDrawer(true);
+      return;
+    }
+    if (t.closest('#btnCompUpload')) {
+      $('compFileInput')?.click();
+      return;
+    }
     const cStage = t.closest('[data-comp-stage]');
     if (cStage) {
       const b = activeBot();
       const scope = ui.compScope === 'shared' ? 'shared' : 'bot';
       if (b) {
         api('/api/computer/stage-browser', { botId: b.id, scope, path: cStage.dataset.compStage })
-          .then((res) => { ensureComputerFilesLoaded(b, true); showToast(`Staged ${res.filename} for Browser upload`); })
+          .then((res) => {
+            ensureComputerFilesLoaded(b, true);
+            showToast(`Staged ${res.filename} for Browser upload`);
+          })
           .catch((err) => showToast(err.message));
       }
       return;
@@ -1462,24 +1788,50 @@ function bindEvents() {
     if (t.closest('#btnResetBot')) {
       const b = activeBot();
       if (b) {
-        confirmAction('Start a fresh chat?', 'Clears conversation history while keeping saved memories and schedules.', () => api('/api/bots/reset', { botId: b.id }).then(() => showToast('Fresh chat started')), 'Reset');
+        confirmAction(
+          'Start a fresh chat?',
+          'Clears conversation history while keeping saved memories and schedules.',
+          () => api('/api/bots/reset', { botId: b.id }).then(() => showToast('Fresh chat started')),
+          'Reset'
+        );
       }
       return;
     }
     if (t.closest('#btnDeleteBot')) {
       const b = activeBot();
-      if (b) confirmAction(`Delete ${b.name}?`, 'Erases its chat, memory, and schedules.', () => { ui.drawerOpen = false; return api('/api/bots/delete', { botId: b.id }); });
+      if (b)
+        confirmAction(`Delete ${b.name}?`, 'Erases its chat, memory, and schedules.', () => {
+          ui.drawerOpen = false;
+          return api('/api/bots/delete', { botId: b.id });
+        });
       return;
     }
     if (t.closest('#btnDelGroup')) {
       const cur = getSelected();
-      if (cur?.type === 'group') confirmAction(`Delete "${cur.item.name}"?`, 'Your Bots stay untouched.', () => { ui.drawerOpen = false; return api('/api/groups/delete', { groupId: cur.item.id }); });
+      if (cur?.type === 'group')
+        confirmAction(`Delete "${cur.item.name}"?`, 'Your Bots stay untouched.', () => {
+          ui.drawerOpen = false;
+          return api('/api/groups/delete', { groupId: cur.item.id });
+        });
       return;
     }
     const gAdd = t.closest('[data-grp-add]');
-    if (gAdd) { const cur = getSelected(); if (cur?.type === 'group') api('/api/groups/upsert', { id: cur.item.id, memberIds: [...cur.item.memberIds, gAdd.dataset.grpAdd] }); return; }
+    if (gAdd) {
+      const cur = getSelected();
+      if (cur?.type === 'group')
+        api('/api/groups/upsert', { id: cur.item.id, memberIds: [...cur.item.memberIds, gAdd.dataset.grpAdd] });
+      return;
+    }
     const gRem = t.closest('[data-grp-rem]');
-    if (gRem) { const cur = getSelected(); if (cur?.type === 'group') api('/api/groups/upsert', { id: cur.item.id, memberIds: cur.item.memberIds.filter((x) => x !== gRem.dataset.grpRem) }); return; }
+    if (gRem) {
+      const cur = getSelected();
+      if (cur?.type === 'group')
+        api('/api/groups/upsert', {
+          id: cur.item.id,
+          memberIds: cur.item.memberIds.filter((x) => x !== gRem.dataset.grpRem)
+        });
+      return;
+    }
     const gHold = t.closest('[data-grp-hold]');
     if (gHold) {
       const cur = getSelected();
@@ -1487,7 +1839,9 @@ function bindEvents() {
         const bid = gHold.dataset.grpHold;
         const curPaused = cur.item.pausedBotIds || [];
         const nextPaused = curPaused.includes(bid) ? curPaused.filter((x) => x !== bid) : [...curPaused, bid];
-        api('/api/groups/upsert', { id: cur.item.id, pausedBotIds: nextPaused }).then(() => showToast(nextPaused.includes(bid) ? 'Paused in this group' : 'Resumed in this group'));
+        api('/api/groups/upsert', { id: cur.item.id, pausedBotIds: nextPaused }).then(() =>
+          showToast(nextPaused.includes(bid) ? 'Paused in this group' : 'Resumed in this group')
+        );
       }
       return;
     }
@@ -1501,11 +1855,22 @@ function bindEvents() {
       if (ui.routinesHubTab === 'timeline') refreshRoutinesTimeline();
       return;
     }
-    if (t.closest('[data-open-rt-editor]')) { closeDlg('dlgRoutinesHub'); openRoutineEditorDlg(); return; }
+    if (t.closest('[data-open-rt-editor]')) {
+      closeDlg('dlgRoutinesHub');
+      openRoutineEditorDlg();
+      return;
+    }
     const openRt = t.closest('[data-open-rt]');
-    if (openRt) { closeDlg('dlgRoutinesHub'); openRoutineDlg(openRt.dataset.openRt); return; }
+    if (openRt) {
+      closeDlg('dlgRoutinesHub');
+      openRoutineDlg(openRt.dataset.openRt);
+      return;
+    }
     const rtEdit = t.closest('[data-rt-edit]');
-    if (rtEdit) { openRoutineEditorDlg({ routineId: rtEdit.dataset.rtEdit }); return; }
+    if (rtEdit) {
+      openRoutineEditorDlg({ routineId: rtEdit.dataset.rtEdit });
+      return;
+    }
     const syncRtEditorDraft = () => {
       if (!ui.routineEditor) return;
       if ($('rtBotSelect')) ui.routineEditor.botId = $('rtBotSelect').value;
@@ -1518,9 +1883,19 @@ function bindEvents() {
       if ($('rtDoneWhenInput')) ui.routineEditor.doneWhen = $('rtDoneWhenInput').value;
     };
     const rtPreset = t.closest('[data-rt-preset]');
-    if (rtPreset && ui.routineEditor) { syncRtEditorDraft(); ui.routineEditor.preset = rtPreset.dataset.rtPreset; renderRoutineDlg(); return; }
+    if (rtPreset && ui.routineEditor) {
+      syncRtEditorDraft();
+      ui.routineEditor.preset = rtPreset.dataset.rtPreset;
+      renderRoutineDlg();
+      return;
+    }
     const rtAccess = t.closest('[data-rt-access]');
-    if (rtAccess && ui.routineEditor) { syncRtEditorDraft(); ui.routineEditor.accessMode = rtAccess.dataset.rtAccess; renderRoutineDlg(); return; }
+    if (rtAccess && ui.routineEditor) {
+      syncRtEditorDraft();
+      ui.routineEditor.accessMode = rtAccess.dataset.rtAccess;
+      renderRoutineDlg();
+      return;
+    }
     const rtAnswer = t.closest('[data-rt-answer]');
     if (rtAnswer) {
       const r = (snapshot?.routines || []).find((x) => x.id === rtAnswer.dataset.rtAnswer);
@@ -1544,12 +1919,21 @@ function bindEvents() {
     }
     const rtTest = t.closest('[data-rt-test]');
     if (rtTest) {
-      rtTest.disabled = true; rtTest.textContent = 'Running…';
-      api('/api/routines/test', { routineId: rtTest.dataset.rtTest }).then(() => showToast('Started')).finally(() => { rtTest.disabled = false; rtTest.textContent = 'Run now'; });
+      rtTest.disabled = true;
+      rtTest.textContent = 'Running…';
+      api('/api/routines/test', { routineId: rtTest.dataset.rtTest })
+        .then(() => showToast('Started'))
+        .finally(() => {
+          rtTest.disabled = false;
+          rtTest.textContent = 'Run now';
+        });
       return;
     }
     const rtRotate = t.closest('[data-rt-rotate]');
-    if (rtRotate) { api('/api/routines/rotate-key', { routineId: rtRotate.dataset.rtRotate }).then(() => showToast('Key rotated')); return; }
+    if (rtRotate) {
+      api('/api/routines/rotate-key', { routineId: rtRotate.dataset.rtRotate }).then(() => showToast('Key rotated'));
+      return;
+    }
     const rtDel = t.closest('[data-rt-del]');
     if (rtDel) {
       const rid = rtDel.dataset.rtDel;
@@ -1569,12 +1953,30 @@ function bindEvents() {
       return;
     }
     const delRule = t.closest('[data-del-rule]');
-    if (delRule) { api('/api/rules/delete', { id: delRule.dataset.delRule }); return; }
+    if (delRule) {
+      api('/api/rules/delete', { id: delRule.dataset.delRule });
+      return;
+    }
     const delShared = t.closest('[data-del-shared]');
-    if (delShared) { api('/api/shared-memory/delete', { id: delShared.dataset.delShared }); return; }
-    if (t.closest('#btnSettingsOpenRoutines')) { closeDlg('dlgSettings'); openRoutinesHubDlg(); return; }
-    if (t.closest('#btnSettingsOpenPackage')) { closeDlg('dlgSettings'); openPackageDlg(); return; }
-    if (t.closest('#btnOpenShortcuts')) { closeDlg('dlgSettings'); openShortcutsDlg(); return; }
+    if (delShared) {
+      api('/api/shared-memory/delete', { id: delShared.dataset.delShared });
+      return;
+    }
+    if (t.closest('#btnSettingsOpenRoutines')) {
+      closeDlg('dlgSettings');
+      openRoutinesHubDlg();
+      return;
+    }
+    if (t.closest('#btnSettingsOpenPackage')) {
+      closeDlg('dlgSettings');
+      openPackageDlg();
+      return;
+    }
+    if (t.closest('#btnOpenShortcuts')) {
+      closeDlg('dlgSettings');
+      openShortcutsDlg();
+      return;
+    }
     if (t.closest('#btnStudioSignOut')) {
       fetch('/api/auth/logout', {
         method: 'POST',
@@ -1599,25 +2001,47 @@ function bindEvents() {
   $('btnPlus').addEventListener('click', () => openCreateBotDlg());
   $('btnOpenTemplates').addEventListener('click', () => openTemplatesDlg());
   $('btnOpenSettings').addEventListener('click', () => openSettingsDlg());
-  $('btnToggleHidden').addEventListener('click', () => { ui.hiddenOpen = !ui.hiddenOpen; renderSidebar(); });
+  $('btnToggleHidden').addEventListener('click', () => {
+    ui.hiddenOpen = !ui.hiddenOpen;
+    renderSidebar();
+  });
   $('btnStopTurn')?.addEventListener('click', () => {
     const cur = getSelected();
     if (!cur) return;
-    api('/api/chat/stop', { threadId: cur.item.id }).then(() => showToast('Stopped')).catch((err) => showToast(err.message));
+    api('/api/chat/stop', { threadId: cur.item.id })
+      .then(() => showToast('Stopped'))
+      .catch((err) => showToast(err.message));
   });
-  $('btnMobileBack').addEventListener('click', () => { ui.mobileView = 'list'; syncShell(); });
+  $('btnMobileBack').addEventListener('click', () => {
+    ui.mobileView = 'list';
+    syncShell();
+  });
   $('btnToggleSidebar')?.addEventListener('click', () => {
     ui.sidebarCollapsed = !ui.sidebarCollapsed;
     savePref('sidebarCollapsed', ui.sidebarCollapsed);
     syncShell();
   });
-  $('btnToggleDrawer').addEventListener('click', () => { ui.drawerOpen = !ui.drawerOpen; renderAll(); });
-  $('btnCloseDrawer').addEventListener('click', () => { ui.drawerOpen = false; syncShell(); });
-  $('drawerScrim').addEventListener('click', () => { ui.drawerOpen = false; syncShell(); });
+  $('btnToggleDrawer').addEventListener('click', () => {
+    ui.drawerOpen = !ui.drawerOpen;
+    renderAll();
+  });
+  $('btnCloseDrawer').addEventListener('click', () => {
+    ui.drawerOpen = false;
+    syncShell();
+  });
+  $('drawerScrim').addEventListener('click', () => {
+    ui.drawerOpen = false;
+    syncShell();
+  });
   $('chatFindInput')?.addEventListener('input', () => runFindInChat(0));
   $('chatFindInput')?.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); runFindInChat(e.shiftKey ? -1 : 1); }
-    else if (e.key === 'Escape') { e.preventDefault(); closeFindInChat(); }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      runFindInChat(e.shiftKey ? -1 : 1);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      closeFindInChat();
+    }
   });
   $('btnFindPrev')?.addEventListener('click', () => runFindInChat(-1));
   $('btnFindNext')?.addEventListener('click', () => runFindInChat(1));
@@ -1652,7 +2076,9 @@ function bindEvents() {
           s.scrollTop = s.scrollHeight;
           ui.lastTranscriptScrollTop = s.scrollTop;
           if ($('btnJumpLatest')) $('btnJumpLatest').hidden = true;
-          queueMicrotask(() => { ui.programmaticScroll = false; });
+          queueMicrotask(() => {
+            ui.programmaticScroll = false;
+          });
         }
       }
     };
@@ -1674,7 +2100,12 @@ function bindEvents() {
   // Dismiss manual context menu on primary outside pointerdown or sidebar scroll (never on right-click pointerup)
   document.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
-    if (e.target.closest('#contextMenu') || e.target.closest('[data-quick-more]') || e.target.closest('[data-sec-menu]')) return;
+    if (
+      e.target.closest('#contextMenu') ||
+      e.target.closest('[data-quick-more]') ||
+      e.target.closest('[data-sec-menu]')
+    )
+      return;
     hidePopoverEl($('contextMenu'));
   });
   $('rosterScroll')?.addEventListener('scroll', () => hidePopoverEl($('contextMenu')), { passive: true });
@@ -1698,15 +2129,21 @@ function bindEvents() {
   // Drag-and-drop reordering (within Pinned, within sections, and across sections)
   let draggingThread = null;
   const clearDropMarkers = () => {
-    $('rosterList')?.querySelectorAll('.drag-over, .drop-before, .drop-after, .is-dragging').forEach((el) => {
-      el.classList.remove('drag-over', 'drop-before', 'drop-after', 'is-dragging');
-    });
+    $('rosterList')
+      ?.querySelectorAll('.drag-over, .drop-before, .drop-after, .is-dragging')
+      .forEach((el) => {
+        el.classList.remove('drag-over', 'drop-before', 'drop-after', 'is-dragging');
+      });
   };
 
   $('rosterList').addEventListener('dragstart', (e) => {
     const el = e.target.closest('.gb-row[data-thread-id], .gb-pin-tile[data-thread-id]');
     if (!el || !['bot', 'group'].includes(el.dataset.threadType)) return;
-    draggingThread = { id: el.dataset.threadId, type: el.dataset.threadType, scope: el.dataset.reorderScope || '__none__' };
+    draggingThread = {
+      id: el.dataset.threadId,
+      type: el.dataset.threadType,
+      scope: el.dataset.reorderScope || '__none__'
+    };
     el.classList.add('is-dragging');
     e.dataTransfer?.setData('text/plain', JSON.stringify(draggingThread));
     if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
@@ -1724,16 +2161,16 @@ function bindEvents() {
     e.preventDefault();
     if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
 
-    $('rosterList').querySelectorAll('.drag-over, .drop-before, .drop-after').forEach((el) => {
-      el.classList.remove('drag-over', 'drop-before', 'drop-after');
-    });
+    $('rosterList')
+      .querySelectorAll('.drag-over, .drop-before, .drop-after')
+      .forEach((el) => {
+        el.classList.remove('drag-over', 'drop-before', 'drop-after');
+      });
 
     if (row && ['bot', 'group'].includes(row.dataset.threadType) && row.dataset.threadId !== draggingThread?.id) {
       const rect = row.getBoundingClientRect();
       const isTile = row.classList.contains('gb-pin-tile');
-      const before = isTile
-        ? e.clientX < rect.left + rect.width / 2
-        : e.clientY < rect.top + rect.height / 2;
+      const before = isTile ? e.clientX < rect.left + rect.width / 2 : e.clientY < rect.top + rect.height / 2;
       row.classList.add(before ? 'drop-before' : 'drop-after');
     } else if (zone) {
       zone.classList.add('drag-over');
@@ -1754,7 +2191,11 @@ function bindEvents() {
 
     let data = draggingThread;
     if (!data) {
-      try { data = JSON.parse(e.dataTransfer?.getData('text/plain') || '{}'); } catch { data = null; }
+      try {
+        data = JSON.parse(e.dataTransfer?.getData('text/plain') || '{}');
+      } catch {
+        data = null;
+      }
     }
     const isBefore = row?.classList.contains('drop-before');
     clearDropMarkers();
@@ -1765,9 +2206,7 @@ function bindEvents() {
     if (row && ['bot', 'group'].includes(row.dataset.threadType) && row.dataset.threadId !== data.id) {
       const targetScope = row.dataset.reorderScope || '__none__';
       const isPinnedTarget = targetScope === 'pinned';
-      const container = isPinnedTarget
-        ? row.closest('[data-drop-pinned]')
-        : row.closest('[data-drop-section]');
+      const container = isPinnedTarget ? row.closest('[data-drop-pinned]') : row.closest('[data-drop-section]');
       const siblingEls = [...(container?.querySelectorAll(`[data-reorder-scope="${CSS.escape(targetScope)}"]`) || [])];
       const ordered = siblingEls.map((el) => el.dataset.threadId).filter((id) => id && id !== data.id);
       const targetIdx = ordered.indexOf(row.dataset.threadId);
@@ -1787,7 +2226,9 @@ function bindEvents() {
 
     // Dropped onto the Pinned grid container -> pin and append
     if (pinZone) {
-      const existing = [...pinZone.querySelectorAll('.gb-pin-tile[data-thread-id]')].map((el) => el.dataset.threadId).filter((id) => id && id !== data.id);
+      const existing = [...pinZone.querySelectorAll('.gb-pin-tile[data-thread-id]')]
+        .map((el) => el.dataset.threadId)
+        .filter((id) => id && id !== data.id);
       existing.push(data.id);
       api('/api/threads/reorder', { draggedId: data.id, pinned: true, orderedIds: existing })
         .then(() => showToast('Pinned to top'))
@@ -1819,14 +2260,23 @@ function bindEvents() {
     const type = inp.dataset.renameType;
     const val = inp.value.trim();
     ui.renamingId = null;
-    if (val) api(type === 'group' ? '/api/groups/upsert' : '/api/bots/upsert', { id, name: val }).catch((err) => showToast(err.message));
+    if (val)
+      api(type === 'group' ? '/api/groups/upsert' : '/api/bots/upsert', { id, name: val }).catch((err) =>
+        showToast(err.message)
+      );
     else renderSidebar();
   };
   $('rosterList').addEventListener('keydown', (e) => {
     const inp = e.target.closest('.gb-rename-input');
     if (inp) {
-      if (e.key === 'Enter') { e.preventDefault(); commitRename(inp); }
-      if (e.key === 'Escape') { ui.renamingId = null; renderSidebar(true); }
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        commitRename(inp);
+      }
+      if (e.key === 'Escape') {
+        ui.renamingId = null;
+        renderSidebar(true);
+      }
       return;
     }
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -1868,7 +2318,9 @@ function bindEvents() {
         closeDlg('dlgBot');
         if (!ui.botDlg.id) selectThread(res.bot.id);
         showToast(ui.botDlg.id ? `Updated ${res.bot.name}` : `Created ${res.bot.name}`);
-      } catch (err) { showToast(err.message); }
+      } catch (err) {
+        showToast(err.message);
+      }
     } else if (f.id === 'formAddBotMem') {
       e.preventDefault();
       const cur = getSelected();
@@ -1876,7 +2328,10 @@ function bindEvents() {
       const val = $('newBotMemInput')?.value.trim();
       if (owner && val) {
         api('/api/memories/upsert', { botId: owner.id, content: val, category: 'preference' })
-          .then(() => { if ($('newBotMemInput')) $('newBotMemInput').value = ''; showToast('Saved to memory'); })
+          .then(() => {
+            if ($('newBotMemInput')) $('newBotMemInput').value = '';
+            showToast('Saved to memory');
+          })
           .catch((err) => showToast(err.message));
       }
     } else if (f.id === 'formAddSecMem') {
@@ -1885,7 +2340,10 @@ function bindEvents() {
       const val = $('newSecMemInput')?.value.trim();
       if (secId && val) {
         api('/api/section-memory/upsert', { sectionId: secId, content: val, category: 'convention' })
-          .then(() => { if ($('newSecMemInput')) $('newSecMemInput').value = ''; showToast('Section note saved'); })
+          .then(() => {
+            if ($('newSecMemInput')) $('newSecMemInput').value = '';
+            showToast('Section note saved');
+          })
           .catch((err) => showToast(err.message));
       }
     } else if (f.id === 'formEveryBotRules') {
@@ -1898,7 +2356,10 @@ function bindEvents() {
       const val = $('newSharedMemInput')?.value.trim();
       if (val) {
         api('/api/shared-memory/upsert', { key: val.slice(0, 32), content: val, category: 'preference' })
-          .then(() => { if ($('newSharedMemInput')) $('newSharedMemInput').value = ''; showToast('Shared note saved'); })
+          .then(() => {
+            if ($('newSharedMemInput')) $('newSharedMemInput').value = '';
+            showToast('Shared note saved');
+          })
           .catch((err) => showToast(err.message));
       }
     } else if (f.id === 'formSection') {
@@ -1917,7 +2378,9 @@ function bindEvents() {
         closeDlg('dlgSection');
         showToast(ui.sectionDlg.id ? `Updated ${res.section.name}` : `Created section ${res.section.name}`);
         if (cb) await cb(res.section);
-      } catch (err) { showToast(err.message); }
+      } catch (err) {
+        showToast(err.message);
+      }
     } else if (f.id === 'formSubthread') {
       e.preventDefault();
       const title = $('subthreadTitleInput')?.value.trim();
@@ -1933,7 +2396,9 @@ function bindEvents() {
           selectThread(res.subthread.id);
           showToast(`Started "${res.subthread.title}"`);
         }
-      } catch (err) { showToast(err.message); }
+      } catch (err) {
+        showToast(err.message);
+      }
     } else if (f.id === 'formGroupBulletin') {
       e.preventDefault();
       const cur = getSelected();
@@ -1947,7 +2412,10 @@ function bindEvents() {
       const inp = f.querySelector('input');
       const val = inp?.value.trim();
       if (val) {
-        if (inp) { inp.disabled = true; inp.blur(); }
+        if (inp) {
+          inp.disabled = true;
+          inp.blur();
+        }
         api('/api/questions/answer', { questionId: f.dataset.qForm, answer: val })
           .then(() => {
             showToast('Reply sent');
@@ -1964,7 +2432,9 @@ function bindEvents() {
         const res = await api('/api/groups/upsert', { name: $('ngName').value.trim(), memberIds: [...ui.ngSelected] });
         closeDlg('dlgNewGroup');
         selectThread(res.group.id);
-      } catch (err) { showToast(err.message); }
+      } catch (err) {
+        showToast(err.message);
+      }
     } else if (f.id === 'composerForm') {
       e.preventDefault();
       sendText($('composerInput').value);
@@ -1982,25 +2452,42 @@ function bindEvents() {
         doneWhen: $('rtDoneWhenInput')?.value.trim() || '',
         enabled: ed.id ? ed.enabled : true
       };
-      if (preset === 'weekdays') { payload.triggerType = 'cron'; payload.cronExpression = '0 9 * * 1-5'; }
-      else if (preset === 'daily') { payload.triggerType = 'cron'; payload.cronExpression = '0 9 * * *'; }
-      else if (preset === 'cron') { payload.triggerType = 'cron'; payload.cronExpression = $('rtCronInput')?.value.trim() || '0 9 * * 1-5'; }
-      else if (preset === 'interval') { payload.triggerType = 'interval'; payload.intervalMinutes = Number($('rtIntervalSelect')?.value || ed.intervalMinutes || 60); }
-      else if (preset === 'once') { payload.triggerType = 'once'; payload.delayMinutes = Number($('rtDelaySelect')?.value || ed.delayMinutes || 30); }
-      else if (preset === 'webhook') { payload.triggerType = 'webhook'; }
+      if (preset === 'weekdays') {
+        payload.triggerType = 'cron';
+        payload.cronExpression = '0 9 * * 1-5';
+      } else if (preset === 'daily') {
+        payload.triggerType = 'cron';
+        payload.cronExpression = '0 9 * * *';
+      } else if (preset === 'cron') {
+        payload.triggerType = 'cron';
+        payload.cronExpression = $('rtCronInput')?.value.trim() || '0 9 * * 1-5';
+      } else if (preset === 'interval') {
+        payload.triggerType = 'interval';
+        payload.intervalMinutes = Number($('rtIntervalSelect')?.value || ed.intervalMinutes || 60);
+      } else if (preset === 'once') {
+        payload.triggerType = 'once';
+        payload.delayMinutes = Number($('rtDelaySelect')?.value || ed.delayMinutes || 30);
+      } else if (preset === 'webhook') {
+        payload.triggerType = 'webhook';
+      }
       try {
         const res = await api('/api/routines/upsert', payload);
         ui.routineEditor = null;
         ui.activeRoutineId = res.routine.id;
         renderRoutineDlg();
         showToast(ed.id ? `Updated "${res.routine.name}"` : `Scheduled "${res.routine.name}"`);
-      } catch (err) { showToast(err.message); }
+      } catch (err) {
+        showToast(err.message);
+      }
     } else if (f.id === 'formAddRule') {
       e.preventDefault();
       const desc = $('newRuleDesc').value.trim();
       if (!desc) return;
       api('/api/rules/upsert', { description: desc, action: $('newRuleAction').value })
-        .then(() => { $('newRuleDesc').value = ''; showToast('Safety rule saved'); })
+        .then(() => {
+          $('newRuleDesc').value = '';
+          showToast('Safety rule saved');
+        })
         .catch((err) => showToast(err.message));
     } else if (f.id === 'formCompMountDir') {
       e.preventDefault();
@@ -2027,7 +2514,10 @@ function bindEvents() {
       if (b && val) {
         const nextPaths = Array.from(new Set([...(b.computer?.allowedPaths || []), val]));
         api('/api/computer/configure', { botId: b.id, allowedPaths: nextPaths })
-          .then(() => { if ($('compHostPathInput')) $('compHostPathInput').value = ''; showToast('Approved folder added'); })
+          .then(() => {
+            if ($('compHostPathInput')) $('compHostPathInput').value = '';
+            showToast('Approved folder added');
+          })
           .catch((err) => showToast(err.message));
       }
     } else if (f.id === 'formCompContainer') {
@@ -2047,7 +2537,13 @@ function bindEvents() {
       if (getBot(ui.compWinBotId)?.status !== 'working') ui.compWinManual = true;
       api('/api/computer/browser', { botId: ui.compWinBotId, action: 'open', url: rawUrl })
         .then((res) => {
-          ui.compWinStatus = { ...(ui.compWinStatus || {}), botId: ui.compWinBotId, running: true, url: res.url, title: res.title };
+          ui.compWinStatus = {
+            ...(ui.compWinStatus || {}),
+            botId: ui.compWinBotId,
+            running: true,
+            url: res.url,
+            title: res.title
+          };
           preloadComputerLiveFrame(ui.compWinBotId, { fresh: false });
           renderComputerWindow();
         })
@@ -2078,7 +2574,8 @@ function bindEvents() {
       return c?.bot || (c?.type === 'bot' ? c.item : null);
     };
     if (t.dataset?.ngBot) {
-      if (t.checked) ui.ngSelected.add(t.dataset.ngBot); else ui.ngSelected.delete(t.dataset.ngBot);
+      if (t.checked) ui.ngSelected.add(t.dataset.ngBot);
+      else ui.ngSelected.delete(t.dataset.ngBot);
       renderNgMembers();
     } else if (t.id === 'selAppearance') {
       api('/api/settings/update', { appearance: t.value });
@@ -2088,20 +2585,28 @@ function bindEvents() {
       showToast(ui.sendWithMeta ? 'Send with ⌘↵ enabled' : 'Send with Enter enabled');
     } else if (t.id === 'chkAdvancedMode') {
       const mode = t.checked ? 'advanced' : 'simple';
-      api('/api/settings/update', { interfaceMode: mode }).then(() => showToast(t.checked ? 'Advanced mode on' : 'Simple mode on'));
+      api('/api/settings/update', { interfaceMode: mode }).then(() =>
+        showToast(t.checked ? 'Advanced mode on' : 'Simple mode on')
+      );
     } else if (t.id === 'chkAutoReview') {
       api('/api/settings/update', { autoReview: t.checked });
     } else if (t.id === 'selTimezone') {
       api('/api/settings/update', { timezone: t.value }).then(() => showToast('Time zone updated'));
     } else if (t.id === 'chkDrawerPinBot') {
       const b = activeBot();
-      if (b) api('/api/bots/upsert', { id: b.id, pinned: t.checked }).then(() => showToast(t.checked ? 'Pinned to top' : 'Unpinned'));
+      if (b)
+        api('/api/bots/upsert', { id: b.id, pinned: t.checked }).then(() =>
+          showToast(t.checked ? 'Pinned to top' : 'Unpinned')
+        );
     } else if (t.id === 'chkDrawerBotNotif') {
       const b = activeBot();
       if (b) api('/api/bots/upsert', { id: b.id, notifications: t.checked });
     } else if (t.id === 'chkDrawerPinGroup') {
       const cur = getSelected();
-      if (cur?.type === 'group') api('/api/groups/upsert', { id: cur.item.id, pinned: t.checked }).then(() => showToast(t.checked ? 'Pinned to top' : 'Unpinned'));
+      if (cur?.type === 'group')
+        api('/api/groups/upsert', { id: cur.item.id, pinned: t.checked }).then(() =>
+          showToast(t.checked ? 'Pinned to top' : 'Unpinned')
+        );
     } else if (t.id === 'drawerBotName') {
       const b = activeBot();
       if (b && t.value.trim()) api('/api/bots/upsert', { id: b.id, name: t.value.trim() });
@@ -2142,18 +2647,26 @@ function bindEvents() {
       const b = activeBot();
       if (b) {
         const slug = t.dataset.toggleBotSkill;
-        const nextSkills = t.checked ? Array.from(new Set([...(b.skills || []), slug])) : (b.skills || []).filter((s) => s !== slug);
-        api('/api/bots/upsert', { id: b.id, skills: nextSkills }).then(() => showToast(t.checked ? 'Skill enabled' : 'Skill disabled'));
+        const nextSkills = t.checked
+          ? Array.from(new Set([...(b.skills || []), slug]))
+          : (b.skills || []).filter((s) => s !== slug);
+        api('/api/bots/upsert', { id: b.id, skills: nextSkills }).then(() =>
+          showToast(t.checked ? 'Skill enabled' : 'Skill disabled')
+        );
       }
     } else if (t.id === 'drawerGroupName') {
       const cur = getSelected();
       if (cur?.type === 'group' && t.value.trim()) api('/api/groups/upsert', { id: cur.item.id, name: t.value.trim() });
     } else if (t.id === 'drawerGroupSection') {
       const cur = getSelected();
-      if (cur?.type === 'group') api('/api/groups/upsert', { id: cur.item.id, sectionId: t.value || null }).then(() => showToast('Section updated'));
+      if (cur?.type === 'group')
+        api('/api/groups/upsert', { id: cur.item.id, sectionId: t.value || null }).then(() =>
+          showToast('Section updated')
+        );
     } else if (t.id === 'drawerGroupMode') {
       const cur = getSelected();
-      if (cur?.type === 'group') api('/api/groups/upsert', { id: cur.item.id, responderMode: t.value }).then(() => showToast('Updated'));
+      if (cur?.type === 'group')
+        api('/api/groups/upsert', { id: cur.item.id, responderMode: t.value }).then(() => showToast('Updated'));
     } else if (t.id === 'drawerGroupLead') {
       const cur = getSelected();
       if (cur?.type === 'group') api('/api/groups/upsert', { id: cur.item.id, leadBotId: t.value });
@@ -2161,14 +2674,18 @@ function bindEvents() {
       ui.pkgDlg.scope = t.value;
       refreshPackageExport();
     } else if (t.id === 'pkgFileInput' && t.files?.[0] && ui.pkgDlg) {
-      t.files[0].text().then((txt) => {
-        ui.pkgDlg.importText = txt;
-        if ($('pkgImportInput')) $('pkgImportInput').value = txt;
-        return api('/api/packages/import', { markdown: txt, dryRun: true });
-      }).then((res) => {
-        ui.pkgDlg.preview = res;
-        renderPackageDlg();
-      }).catch((err) => showToast(err.message));
+      t.files[0]
+        .text()
+        .then((txt) => {
+          ui.pkgDlg.importText = txt;
+          if ($('pkgImportInput')) $('pkgImportInput').value = txt;
+          return api('/api/packages/import', { markdown: txt, dryRun: true });
+        })
+        .then((res) => {
+          ui.pkgDlg.preview = res;
+          renderPackageDlg();
+        })
+        .catch((err) => showToast(err.message));
     }
   });
 
@@ -2189,10 +2706,32 @@ function bindEvents() {
   });
   ta.addEventListener('keydown', (e) => {
     if (!$('mentionPicker').hidden && ui.mentionItems.length) {
-      if (e.key === 'ArrowDown') { e.preventDefault(); ui.mentionIdx = (ui.mentionIdx + 1) % ui.mentionItems.length; $('mentionPicker').querySelectorAll('.gb-picker-item').forEach((el, i) => el.classList.toggle('selected', i === ui.mentionIdx)); return; }
-      if (e.key === 'ArrowUp') { e.preventDefault(); ui.mentionIdx = (ui.mentionIdx - 1 + ui.mentionItems.length) % ui.mentionItems.length; $('mentionPicker').querySelectorAll('.gb-picker-item').forEach((el, i) => el.classList.toggle('selected', i === ui.mentionIdx)); return; }
-      if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); insertMention(ui.mentionIdx); return; }
-      if (e.key === 'Escape') { e.preventDefault(); $('mentionPicker').hidden = true; return; }
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        ui.mentionIdx = (ui.mentionIdx + 1) % ui.mentionItems.length;
+        $('mentionPicker')
+          .querySelectorAll('.gb-picker-item')
+          .forEach((el, i) => el.classList.toggle('selected', i === ui.mentionIdx));
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        ui.mentionIdx = (ui.mentionIdx - 1 + ui.mentionItems.length) % ui.mentionItems.length;
+        $('mentionPicker')
+          .querySelectorAll('.gb-picker-item')
+          .forEach((el, i) => el.classList.toggle('selected', i === ui.mentionIdx));
+        return;
+      }
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        e.preventDefault();
+        insertMention(ui.mentionIdx);
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        $('mentionPicker').hidden = true;
+        return;
+      }
     }
     if (ui.sendWithMeta) {
       if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
@@ -2208,9 +2747,20 @@ function bindEvents() {
   // Palette input
   $('paletteInput').addEventListener('input', (e) => buildPalette(e.target.value));
   $('paletteInput').addEventListener('keydown', (e) => {
-    if (e.key === 'ArrowDown' && ui.paletteItems.length) { e.preventDefault(); ui.paletteIdx = (ui.paletteIdx + 1) % ui.paletteItems.length; paintPalette(); }
-    else if (e.key === 'ArrowUp' && ui.paletteItems.length) { e.preventDefault(); ui.paletteIdx = (ui.paletteIdx - 1 + ui.paletteItems.length) % ui.paletteItems.length; paintPalette(); }
-    else if (e.key === 'Enter' && ui.paletteItems[ui.paletteIdx]) { e.preventDefault(); const fn = ui.paletteItems[ui.paletteIdx].fn; closeDlg('dlgPalette'); fn(); }
+    if (e.key === 'ArrowDown' && ui.paletteItems.length) {
+      e.preventDefault();
+      ui.paletteIdx = (ui.paletteIdx + 1) % ui.paletteItems.length;
+      paintPalette();
+    } else if (e.key === 'ArrowUp' && ui.paletteItems.length) {
+      e.preventDefault();
+      ui.paletteIdx = (ui.paletteIdx - 1 + ui.paletteItems.length) % ui.paletteItems.length;
+      paintPalette();
+    } else if (e.key === 'Enter' && ui.paletteItems[ui.paletteIdx]) {
+      e.preventDefault();
+      const fn = ui.paletteItems[ui.paletteIdx].fn;
+      closeDlg('dlgPalette');
+      fn();
+    }
   });
 
   // Live in-place search/filter inside Full-Pane File Preview (Code find & CSV filter)
@@ -2233,8 +2783,10 @@ function bindEvents() {
       return;
     }
     if (!meta) return;
-    if (k === 'k') { e.preventDefault(); openPalette(); }
-    else if (k === 'f' && !e.shiftKey) {
+    if (k === 'k') {
+      e.preventDefault();
+      openPalette();
+    } else if (k === 'f' && !e.shiftKey) {
       const dlgPreview = $('dlgFilePreview');
       if (dlgPreview?.open) {
         const findInput = $('previewCodeFind') || $('previewCsvFilter');
@@ -2249,25 +2801,38 @@ function bindEvents() {
         e.preventDefault();
         openFindInChat();
       }
-    }
-    else if (k === 'b' && !e.shiftKey && (getBots().length || getGroups().length)) {
+    } else if (k === 'b' && !e.shiftKey && (getBots().length || getGroups().length)) {
       e.preventDefault();
       ui.sidebarCollapsed = !ui.sidebarCollapsed;
       savePref('sidebarCollapsed', ui.sidebarCollapsed);
       syncShell();
-    }
-    else if (k === 't' && !e.shiftKey) {
+    } else if (k === 't' && !e.shiftKey) {
       const cur = getSelected();
       const owner = cur?.bot || (cur?.type === 'bot' ? cur.item : null);
-      if (owner) { e.preventDefault(); openSubthreadDlg({ botId: owner.id }); }
-    }
-    else if (k === 'r' && !e.shiftKey) { e.preventDefault(); openRoutinesHubDlg(); }
-    else if (k === 'n' && e.shiftKey) { e.preventDefault(); openNewGroupDlg(); }
-    else if (k === 'n') { e.preventDefault(); openCreateBotDlg(); }
-    else if (k === ',') { e.preventDefault(); openSettingsDlg(); }
-    else if (k === 'i' && e.shiftKey) { e.preventDefault(); ui.drawerOpen = !ui.drawerOpen; renderAll(); }
-    else if (k === '/') { e.preventDefault(); openShortcutsDlg(); }
-    else if ((k === '[' || k === ']') && ui.sidebarOrder.length > 1) {
+      if (owner) {
+        e.preventDefault();
+        openSubthreadDlg({ botId: owner.id });
+      }
+    } else if (k === 'r' && !e.shiftKey) {
+      e.preventDefault();
+      openRoutinesHubDlg();
+    } else if (k === 'n' && e.shiftKey) {
+      e.preventDefault();
+      openNewGroupDlg();
+    } else if (k === 'n') {
+      e.preventDefault();
+      openCreateBotDlg();
+    } else if (k === ',') {
+      e.preventDefault();
+      openSettingsDlg();
+    } else if (k === 'i' && e.shiftKey) {
+      e.preventDefault();
+      ui.drawerOpen = !ui.drawerOpen;
+      renderAll();
+    } else if (k === '/') {
+      e.preventDefault();
+      openShortcutsDlg();
+    } else if ((k === '[' || k === ']') && ui.sidebarOrder.length > 1) {
       e.preventDefault();
       const idx = Math.max(0, ui.sidebarOrder.indexOf(ui.selectedId));
       const next = ui.sidebarOrder[(idx + (k === ']' ? 1 : -1) + ui.sidebarOrder.length) % ui.sidebarOrder.length];
@@ -2280,7 +2845,9 @@ function bindEvents() {
     const msgType = ev.data?.type;
     if (msgType === 'gb-embed-resize' && ev.data.embedId) {
       const h = Math.max(60, Math.min(520, Number(ev.data.height) || 220));
-      const frame = document.querySelector(`iframe.gb-agent-embed[data-embed-id="${CSS.escape(String(ev.data.embedId))}"]`);
+      const frame = document.querySelector(
+        `iframe.gb-agent-embed[data-embed-id="${CSS.escape(String(ev.data.embedId))}"]`
+      );
       if (frame && ev.source === frame.contentWindow) {
         frame.style.height = `${h}px`;
         if (ui.transcriptStickToBottom && !ui.findQuery) scrollTranscriptToBottom();
@@ -2288,7 +2855,9 @@ function bindEvents() {
       return;
     }
     if (msgType === 'gb-embed-open' && ev.data.path) {
-      const frames = Array.from(document.querySelectorAll('iframe.gb-agent-embed, iframe.gb-preview-iframe, iframe.gb-comp-preview-frame'));
+      const frames = Array.from(
+        document.querySelectorAll('iframe.gb-agent-embed, iframe.gb-preview-iframe, iframe.gb-comp-preview-frame')
+      );
       const matched = frames.some((f) => ev.source === f.contentWindow);
       if (!matched) return;
       const targetPath = String(ev.data.path || '').trim();
@@ -2333,7 +2902,9 @@ function bindEvents() {
     $('dlgComputer')?.classList.remove('is-expanded');
     if (closedBotId) {
       const b = getBot(closedBotId);
-      const hasPendingTko = (snapshot?.takeovers || []).some((tk) => tk.botId === closedBotId && tk.status === 'pending');
+      const hasPendingTko = (snapshot?.takeovers || []).some(
+        (tk) => tk.botId === closedBotId && tk.status === 'pending'
+      );
       if (b?.status !== 'working' && !hasPendingTko) {
         api('/api/computer/browser', { botId: closedBotId, action: 'cleanup' }).catch(() => {});
       }
@@ -2349,7 +2920,9 @@ function bindEvents() {
       const rect = img.getBoundingClientRect();
       const x = Math.round(((ev.clientX - rect.left) / Math.max(1, rect.width)) * 1280);
       const y = Math.round(((ev.clientY - rect.top) / Math.max(1, rect.height)) * 800);
-      wheelTimer = setTimeout(() => { wheelTimer = null; }, 140);
+      wheelTimer = setTimeout(() => {
+        wheelTimer = null;
+      }, 140);
       api('/api/computer/browser', {
         botId: ui.compWinBotId,
         action: 'human_input',
@@ -2369,7 +2942,17 @@ function bindEvents() {
     if (document.activeElement?.id !== 'compWinStage' || !ui.compWinBotId) return;
     if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
     if (ev.key === 'Escape') return;
-    const special = new Set(['Enter', 'Backspace', 'Tab', 'ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'PageDown', 'PageUp']);
+    const special = new Set([
+      'Enter',
+      'Backspace',
+      'Tab',
+      'ArrowDown',
+      'ArrowUp',
+      'ArrowLeft',
+      'ArrowRight',
+      'PageDown',
+      'PageUp'
+    ]);
     if (special.has(ev.key) || ev.key.length === 1) {
       ev.preventDefault();
       api('/api/computer/browser', {
@@ -2417,7 +3000,11 @@ function connectLiveEvents(forceReconnect = false) {
     liveReconnectTimer = null;
   }
   if (liveEventSource) {
-    try { liveEventSource.close(); } catch { /* ignore */ }
+    try {
+      liveEventSource.close();
+    } catch {
+      /* ignore */
+    }
     liveEventSource = null;
   }
   try {
@@ -2431,7 +3018,9 @@ function connectLiveEvents(forceReconnect = false) {
       try {
         const d = JSON.parse(ev.data || '{}');
         if (!snapshot || d.version !== snapshot.version || d.bootId !== snapshot.bootId) poll();
-      } catch { poll(); }
+      } catch {
+        poll();
+      }
     });
     es.addEventListener('error', () => {
       if (liveEventSource !== es) return;

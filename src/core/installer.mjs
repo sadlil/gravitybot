@@ -189,12 +189,7 @@ function linkPluginBundle(sourceDir, targetDir) {
  * @param {string|null} [options.sourceDir=null]
  * @param {string} [options.agyPath='agy']
  */
-export function installPlugin({
-  mode = 'auto',
-  configDir = null,
-  sourceDir = null,
-  agyPath = 'agy'
-} = {}) {
+export function installPlugin({ mode = 'auto', configDir = null, sourceDir = null, agyPath = 'agy' } = {}) {
   const src = resolve(sourceDir || getDefaultSourceDir());
   const manifest = readManifest(src);
   const targetDir = resolvePluginInstallDir(configDir);

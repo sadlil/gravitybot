@@ -176,7 +176,8 @@ export function upsertRoutine(input = {}) {
       if (cron !== undefined) routine.cronExpression = cron;
       if (validatedInterval !== undefined) routine.intervalMinutes = validatedInterval;
       if (validatedRunAt !== undefined) routine.runAt = validatedRunAt;
-      if (input.accessMode !== undefined) routine.accessMode = input.accessMode === 'read_only' ? 'read_only' : 'standard';
+      if (input.accessMode !== undefined)
+        routine.accessMode = input.accessMode === 'read_only' ? 'read_only' : 'standard';
       if (input.quietWhenIdle !== undefined) routine.quietWhenIdle = Boolean(input.quietWhenIdle);
       if (input.continuity !== undefined) routine.continuity = Boolean(input.continuity);
       if (input.doneWhen !== undefined) routine.doneWhen = String(input.doneWhen || '').trim();
@@ -437,13 +438,7 @@ export function exportRoutineToNativeSidecar(routine, state = loadState()) {
   // Auto-Review, and antiJobs are always enforced on native scheduled runs.
   const manifest = {
     builtin: 'schedule',
-    args: [
-      `CRON_TZ=${tz} ${routine.cronExpression}`,
-      process.execPath || 'node',
-      binPath,
-      'run-routine',
-      routineId
-    ],
+    args: [`CRON_TZ=${tz} ${routine.cronExpression}`, process.execPath || 'node', binPath, 'run-routine', routineId],
     restart_policy: 'always',
     display_name: `${routine.name} (${bot?.name || routine.botId})`,
     description: routine.description || `GravityBot routine for ${bot?.name || routine.botId}`

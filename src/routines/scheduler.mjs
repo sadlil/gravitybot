@@ -94,7 +94,9 @@ export class RoutineScheduler {
     const orphanedRoutineIds = [];
     for (const r of state.routines || []) {
       if (r.lastRunStatus !== 'running') continue;
-      const hasLiveTurn = bindings.some((b) => (b.turns || []).some((t) => t.status === 'running' && t.routineId === r.id));
+      const hasLiveTurn = bindings.some((b) =>
+        (b.turns || []).some((t) => t.status === 'running' && t.routineId === r.id)
+      );
       const lastRunMs = r.lastRunAt ? Date.parse(r.lastRunAt) : 0;
       if (!hasLiveTurn && (!lastRunMs || nowMs - lastRunMs > 2 * 60_000)) {
         orphanedRoutineIds.push(r.id);

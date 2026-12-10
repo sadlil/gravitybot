@@ -1,6 +1,15 @@
 // Environment, filesystem paths, model selection, and Antigravity project scoping.
 
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import {
+  chmodSync,
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync
+} from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -169,11 +178,12 @@ export function getSharedComputerDir() {
 }
 
 export function getBotComputerDir(botId) {
-  const safeId = String(botId || 'bot')
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, '-')
-    .replace(/^-+|-+$/g, '') || 'bot';
+  const safeId =
+    String(botId || 'bot')
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'bot';
   const dir = join(getComputerRootDir(), 'bots', safeId);
   mkdirSync(dir, { recursive: true });
   return dir;

@@ -93,7 +93,10 @@ test('parseTranscriptTurns updates transcriptIdleMs dynamically so 25s terminal 
   });
 
   const synced = syncConversationTranscript(convId);
-  assert.ok(synced && synced[0].status === 'failed', 'Stalled ERROR_MESSAGE turn should fail after 25s instead of waiting 10m');
+  assert.ok(
+    synced && synced[0].status === 'failed',
+    'Stalled ERROR_MESSAGE turn should fail after 25s instead of waiting 10m'
+  );
   assert.equal(loadState().conversationBindings[convId].turns[0].status, 'failed');
 });
 
@@ -154,7 +157,11 @@ test('syncConversationTranscript deduplicates unchanged computer telemetry so 1s
   syncConversationTranscript(convId);
   syncConversationTranscript(convId);
   syncConversationTranscript(convId);
-  assert.equal(loadState().version, verAfterFirst, 'Repeated sync ticks with identical telemetry must not rewrite state');
+  assert.equal(
+    loadState().version,
+    verAfterFirst,
+    'Repeated sync ticks with identical telemetry must not rewrite state'
+  );
 });
 
 test('approving an Auto-Review card after >10m refreshes turn.lastActivityAt so syncPendingTurns does not immediately time out', () => {
@@ -249,7 +256,13 @@ test('recoverUnresponsiveTurns recovers ingested-but-silent reused conversations
     tp,
     [
       JSON.stringify({ step_index: 0, type: 'USER_INPUT', content: 'Earlier prompt' }),
-      JSON.stringify({ step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', content: 'Earlier reply' }),
+      JSON.stringify({
+        step_index: 1,
+        source: 'MODEL',
+        type: 'PLANNER_RESPONSE',
+        status: 'DONE',
+        content: 'Earlier reply'
+      }),
       JSON.stringify({
         step_index: 2,
         source: 'SYSTEM',

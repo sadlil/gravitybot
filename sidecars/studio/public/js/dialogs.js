@@ -10,7 +10,7 @@ function closeDlg(id) {
   if (d?.open) d.close();
 }
 
-function confirmAction(title, msg, cb, okLabel = 'Delete') {
+function confirmAction(title, msg, cb, okLabel = t('common.delete')) {
   $('dlgConfirmTitle').textContent = title;
   $('dlgConfirmMsg').textContent = msg;
   $('dlgConfirmOk').textContent = okLabel;
@@ -42,7 +42,7 @@ function renderBotDlgPickers() {
   if (colorRow) {
     colorRow.innerHTML = COLORS.map(
       (c) =>
-        `<button type="button" class="gb-swatch ${c === ui.botDlg.color ? 'active' : ''}" style="background:${c}" data-dlg-color="${c}" aria-label="${esc(COLOR_NAMES[c] || c)} color" aria-pressed="${c === ui.botDlg.color}"></button>`
+        `<button type="button" class="gb-swatch ${c === ui.botDlg.color ? 'active' : ''}" style="background:${c}" data-dlg-color="${c}" aria-label="${esc(t('dlg.bot.colorChoiceAria', { color: COLOR_NAMES[c] || c }))}" aria-pressed="${c === ui.botDlg.color}"></button>`
     ).join('');
   }
 }
@@ -58,8 +58,8 @@ function openCreateBotDlg({ sectionId = '' } = {}) {
     color: next.color || COLORS[n % COLORS.length],
     sectionId: sectionId || ''
   };
-  $('dlgBotTitle').textContent = 'Create New Bot';
-  $('botDlgSubmit').textContent = 'Create';
+  $('dlgBotTitle').textContent = t('dlg.bot.createTitle');
+  $('botDlgSubmit').textContent = t('common.create');
   $('botDlgName').value = '';
   $('botDlgLabel').value = '';
   if ($('botDlgInstructions')) $('botDlgInstructions').value = '';
@@ -77,8 +77,8 @@ function openEditBotDlg(botId, { focusDetails = false } = {}) {
     color: bot.color || COLORS[0],
     sectionId: bot.sectionId || ''
   };
-  $('dlgBotTitle').textContent = `Edit ${bot.name}`;
-  $('botDlgSubmit').textContent = 'Save';
+  $('dlgBotTitle').textContent = t('dlg.bot.editTitle', { name: bot.name });
+  $('botDlgSubmit').textContent = t('common.save');
   $('botDlgName').value = bot.name || '';
   $('botDlgLabel').value = bot.label || '';
   if ($('botDlgInstructions')) $('botDlgInstructions').value = bot.instructions || '';
@@ -107,11 +107,11 @@ function renderTemplatesDlg() {
   if (!body) return;
   const templates = snapshot?.templates || [];
   if (!templates.length) {
-    body.innerHTML = `<p class="gb-muted-copy">No Bot templates available yet.</p>`;
+    body.innerHTML = `<p class="gb-muted-copy">${esc(t('dlg.templates.empty'))}</p>`;
     return;
   }
   body.innerHTML = `
-    <p class="gb-muted-copy" style="margin-top:-4px">Start from a ready Bot template, then customize it anytime in chat.</p>
+    <p class="gb-muted-copy" style="margin-top:-4px">${esc(t('dlg.templates.subtitle'))}</p>
     <div class="gb-gallery-grid">
       ${templates
         .map((tpl) => {
@@ -129,8 +129,8 @@ function renderTemplatesDlg() {
                 <div class="gb-tpl-desc">${esc(tpl.summary)}</div>
               </div>
               <div class="gb-tpl-foot">
-                <span class="gb-tpl-tag">${rtCount ? 'Optional schedule' : esc(tpl.category || 'ready')}</span>
-                <button type="button" class="gb-btn gb-btn-primary gb-btn-sm" data-install-tpl="${esc(tpl.id)}">Add</button>
+                <span class="gb-tpl-tag">${esc(rtCount ? t('dlg.templates.optionalSchedule') : tpl.category || t('dlg.templates.ready'))}</span>
+                <button type="button" class="gb-btn gb-btn-primary gb-btn-sm" data-install-tpl="${esc(tpl.id)}">${esc(t('common.add'))}</button>
               </div>
             </div>
           `;
@@ -147,15 +147,15 @@ function renderTemplatesDlg() {
 function openSectionDlg({ id = null, onSaved = null } = {}) {
   const existing = id ? getSection(id) : null;
   ui.sectionDlg = { id: existing?.id || null, onSaved };
-  $('dlgSectionTitle').textContent = existing ? 'Edit section' : 'New section';
-  $('sectionSubmitBtn').textContent = existing ? 'Save' : 'Create';
+  $('dlgSectionTitle').textContent = existing ? t('dlg.section.editTitle') : t('dlg.section.newTitle');
+  $('sectionSubmitBtn').textContent = existing ? t('common.save') : t('common.create');
   $('sectionNameInput').value = existing?.name || '';
   if ($('sectionInstructionsInput')) $('sectionInstructionsInput').value = existing?.instructions || '';
   const leadSel = $('sectionLeadSelect');
   if (leadSel) {
     const candidates = existing ? getBots().filter((b) => b.sectionId === existing.id || !b.sectionId) : getBots();
     leadSel.innerHTML =
-      `<option value="">No lead</option>` +
+      `<option value="">${esc(t('dlg.section.noLead'))}</option>` +
       candidates
         .map((b) => `<option value="${esc(b.id)}">${esc(b.name)}${b.label ? ` (${esc(b.label)})` : ''}</option>`)
         .join('');
@@ -679,10 +679,10 @@ function renderRoutinesHubDlg() {
 // ---------------------------------------------------------------------------
 
 const SETTINGS_NAV_ITEMS = [
-  { id: 'general', label: 'General', icon: 'gear' },
-  { id: 'safety', label: 'Safety', icon: 'shield' },
-  { id: 'knowledge', label: 'Knowledge', icon: 'sparkles' },
-  { id: 'advanced', label: 'Advanced', icon: 'layers' }
+  { id: 'general', labelKey: 'settings.nav.general', icon: 'gear' },
+  { id: 'safety', labelKey: 'settings.nav.safety', icon: 'shield' },
+  { id: 'knowledge', labelKey: 'settings.nav.knowledge', icon: 'sparkles' },
+  { id: 'advanced', labelKey: 'settings.nav.advanced', icon: 'layers' }
 ];
 
 function settingsNavIcon(name) {
@@ -708,6 +708,8 @@ function renderSettingsDlg() {
   const resolvedTz = snapshot?.timezoneResolved || 'UTC';
   const curTz = s.timezone || 'auto';
   const curAppearance = s.appearance || 'system';
+  const curLanguage = s.language || getLanguagePref() || 'auto';
+  const detectedLangName = getLanguageNativeName(resolveLanguage('auto'));
   const tab = SETTINGS_NAV_ITEMS.some((it) => it.id === ui.settingsTab) ? ui.settingsTab : 'general';
   const tzChoices = Array.from(
     new Set([
@@ -719,6 +721,7 @@ function renderSettingsDlg() {
       'Europe/London',
       'Europe/Dublin',
       'Europe/Berlin',
+      'Europe/Moscow',
       'Asia/Tokyo',
       'Asia/Singapore'
     ])
@@ -728,38 +731,51 @@ function renderSettingsDlg() {
   if (nav) {
     nav.innerHTML = SETTINGS_NAV_ITEMS.map(
       (it) =>
-        `<button type="button" class="gb-settings-nav-btn ${tab === it.id ? 'active' : ''}" data-settings-tab="${it.id}" aria-current="${tab === it.id ? 'page' : 'false'}">${settingsNavIcon(it.icon)}<span>${esc(it.label)}</span></button>`
+        `<button type="button" class="gb-settings-nav-btn ${tab === it.id ? 'active' : ''}" data-settings-tab="${it.id}" aria-current="${tab === it.id ? 'page' : 'false'}">${settingsNavIcon(it.icon)}<span>${esc(t(it.labelKey))}</span></button>`
     ).join('');
   }
 
   const activeItem = SETTINGS_NAV_ITEMS.find((it) => it.id === tab) || SETTINGS_NAV_ITEMS[0];
-  if ($('dlgSettingsTitle')) $('dlgSettingsTitle').textContent = activeItem.label;
+  if ($('dlgSettingsTitle')) $('dlgSettingsTitle').textContent = t(activeItem.labelKey);
 
   let bodyHtml = '';
 
   if (tab === 'general') {
     bodyHtml = `
       <div class="gb-panel-section">
-        <span class="gb-sec-title">Appearance</span>
+        <span class="gb-sec-title">${esc(t('settings.appearance'))}</span>
         <div class="gb-nav-group">
           <div class="gb-nav-row">
-            <label for="selAppearance">Theme</label>
+            <label for="selAppearance">${esc(t('settings.theme'))}</label>
             <select id="selAppearance" class="gb-nav-select">
-              <option value="system" ${curAppearance === 'system' ? 'selected' : ''}>Follow System</option>
-              <option value="light" ${curAppearance === 'light' ? 'selected' : ''}>Light</option>
-              <option value="dark" ${curAppearance === 'dark' ? 'selected' : ''}>Dark</option>
+              <option value="system" ${curAppearance === 'system' ? 'selected' : ''}>${esc(t('settings.theme.system'))}</option>
+              <option value="light" ${curAppearance === 'light' ? 'selected' : ''}>${esc(t('settings.theme.light'))}</option>
+              <option value="dark" ${curAppearance === 'dark' ? 'selected' : ''}>${esc(t('settings.theme.dark'))}</option>
+            </select>
+          </div>
+          <div class="gb-nav-row">
+            <div class="gb-nav-row-meta">
+              <label for="selLanguage" class="gb-nav-row-title">${esc(t('settings.language'))}</label>
+              <span class="gb-nav-row-sub">${esc(t('settings.language.sub'))}</span>
+            </div>
+            <select id="selLanguage" class="gb-nav-select">
+              <option value="auto" ${curLanguage === 'auto' ? 'selected' : ''}>${esc(t('settings.language.auto', { lang: detectedLangName }))}</option>
+              ${SUPPORTED_LANGUAGES.map(
+                (code) =>
+                  `<option value="${esc(code)}" ${curLanguage === code ? 'selected' : ''}>${esc(getLanguageNativeName(code))}</option>`
+              ).join('')}
             </select>
           </div>
         </div>
       </div>
 
       <div class="gb-panel-section">
-        <span class="gb-sec-title">Chat &amp; Schedules</span>
+        <span class="gb-sec-title">${esc(t('settings.chatAndSchedules'))}</span>
         <div class="gb-nav-group">
           <div class="gb-nav-row">
             <div class="gb-nav-row-meta">
-              <label for="chkSendWithMeta" class="gb-nav-row-title">Send with ⌘↵</label>
-              <span class="gb-nav-row-sub">Press ⌘↵ to send your message. Enter starts a new line.</span>
+              <label for="chkSendWithMeta" class="gb-nav-row-title">${esc(t('settings.sendWithMeta'))}</label>
+              <span class="gb-nav-row-sub">${esc(t('settings.sendWithMetaSub'))}</span>
             </div>
             <label class="gb-switch">
               <input type="checkbox" id="chkSendWithMeta" ${ui.sendWithMeta ? 'checked' : ''} />
@@ -768,14 +784,14 @@ function renderSettingsDlg() {
           </div>
           <div class="gb-nav-row">
             <div class="gb-nav-row-meta">
-              <label for="selTimezone" class="gb-nav-row-title">Time zone</label>
-              <span class="gb-nav-row-sub">Used for scheduled check-ins</span>
+              <label for="selTimezone" class="gb-nav-row-title">${esc(t('settings.timezone'))}</label>
+              <span class="gb-nav-row-sub">${esc(t('settings.timezoneSub'))}</span>
             </div>
             <select id="selTimezone" class="gb-nav-select">
               ${tzChoices
                 .map(
                   (tz) =>
-                    `<option value="${esc(tz)}" ${curTz === tz ? 'selected' : ''}>${tz === 'auto' ? `Auto (${esc(resolvedTz)})` : esc(tz)}</option>`
+                    `<option value="${esc(tz)}" ${curTz === tz ? 'selected' : ''}>${tz === 'auto' ? esc(t('settings.timezoneAuto', { tz: resolvedTz })) : esc(tz)}</option>`
                 )
                 .join('')}
             </select>
@@ -784,10 +800,10 @@ function renderSettingsDlg() {
       </div>
 
       <div class="gb-panel-section">
-        <span class="gb-sec-title">Shortcuts</span>
+        <span class="gb-sec-title">${esc(t('settings.shortcuts'))}</span>
         <div class="gb-nav-group">
           <button type="button" class="gb-nav-row" id="btnOpenShortcuts">
-            <span class="gb-nav-row-title">Keyboard shortcuts</span>
+            <span class="gb-nav-row-title">${esc(t('settings.keyboardShortcuts'))}</span>
             <span class="gb-nav-val">⌘ /</span>
           </button>
         </div>
@@ -795,14 +811,14 @@ function renderSettingsDlg() {
       ${
         window.__STUDIO_COOKIE_AUTH__
           ? `<div class="gb-panel-section">
-              <span class="gb-sec-title">Session</span>
+              <span class="gb-sec-title">${esc(t('settings.session'))}</span>
               <div class="gb-nav-group">
                 <div class="gb-nav-row">
                   <div class="gb-nav-row-meta">
-                    <span class="gb-nav-row-title">Browser session</span>
-                    <span class="gb-nav-row-sub">Saved on this browser via persistent session cookie</span>
+                    <span class="gb-nav-row-title">${esc(t('settings.browserSession'))}</span>
+                    <span class="gb-nav-row-sub">${esc(t('settings.browserSessionSub'))}</span>
                   </div>
-                  <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnStudioSignOut">Sign out</button>
+                  <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnStudioSignOut">${esc(t('common.signOut'))}</button>
                 </div>
               </div>
             </div>`
@@ -812,12 +828,12 @@ function renderSettingsDlg() {
   } else if (tab === 'safety') {
     bodyHtml = `
       <div class="gb-panel-section">
-        <span class="gb-sec-title">Approvals</span>
+        <span class="gb-sec-title">${esc(t('settings.approvals'))}</span>
         <div class="gb-nav-group">
           <div class="gb-nav-row">
             <div class="gb-nav-row-meta">
-              <label for="chkAutoReview" class="gb-nav-row-title">Ask before risky actions</label>
-              <span class="gb-nav-row-sub">Pause before deleting files, pushing code, or sending messages outside.</span>
+              <label for="chkAutoReview" class="gb-nav-row-title">${esc(t('settings.autoReview'))}</label>
+              <span class="gb-nav-row-sub">${esc(t('settings.autoReviewSub'))}</span>
             </div>
             <label class="gb-switch">
               <input type="checkbox" id="chkAutoReview" ${s.autoReview !== false ? 'checked' : ''} />
@@ -828,36 +844,36 @@ function renderSettingsDlg() {
       </div>
 
       <div class="gb-panel-section">
-        <span class="gb-sec-title">Custom safety rules (${rules.length})</span>
+        <span class="gb-sec-title">${esc(t('settings.customRules', { count: rules.length }))}</span>
         ${
           rules.length
             ? `<div class="gb-list-stack">${rules
                 .map((r) => {
                   const scopedBot = r.botId ? getBot(r.botId) : null;
                   return `<div class="gb-item-row">
-                    <span class="gb-item-title">${esc(r.action === 'allow' ? 'Allow: ' : 'Ask: ')}${esc(r.description)}${scopedBot ? ` (${esc(scopedBot.name)})` : ''}</span>
-                    <button type="button" class="gb-btn-danger-link" data-del-rule="${esc(r.id)}">Remove</button>
+                    <span class="gb-item-title">${esc(r.action === 'allow' ? t('settings.ruleAllowPrefix') : t('settings.ruleAskPrefix'))}${esc(r.description)}${scopedBot ? ` (${esc(scopedBot.name)})` : ''}</span>
+                    <button type="button" class="gb-btn-danger-link" data-del-rule="${esc(r.id)}">${esc(t('common.remove'))}</button>
                   </div>`;
                 })
                 .join('')}</div>`
-            : `<p class="gb-muted-copy">Or just tell any Bot "always ask before X".</p>`
+            : `<p class="gb-muted-copy">${esc(t('settings.customRulesEmpty'))}</p>`
         }
         <form id="formAddRule" style="display:flex;gap:6px;margin-top:4px">
-          <label for="newRuleDesc" class="visually-hidden">Rule description</label>
-          <input type="text" id="newRuleDesc" class="gb-input" placeholder="e.g. send email, deploy" required />
-          <label for="newRuleAction" class="visually-hidden">Rule action</label>
+          <label for="newRuleDesc" class="visually-hidden">${esc(t('settings.ruleDescLabel'))}</label>
+          <input type="text" id="newRuleDesc" class="gb-input" placeholder="${esc(t('settings.ruleDescPlaceholder'))}" required />
+          <label for="newRuleAction" class="visually-hidden">${esc(t('settings.ruleActionLabel'))}</label>
           <select id="newRuleAction" class="gb-select" style="width:auto">
-            <option value="ask">Ask</option>
-            <option value="allow">Allow</option>
+            <option value="ask">${esc(t('settings.ruleAction.ask'))}</option>
+            <option value="allow">${esc(t('settings.ruleAction.allow'))}</option>
           </select>
-          <button type="submit" class="gb-btn gb-btn-primary gb-btn-sm">Add</button>
+          <button type="submit" class="gb-btn gb-btn-primary gb-btn-sm">${esc(t('common.add'))}</button>
         </form>
       </div>
 
       ${
         audit.length
           ? `<div class="gb-panel-section">
-              <span class="gb-sec-title">Recent safety checks</span>
+              <span class="gb-sec-title">${esc(t('settings.recentSafetyChecks'))}</span>
               <div class="gb-list-stack">${audit
                 .slice(0, 6)
                 .map((a) => {
@@ -875,31 +891,31 @@ function renderSettingsDlg() {
   } else if (tab === 'knowledge') {
     bodyHtml = `
       <div class="gb-panel-section">
-        <span class="gb-sec-title">Shared across all Bots (${shared.length})</span>
+        <span class="gb-sec-title">${esc(t('settings.sharedAcrossBots', { count: shared.length }))}</span>
         ${
           shared.length
             ? `<div class="gb-list-stack">${shared
                 .map(
                   (sm) => `<div class="gb-item-row">
                     <span class="gb-item-sub" style="white-space:normal;color:var(--text-1);flex:1">${esc(sm.content)}</span>
-                    <button type="button" class="gb-btn-danger-link" data-del-shared="${esc(sm.id)}">Remove</button>
+                    <button type="button" class="gb-btn-danger-link" data-del-shared="${esc(sm.id)}">${esc(t('common.remove'))}</button>
                   </div>`
                 )
                 .join('')}</div>`
-            : `<p class="gb-muted-copy">Facts saved here are remembered by every Bot.</p>`
+            : `<p class="gb-muted-copy">${esc(t('settings.sharedEmpty'))}</p>`
         }
         <form id="formAddSharedMem" class="gb-select-row" style="margin-top:4px">
-          <label for="newSharedMemInput" class="visually-hidden">Shared preference</label>
-          <input type="text" id="newSharedMemInput" class="gb-input" placeholder="e.g. Keep summaries short and clear" required />
-          <button type="submit" class="gb-btn gb-btn-sm">Add</button>
+          <label for="newSharedMemInput" class="visually-hidden">${esc(t('settings.sharedLabel'))}</label>
+          <input type="text" id="newSharedMemInput" class="gb-input" placeholder="${esc(t('settings.sharedPlaceholder'))}" required />
+          <button type="submit" class="gb-btn gb-btn-sm">${esc(t('common.add'))}</button>
         </form>
       </div>
 
       <form id="formEveryBotRules" class="gb-panel-section">
-        <label for="txtEveryBotRules" class="gb-sec-title">Standing guidelines for every Bot</label>
-        <textarea id="txtEveryBotRules" class="gb-textarea" rows="3" placeholder="Optional guidelines every Bot should follow…">${esc(s.everyBotRules || '')}</textarea>
+        <label for="txtEveryBotRules" class="gb-sec-title">${esc(t('settings.everyBotRules'))}</label>
+        <textarea id="txtEveryBotRules" class="gb-textarea" rows="3" placeholder="${esc(t('settings.everyBotRulesPlaceholder'))}">${esc(s.everyBotRules || '')}</textarea>
         <div style="display:flex;justify-content:flex-end">
-          <button type="submit" class="gb-btn gb-btn-sm">Save guidelines</button>
+          <button type="submit" class="gb-btn gb-btn-sm">${esc(t('settings.saveGuidelines'))}</button>
         </div>
       </form>
     `;
@@ -907,12 +923,12 @@ function renderSettingsDlg() {
     const isAdv = s.interfaceMode === 'advanced';
     bodyHtml = `
       <div class="gb-panel-section">
-        <span class="gb-sec-title">Interface</span>
+        <span class="gb-sec-title">${esc(t('settings.interface'))}</span>
         <div class="gb-nav-group">
           <div class="gb-nav-row">
             <div class="gb-nav-row-meta">
-              <label for="chkAdvancedMode" class="gb-nav-row-title">Advanced mode</label>
-              <span class="gb-nav-row-sub">Show model picker in composer, prompt size &amp; version history</span>
+              <label for="chkAdvancedMode" class="gb-nav-row-title">${esc(t('settings.advancedMode'))}</label>
+              <span class="gb-nav-row-sub">${esc(t('settings.advancedModeSub'))}</span>
             </div>
             <label class="gb-switch">
               <input type="checkbox" id="chkAdvancedMode" ${isAdv ? 'checked' : ''} />
@@ -923,21 +939,21 @@ function renderSettingsDlg() {
       </div>
 
       <div class="gb-panel-section">
-        <span class="gb-sec-title">Team &amp; Automation</span>
+        <span class="gb-sec-title">${esc(t('settings.teamAndAutomation'))}</span>
         <div class="gb-nav-group">
           <button type="button" class="gb-nav-row" id="btnSettingsOpenRoutines">
             <div class="gb-nav-row-meta">
-              <span class="gb-nav-row-title">Schedules</span>
-              <span class="gb-nav-row-sub">View and manage recurring Bot check-ins</span>
+              <span class="gb-nav-row-title">${esc(t('common.schedules'))}</span>
+              <span class="gb-nav-row-sub">${esc(t('settings.schedulesSub'))}</span>
             </div>
             <span class="gb-nav-val">${(snapshot?.routines || []).length}</span>
           </button>
           <button type="button" class="gb-nav-row" id="btnSettingsOpenPackage">
             <div class="gb-nav-row-meta">
-              <span class="gb-nav-row-title">Share or import team (.md)</span>
-              <span class="gb-nav-row-sub">Export your Bots as a Markdown playbook or import one</span>
+              <span class="gb-nav-row-title">${esc(t('settings.shareImportTitle'))}</span>
+              <span class="gb-nav-row-sub">${esc(t('settings.shareImportSub'))}</span>
             </div>
-            <span class="gb-nav-val">Open</span>
+            <span class="gb-nav-val">${esc(t('common.open'))}</span>
           </button>
         </div>
       </div>
@@ -949,16 +965,16 @@ function renderSettingsDlg() {
 
 function openShortcutsDlg() {
   const rows = [
-    ['⌘ K', 'Search'],
-    ['⌘ F', 'Find in chat'],
-    ['⌘ N', 'Create New Bot'],
-    ['⌘ T', 'New topic'],
-    ['⇧ ⌘ N', 'New group chat'],
-    ['⌘ B', 'Toggle sidebar'],
-    ['⌘ R', 'Schedules'],
-    ['⌘ ⇧ I', 'Toggle Bot details'],
-    ['⌘ ,', 'Settings'],
-    ['⌘ [ / ]', 'Previous / next chat']
+    ['⌘ K', t('shortcuts.search')],
+    ['⌘ F', t('shortcuts.findInChat')],
+    ['⌘ N', t('shortcuts.createBot')],
+    ['⌘ T', t('shortcuts.newTopic')],
+    ['⇧ ⌘ N', t('shortcuts.newGroup')],
+    ['⌘ B', t('shortcuts.toggleSidebar')],
+    ['⌘ R', t('shortcuts.schedules')],
+    ['⌘ ⇧ I', t('shortcuts.toggleDetails')],
+    ['⌘ ,', t('shortcuts.settings')],
+    ['⌘ [ / ]', t('shortcuts.prevNextChat')]
   ];
   $('dlgShortcutsBody').innerHTML = rows
     .map(([k, d]) => `<div class="gb-setting-row"><span>${esc(d)}</span><kbd>${esc(k)}</kbd></div>`)
@@ -977,9 +993,10 @@ function connectorBadgeLetter(c) {
 
 function connectorKindLabel(c) {
   if (c?.account) return c.account;
-  if (c?.kind === 'oauth_cli') return c.connected ? 'Connected · CLI' : 'Sign in via Antigravity';
-  if (c?.kind === 'mcp' || c?.kind === 'plugin_mcp') return c.connected ? 'Connected · MCP' : 'Disabled · MCP';
-  return c?.connected ? 'Connected' : 'Disabled';
+  if (c?.kind === 'oauth_cli') return c.connected ? t('connectors.cliConnected') : t('connectors.cliSignIn');
+  if (c?.kind === 'mcp' || c?.kind === 'plugin_mcp')
+    return c.connected ? t('connectors.mcpConnected') : t('connectors.mcpDisabled');
+  return c?.connected ? t('common.connected') : t('common.disabled');
 }
 
 function renderConnectorsBadge() {
@@ -994,8 +1011,12 @@ function renderConnectorsBadge() {
     countEl.hidden = connectedCount === 0;
   }
   if (btn) {
-    btn.title = connectedCount > 0 ? `Connectors (${connectedCount} connected)` : 'Antigravity Connectors';
-    btn.setAttribute('aria-label', connectedCount > 0 ? `Connectors, ${connectedCount} connected` : 'Connectors');
+    btn.title =
+      connectedCount > 0 ? t('sidebar.connectorsConnectedTitle', { count: connectedCount }) : t('sidebar.connectorsTitle');
+    btn.setAttribute(
+      'aria-label',
+      connectedCount > 0 ? t('sidebar.connectorsConnectedAria', { count: connectedCount }) : t('common.connectors')
+    );
   }
 }
 
@@ -1012,11 +1033,11 @@ function renderConnectorsMenu() {
     const statusCls = c.connected ? 'is-connected' : c.status === 'needs_auth' ? 'is-pending' : 'is-disabled';
     let rightHtml = '';
     if (c.connected) {
-      rightHtml = `<span class="gb-conn-pill is-connected"><span class="gb-conn-status-dot"></span>Connected</span>`;
+      rightHtml = `<span class="gb-conn-pill is-connected"><span class="gb-conn-status-dot"></span>${esc(t('common.connected'))}</span>`;
     } else if (c.status === 'needs_auth') {
-      rightHtml = `<button type="button" class="gb-btn gb-btn-sm gb-conn-act-btn" data-plugin-auth="${esc(c.name)}">Sign in</button>`;
+      rightHtml = `<button type="button" class="gb-btn gb-btn-sm gb-conn-act-btn" data-plugin-auth="${esc(c.name)}">${esc(t('common.signIn'))}</button>`;
     } else if (c.canToggle) {
-      rightHtml = `<button type="button" class="gb-btn gb-btn-sm gb-conn-act-btn" data-conn-enable="${esc(c.name)}" data-conn-id="${esc(c.id)}" data-conn-kind="${esc(c.kind)}">Enable</button>`;
+      rightHtml = `<button type="button" class="gb-btn gb-btn-sm gb-conn-act-btn" data-conn-enable="${esc(c.name)}" data-conn-id="${esc(c.id)}" data-conn-kind="${esc(c.kind)}">${esc(t('common.enable'))}</button>`;
     }
     return `
       <div class="gb-conn-row ${statusCls}">
@@ -1033,28 +1054,28 @@ function renderConnectorsMenu() {
   menu.innerHTML = `
     <div class="gb-conn-head">
       <div class="gb-conn-title-row">
-        <span class="gb-conn-title">Connectors</span>
+        <span class="gb-conn-title">${esc(t('common.connectors'))}</span>
         ${connected.length ? `<span class="gb-pill-count">${connected.length}</span>` : ''}
       </div>
-      <button type="button" class="gb-mini-btn ${ui.connectorsLoading ? 'is-spinning' : ''}" id="btnRefreshConnectors" title="Refresh connectors" aria-label="Refresh connectors">
+      <button type="button" class="gb-mini-btn ${ui.connectorsLoading ? 'is-spinning' : ''}" id="btnRefreshConnectors" title="${esc(t('connectors.refreshTitle'))}" aria-label="${esc(t('connectors.refreshTitle'))}">
         ${iconSvg('refresh', 12)}
       </button>
     </div>
-    <div class="gb-conn-note">Antigravity connectors work for every Bot, including Chat only.</div>
+    <div class="gb-conn-note">${esc(t('connectors.note'))}</div>
     <div class="gb-conn-list">
       ${
         connected.length
-          ? `<div class="gb-menu-heading">Connected</div>${connected.map(renderRow).join('')}`
-          : `<div class="gb-conn-empty">No Antigravity connectors connected yet. Connect Gmail, Calendar, or MCP servers in Antigravity and they appear here automatically.</div>`
+          ? `<div class="gb-menu-heading">${esc(t('common.connected'))}</div>${connected.map(renderRow).join('')}`
+          : `<div class="gb-conn-empty">${esc(t('connectors.empty'))}</div>`
       }
       ${
         needsAuth.length
-          ? `<div class="gb-menu-sep"></div><div class="gb-menu-heading">Installed · Needs sign-in</div>${needsAuth.map(renderRow).join('')}`
+          ? `<div class="gb-menu-sep"></div><div class="gb-menu-heading">${esc(t('connectors.needsSignInHeading'))}</div>${needsAuth.map(renderRow).join('')}`
           : ''
       }
       ${
         disabled.length
-          ? `<div class="gb-menu-sep"></div><div class="gb-menu-heading">Disabled</div>${disabled.map(renderRow).join('')}`
+          ? `<div class="gb-menu-sep"></div><div class="gb-menu-heading">${esc(t('common.disabled'))}</div>${disabled.map(renderRow).join('')}`
           : ''
       }
     </div>
@@ -1071,7 +1092,7 @@ async function refreshConnectors({ silent = false } = {}) {
       snapshot.connectors = res.connectors;
     }
   } catch (err) {
-    if (!silent) showToast(err.message || 'Could not refresh connectors');
+    if (!silent) showToast(err.message || t('connectors.refreshFailed'));
   } finally {
     ui.connectorsLoading = false;
     renderConnectorsBadge();

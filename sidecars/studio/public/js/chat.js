@@ -142,42 +142,43 @@ function renderChatMoreMenu(cur) {
   const ownerBot = cur.bot || (type === 'bot' ? item : null);
   const rows = [];
 
-  rows.push({ action: 'find-chat', icon: 'search', label: 'Find in chat', kbd: '⌘F' });
+  rows.push({ action: 'find-chat', icon: 'search', label: t('chat.findLabel'), kbd: '⌘F' });
   if (type !== 'group' && ownerBot) {
-    rows.push({ action: 'open-computer', icon: 'monitor', label: 'Computer & files' });
-    rows.push({ action: 'new-topic', icon: 'plus', label: 'New topic', kbd: '⌘T' });
-    rows.push({ action: 'schedule-bot', icon: 'clock', label: 'Schedules' });
+    rows.push({ action: 'open-computer', icon: 'monitor', label: t('chat.menu.computerFiles') });
+    rows.push({ action: 'new-topic', icon: 'plus', label: t('dlg.topic.newTitle'), kbd: '⌘T' });
+    rows.push({ action: 'schedule-bot', icon: 'clock', label: t('common.schedules') });
   }
   if (type === 'subthread' && ownerBot) {
-    rows.push({ action: 'back-main', icon: 'reply', label: `Back to ${ownerBot.name}` });
-    rows.push({ action: 'rename-topic', icon: 'edit', label: 'Rename topic' });
+    rows.push({ action: 'back-main', icon: 'reply', label: t('chat.menu.backTo', { name: ownerBot.name }) });
+    rows.push({ action: 'rename-topic', icon: 'edit', label: t('dlg.topic.renameTitle') });
   } else {
     rows.push({
       action: 'toggle-pin',
       icon: item.pinned ? 'pinFilled' : 'pin',
-      label: item.pinned ? 'Unpin' : 'Pin to top'
+      label: item.pinned ? t('common.unpin') : t('chat.menu.pinToTop')
     });
     rows.push({
       action: 'open-drawer',
       icon: 'edit',
-      label: type === 'group' ? 'Group details' : 'Bot details',
+      label: type === 'group' ? t('chat.menu.groupDetails') : t('chat.menu.botDetails'),
       kbd: '⌘⇧I'
     });
   }
 
   rows.push({ sep: true });
-  rows.push({ action: 'new-section', icon: 'folder', label: 'New section' });
-  if (getBots().length >= 2) rows.push({ action: 'new-group', icon: 'layers', label: 'New group chat', kbd: '⇧⌘N' });
+  rows.push({ action: 'new-section', icon: 'folder', label: t('dlg.section.newTitle') });
+  if (getBots().length >= 2)
+    rows.push({ action: 'new-group', icon: 'layers', label: t('dlg.group.title'), kbd: '⇧⌘N' });
   rows.push({
     action: 'toggle-sidebar',
     icon: 'layers',
-    label: ui.sidebarCollapsed ? 'Show sidebar' : 'Hide sidebar',
+    label: ui.sidebarCollapsed ? t('chat.showSidebarAria') : t('chat.menu.hideSidebar'),
     kbd: '⌘B'
   });
   rows.push({ sep: true });
-  rows.push({ action: 'clear-chat', icon: 'refresh', label: 'Clear messages' });
+  rows.push({ action: 'clear-chat', icon: 'refresh', label: t('chat.menu.clearMessages') });
   if (type === 'subthread') {
-    rows.push({ action: 'delete-topic', icon: 'trash', label: 'Delete topic', danger: true });
+    rows.push({ action: 'delete-topic', icon: 'trash', label: t('chat.menu.deleteTopic'), danger: true });
   }
 
   menu.innerHTML = rows
@@ -199,13 +200,13 @@ function renderComposerToolsMenu(cur) {
 
   if (ownerBot) {
     parts.push(
-      `<button type="button" class="gb-menu-item" data-composer-tool="open-computer"><span class="gb-menu-label">${iconSvg('monitor', 14)}<span>Computer &amp; files</span></span></button>`
+      `<button type="button" class="gb-menu-item" data-composer-tool="open-computer"><span class="gb-menu-label">${iconSvg('monitor', 14)}<span>${esc(t('chat.menu.computerFiles'))}</span></span></button>`
     );
     parts.push(
-      `<button type="button" class="gb-menu-item" data-composer-tool="new-topic"><span class="gb-menu-label">${iconSvg('plus', 14)}<span>New topic</span></span><kbd>⌘T</kbd></button>`
+      `<button type="button" class="gb-menu-item" data-composer-tool="new-topic"><span class="gb-menu-label">${iconSvg('plus', 14)}<span>${esc(t('dlg.topic.newTitle'))}</span></span><kbd>⌘T</kbd></button>`
     );
     parts.push(
-      `<button type="button" class="gb-menu-item" data-composer-tool="schedule"><span class="gb-menu-label">${iconSvg('clock', 14)}<span>Schedule check-in</span></span></button>`
+      `<button type="button" class="gb-menu-item" data-composer-tool="schedule"><span class="gb-menu-label">${iconSvg('clock', 14)}<span>${esc(t('chat.tools.scheduleCheckIn'))}</span></span></button>`
     );
   }
   if (ownerBot && cur.type !== 'group' && (isAdvanced || cur.item.computerOverride)) {
@@ -213,21 +214,21 @@ function renderComposerToolsMenu(cur) {
     const override = cur.item.computerOverride || '';
     const botOff = botMode === 'off';
     parts.push('<div class="gb-menu-sep"></div>');
-    parts.push('<div class="gb-menu-heading">Works on (this chat)</div>');
+    parts.push(`<div class="gb-menu-heading">${esc(t('chat.tools.worksOnHeading'))}</div>`);
     parts.push(
-      `<button type="button" class="gb-menu-item ${!override ? 'active' : ''}" data-thread-comp="follow"><span class="gb-menu-label"><span>Follow ${esc(ownerBot.name)} (${esc(friendlyComputerMode(botMode))})</span></span>${!override ? iconSvg('check', 13) : ''}</button>`
+      `<button type="button" class="gb-menu-item ${!override ? 'active' : ''}" data-thread-comp="follow"><span class="gb-menu-label"><span>${esc(t('chat.tools.followBot', { name: ownerBot.name, mode: friendlyComputerMode(botMode) }))}</span></span>${!override ? iconSvg('check', 13) : ''}</button>`
     );
     for (const choice of SIMPLE_COMPUTER_CHOICES) {
       if (choice.id === botMode) continue;
       const disabled = botOff && choice.id !== 'off';
       parts.push(
-        `<button type="button" class="gb-menu-item ${override === choice.id ? 'active' : ''}" data-thread-comp="${esc(choice.id)}" ${disabled ? 'disabled title="Turn on this Bot\'s computer first"' : ''}><span class="gb-menu-label"><span>${esc(choice.label)}</span></span>${override === choice.id ? iconSvg('check', 13) : ''}</button>`
+        `<button type="button" class="gb-menu-item ${override === choice.id ? 'active' : ''}" data-thread-comp="${esc(choice.id)}" ${disabled ? `disabled title="${esc(t('chat.tools.enableComputerFirst'))}"` : ''}><span class="gb-menu-label"><span>${esc(choice.label)}</span></span>${override === choice.id ? iconSvg('check', 13) : ''}</button>`
       );
     }
   }
   if (skills.length) {
     if (parts.length) parts.push('<div class="gb-menu-sep"></div>');
-    parts.push('<div class="gb-menu-heading">Saved skills</div>');
+    parts.push(`<div class="gb-menu-heading">${esc(t('chat.tools.savedSkillsHeading'))}</div>`);
     for (const sk of skills.slice(0, 8)) {
       parts.push(
         `<button type="button" class="gb-menu-item" data-use-skill="${esc(sk.slug)}"><span class="gb-menu-label">${iconSvg('sparkles', 13)}<span>${esc(sk.title)}</span></span></button>`
@@ -235,7 +236,7 @@ function renderComposerToolsMenu(cur) {
     }
   }
   if (!parts.length) {
-    parts.push('<div class="gb-menu-heading">Type @ to mention another Bot</div>');
+    parts.push(`<div class="gb-menu-heading">${esc(t('chat.tools.mentionHint'))}</div>`);
   }
   menu.innerHTML = parts.join('');
 }
@@ -532,14 +533,14 @@ function renderApprovalCard(m) {
   if (!a) return '';
   const pending = a.status === 'pending';
   const statusText = pending
-    ? 'Needs your OK'
+    ? t('status.needsOk')
     : a.status === 'allowed'
       ? a.decision === 'always'
-        ? 'Always allowed'
-        : 'Allowed'
+        ? t('card.approval.alwaysAllowed')
+        : t('card.approval.allowed')
       : a.status === 'denied'
-        ? 'Not allowed'
-        : 'Expired';
+        ? t('card.approval.notAllowed')
+        : t('card.approval.expired');
 
   return `
     <div class="gb-approval-card ${a.status}">
@@ -554,14 +555,14 @@ function renderApprovalCard(m) {
         ${
           pending
             ? `<div class="gb-apr-actions">
-                <button type="button" class="gb-btn gb-btn-primary gb-btn-sm" data-apr="${esc(a.id)}" data-choice="once">Allow once</button>
-                ${a.canAlwaysAllow ? `<button type="button" class="gb-btn gb-btn-sm" data-apr="${esc(a.id)}" data-choice="always">Always allow</button>` : ''}
-                <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-apr="${esc(a.id)}" data-choice="deny">Don't allow</button>
+                <button type="button" class="gb-btn gb-btn-primary gb-btn-sm" data-apr="${esc(a.id)}" data-choice="once">${esc(t('card.approval.allowOnce'))}</button>
+                ${a.canAlwaysAllow ? `<button type="button" class="gb-btn gb-btn-sm" data-apr="${esc(a.id)}" data-choice="always">${esc(t('card.approval.alwaysAllow'))}</button>` : ''}
+                <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-apr="${esc(a.id)}" data-choice="deny">${esc(t('card.approval.dontAllow'))}</button>
               </div>`
             : a.status === 'expired' && a.canAlwaysAllow && !a.savedRuleId
-              ? `<div class="gb-apr-actions"><button type="button" class="gb-btn gb-btn-sm" data-apr="${esc(a.id)}" data-choice="always">Always allow next time</button></div>`
+              ? `<div class="gb-apr-actions"><button type="button" class="gb-btn gb-btn-sm" data-apr="${esc(a.id)}" data-choice="always">${esc(t('card.approval.alwaysAllowNext'))}</button></div>`
               : a.savedRuleId
-                ? `<div class="gb-apr-reason">Saved to safety rules — <a href="#" data-edit-rules="1">manage</a></div>`
+                ? `<div class="gb-apr-reason">${esc(t('card.approval.savedPrefix'))}<a href="#" data-edit-rules="1">${esc(t('card.approval.manage'))}</a></div>`
                 : ''
         }
       </div>
@@ -571,7 +572,7 @@ function renderApprovalCard(m) {
 
 function renderReceiptCard(m) {
   const r = (snapshot?.receipts || []).find((x) => x.id === m.receiptId);
-  const summary = r?.summary || m.text || 'Updated';
+  const summary = r?.summary || m.text || t('card.receipt.updated');
   const undone = Boolean(r?.undone);
   const rt = r?.routineId ? (snapshot?.routines || []).find((x) => x.id === r.routineId) : null;
   const iconName = r?.kind === 'routine' ? 'clock' : 'check';
@@ -586,12 +587,12 @@ function renderReceiptCard(m) {
         </div>
       </div>
       <div class="gb-receipt-actions">
-        ${!undone && rt ? `<button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-open-rt="${esc(rt.id)}">View</button>` : ''}
+        ${!undone && rt ? `<button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-open-rt="${esc(rt.id)}">${esc(t('card.receipt.view'))}</button>` : ''}
         ${
           undone
-            ? `<span class="gb-tpl-tag">Undone</span>`
+            ? `<span class="gb-tpl-tag">${esc(t('card.receipt.undone'))}</span>`
             : r
-              ? `<button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-undo-receipt="${esc(r.id)}">${iconSvg('undo', 12)}<span>Undo</span></button>`
+              ? `<button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-undo-receipt="${esc(r.id)}">${iconSvg('undo', 12)}<span>${esc(t('card.receipt.undo'))}</span></button>`
               : ''
         }
       </div>
@@ -603,7 +604,11 @@ function renderTakeoverCard(m) {
   const tk = (snapshot?.takeovers || []).find((x) => x.id === m.takeoverId);
   if (!tk) return '';
   const pending = tk.status === 'pending';
-  const statusLabel = pending ? 'Waiting for you' : tk.status === 'dismissed' ? 'Dismissed' : 'Completed';
+  const statusLabel = pending
+    ? t('card.takeover.waiting')
+    : tk.status === 'dismissed'
+      ? t('card.takeover.dismissed')
+      : t('card.takeover.completed');
   const statusCls = pending ? 'pending' : tk.status === 'dismissed' ? 'denied' : 'allowed';
   const shotUrl = tk.screenshotPath
     ? (typeof withEmbedTokenUrl === 'function' ? withEmbedTokenUrl : withTokenUrl)(
@@ -614,7 +619,7 @@ function renderTakeoverCard(m) {
   return `
     <div class="gb-approval-card gb-takeover-card ${statusCls}">
       <div class="gb-apr-head">
-        <span class="gb-apr-title">${iconSvg('globe', 15)}<span>${esc(tk.title || 'Sign in needed')}</span></span>
+        <span class="gb-apr-title">${iconSvg('globe', 15)}<span>${esc(tk.title || t('card.takeover.signInNeeded'))}</span></span>
         <span class="gb-apr-status ${statusCls}">${iconSvg(pending ? 'alert' : 'check', 11)}<span>${esc(statusLabel)}</span></span>
       </div>
       <div class="gb-apr-body">
@@ -624,9 +629,9 @@ function renderTakeoverCard(m) {
         ${
           pending
             ? `<div class="gb-apr-actions">
-                <button type="button" class="gb-btn gb-btn-sm" data-watch-comp="${esc(tk.botId)}">${iconSvg('monitor', 12)}<span>Open &amp; take control</span></button>
-                <button type="button" class="gb-btn gb-btn-primary gb-btn-sm" data-resolve-tko="${esc(tk.id)}" data-tko-status="completed">Done — Continue</button>
-                <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-resolve-tko="${esc(tk.id)}" data-tko-status="dismissed">Dismiss</button>
+                <button type="button" class="gb-btn gb-btn-sm" data-watch-comp="${esc(tk.botId)}">${iconSvg('monitor', 12)}<span>${esc(t('card.takeover.openControl'))}</span></button>
+                <button type="button" class="gb-btn gb-btn-primary gb-btn-sm" data-resolve-tko="${esc(tk.id)}" data-tko-status="completed">${esc(t('card.takeover.doneContinue'))}</button>
+                <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-resolve-tko="${esc(tk.id)}" data-tko-status="dismissed">${esc(t('card.takeover.dismiss'))}</button>
               </div>`
             : ''
         }
@@ -637,7 +642,7 @@ function renderTakeoverCard(m) {
 
 function renderQuestionCard(m) {
   const q = (snapshot?.questions || []).find((x) => x.id === m.questionId);
-  const questionText = q?.question || m.text || 'Quick question';
+  const questionText = q?.question || m.text || t('card.question.quick');
   const pending = !q || q.status === 'pending';
   const options = q?.options || [];
   const bot = getBot(q?.botId || m.fromBotId);
@@ -645,8 +650,8 @@ function renderQuestionCard(m) {
   return `
     <div class="gb-approval-card question ${pending ? 'pending' : 'allowed'}">
       <div class="gb-apr-head">
-        <span class="gb-apr-title">${iconSvg('sparkles', 14)}<span>${esc(bot ? `${bot.name} has a question` : 'Quick question')}</span></span>
-        <span class="gb-apr-status ${pending ? 'pending' : 'allowed'}">${pending ? 'Waiting for you' : 'Answered'}</span>
+        <span class="gb-apr-title">${iconSvg('sparkles', 14)}<span>${esc(bot ? t('card.question.botHasQuestion', { name: bot.name }) : t('card.question.quick'))}</span></span>
+        <span class="gb-apr-status ${pending ? 'pending' : 'allowed'}">${esc(pending ? t('card.takeover.waiting') : t('card.question.answered'))}</span>
       </div>
       <div class="gb-apr-body">
         <div style="font-weight:500;color:var(--text-1)" dir="auto">${esc(questionText)}</div>
@@ -667,12 +672,12 @@ function renderQuestionCard(m) {
                   : ''
               }
               <form class="gb-select-row" data-q-form="${esc(q.id)}" style="margin-top:4px">
-                <input type="text" class="gb-input" dir="auto" placeholder="Or type your answer…" aria-label="Custom answer" />
-                <button type="submit" class="gb-btn gb-btn-primary gb-btn-sm">Reply</button>
+                <input type="text" class="gb-input" dir="auto" placeholder="${esc(t('card.question.placeholder'))}" aria-label="${esc(t('card.question.customAria'))}" />
+                <button type="submit" class="gb-btn gb-btn-primary gb-btn-sm">${esc(t('card.question.reply'))}</button>
               </form>
             `
             : q?.answer
-              ? `<div class="gb-apr-reason">You answered: <strong>${esc(q.answer)}</strong></div>`
+              ? `<div class="gb-apr-reason">${esc(t('card.question.youAnswered'))} <strong>${esc(q.answer)}</strong></div>`
               : ''
         }
       </div>

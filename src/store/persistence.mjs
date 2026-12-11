@@ -14,6 +14,7 @@ const LOCK_WAIT_MS = 12_000;
 export function defaultSettings() {
   return {
     appearance: 'system',
+    language: 'auto',
     interfaceMode: 'simple',
     timezone: 'auto',
     autoReview: true,

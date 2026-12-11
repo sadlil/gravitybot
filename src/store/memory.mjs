@@ -524,6 +524,7 @@ export function updateSettings(patch = {}) {
   return mutateState((state) => {
     const s = state.settings;
     if (['system', 'light', 'dark'].includes(patch.appearance)) s.appearance = patch.appearance;
+    if (['auto', 'en', 'ru'].includes(patch.language)) s.language = patch.language;
     if (['simple', 'advanced'].includes(patch.interfaceMode)) s.interfaceMode = patch.interfaceMode;
     if (patch.autoReview !== undefined) s.autoReview = Boolean(patch.autoReview);
     if (patch.timezone !== undefined) s.timezone = String(patch.timezone || 'auto');

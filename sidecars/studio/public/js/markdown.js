@@ -10,37 +10,45 @@ function esc(s) {
     .replace(/'/g, '&#39;');
 }
 
+function mdT(key, fallback, vars) {
+  if (typeof t === 'function') return t(key, vars);
+  if (!vars) return fallback;
+  return String(fallback).replace(/\{([a-zA-Z0-9_]+)\}/g, (m, k) => (k in vars ? String(vars[k]) : m));
+}
+
 function relTime(iso) {
   if (!iso) return '';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
+  const locale = typeof getLocale === 'function' ? getLocale() : undefined;
   const sec = Math.floor((Date.now() - d.getTime()) / 1000);
-  if (sec < 45) return 'now';
-  if (sec < 3600) return `${Math.floor(sec / 60)}m`;
-  if (sec < 86400) return d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  if (sec < 45) return mdT('time.now', 'now');
+  if (sec < 3600) return mdT('time.minutesShort', '{count}m', { count: Math.floor(sec / 60) });
+  if (sec < 86400) return d.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' });
   const y = new Date();
   y.setDate(y.getDate() - 1);
-  if (d.toDateString() === y.toDateString()) return 'Yesterday';
-  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  if (d.toDateString() === y.toDateString()) return mdT('time.yesterday', 'Yesterday');
+  return d.toLocaleDateString(locale, { month: 'short', day: 'numeric' });
 }
 
 function dayLabel(iso) {
   const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return 'Today';
+  if (Number.isNaN(d.getTime())) return mdT('time.today', 'Today');
+  const locale = typeof getLocale === 'function' ? getLocale() : undefined;
   const now = new Date();
-  const time = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-  if (d.toDateString() === now.toDateString()) return `Today ${time}`;
+  const time = d.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' });
+  if (d.toDateString() === now.toDateString()) return mdT('time.todayAt', 'Today {time}', { time });
   const y = new Date(now);
   y.setDate(now.getDate() - 1);
-  if (d.toDateString() === y.toDateString()) return `Yesterday ${time}`;
-  return d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+  if (d.toDateString() === y.toDateString()) return mdT('time.yesterdayAt', 'Yesterday {time}', { time });
+  return d.toLocaleDateString(locale, { weekday: 'short', month: 'short', day: 'numeric' });
 }
 
 function durationText(startIso, endIso) {
   const s = Math.max(0, Math.round((Date.parse(endIso || Date.now()) - Date.parse(startIso || Date.now())) / 1000));
-  if (s < 1) return '<1s';
-  if (s < 60) return `${s}s`;
-  return `${Math.floor(s / 60)}m ${s % 60}s`;
+  if (s < 1) return mdT('time.lessThanSec', '<1s');
+  if (s < 60) return mdT('time.secShort', '{s}s', { s });
+  return mdT('time.minSecShort', '{m}m {s}s', { m: Math.floor(s / 60), s: s % 60 });
 }
 
 const KNOWN_PLUGIN_DISPLAY = {

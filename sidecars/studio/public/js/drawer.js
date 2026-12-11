@@ -57,39 +57,39 @@ function renderGroupDrawer(g) {
   return `
     <div class="gb-drawer-hero">
       ${renderAvatar(g, 'group', 56)}
-      <input type="text" class="gb-hero-name" id="drawerGroupName" dir="auto" value="${esc(g.name)}" aria-label="Group name" />
-      <div class="gb-hero-role">${members.length} Bots</div>
+      <input type="text" class="gb-hero-name" id="drawerGroupName" dir="auto" value="${esc(g.name)}" aria-label="${esc(t('dlg.group.nameLabel'))}" />
+      <div class="gb-hero-role">${esc(tPlural('plural.bot', members.length))}</div>
     </div>
 
     <div class="gb-panel-section">
-      <span class="gb-sec-title">Group settings</span>
+      <span class="gb-sec-title">${esc(t('drawer.groupSettings'))}</span>
       <div class="gb-nav-group">
         <div class="gb-nav-row">
-          <span>Pinned</span>
+          <span>${esc(t('drawer.pinned'))}</span>
           <label class="gb-switch">
-            <input type="checkbox" id="chkDrawerPinGroup" ${g.pinned ? 'checked' : ''} aria-label="Pin group" />
+            <input type="checkbox" id="chkDrawerPinGroup" ${g.pinned ? 'checked' : ''} aria-label="${esc(t('drawer.pinGroupAria'))}" />
             <span class="gb-switch-track"></span>
           </label>
         </div>
         <div class="gb-nav-row">
-          <label for="drawerGroupMode">Who replies</label>
+          <label for="drawerGroupMode">${esc(t('drawer.whoReplies'))}</label>
           <select id="drawerGroupMode" class="gb-nav-select">
-            <option value="everyone" ${mode === 'everyone' ? 'selected' : ''}>Everyone</option>
-            <option value="smart" ${mode === 'smart' ? 'selected' : ''}>Best match</option>
-            <option value="lead" ${mode === 'lead' ? 'selected' : ''}>Lead only</option>
-            <option value="mentions" ${mode === 'mentions' ? 'selected' : ''}>@Mentions</option>
+            <option value="everyone" ${mode === 'everyone' ? 'selected' : ''}>${esc(t('drawer.mode.everyone'))}</option>
+            <option value="smart" ${mode === 'smart' ? 'selected' : ''}>${esc(t('drawer.mode.smart'))}</option>
+            <option value="lead" ${mode === 'lead' ? 'selected' : ''}>${esc(t('drawer.mode.lead'))}</option>
+            <option value="mentions" ${mode === 'mentions' ? 'selected' : ''}>${esc(t('drawer.mode.mentions'))}</option>
           </select>
         </div>
         <div class="gb-nav-row">
-          <label for="drawerGroupLead">Lead</label>
+          <label for="drawerGroupLead">${esc(t('drawer.lead'))}</label>
           <select id="drawerGroupLead" class="gb-nav-select">
             ${members.map((m) => `<option value="${esc(m.id)}" ${(g.leadBotId || members[0]?.id) === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}
           </select>
         </div>
         <div class="gb-nav-row">
-          <label for="drawerGroupSection">Section</label>
+          <label for="drawerGroupSection">${esc(t('drawer.section'))}</label>
           <select id="drawerGroupSection" class="gb-nav-select">
-            <option value="">None</option>
+            <option value="">${esc(t('common.none'))}</option>
             ${sections.map((s) => `<option value="${esc(s.id)}" ${g.sectionId === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}
           </select>
         </div>
@@ -97,7 +97,7 @@ function renderGroupDrawer(g) {
     </div>
 
     <div class="gb-panel-section">
-      <span class="gb-sec-title">Members</span>
+      <span class="gb-sec-title">${esc(t('drawer.members'))}</span>
       <div class="gb-list-stack">
         ${members
           .map((m) => {
@@ -106,11 +106,11 @@ function renderGroupDrawer(g) {
             return `<div class="gb-item-row ${onHold ? 'gb-mem-row-muted' : ''}">
               <span class="gb-menu-label">
                 ${mascotSvg(m.mascot, m.color, 24)}
-                <span>${esc(m.name)}${isLead ? ' · Lead' : ''}${onHold ? ' (Paused)' : ''}</span>
+                <span>${esc(m.name)}${isLead ? esc(t('drawer.leadSuffix')) : ''}${onHold ? esc(t('drawer.pausedSuffix')) : ''}</span>
               </span>
               <div class="gb-receipt-actions">
-                <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-grp-hold="${esc(m.id)}">${onHold ? 'Resume' : 'Pause'}</button>
-                ${members.length > 2 ? `<button type="button" class="gb-btn-danger-link" data-grp-rem="${esc(m.id)}">Remove</button>` : ''}
+                <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-grp-hold="${esc(m.id)}">${esc(onHold ? t('common.resume') : t('common.pause'))}</button>
+                ${members.length > 2 ? `<button type="button" class="gb-btn-danger-link" data-grp-rem="${esc(m.id)}">${esc(t('common.remove'))}</button>` : ''}
               </div>
             </div>`;
           })
@@ -145,40 +145,40 @@ function renderGroupDrawer(g) {
 function renderDrawerHero(bot, tab, comp, pendingTakeovers, unreviewedMems) {
   return `
     <div class="gb-drawer-hero" style="--av-color:${safeCssColor(bot.color)}">
-      <button type="button" class="gb-hero-mascot-btn" id="btnToggleAvatarPick" title="Change icon &amp; color" aria-label="Change ${esc(bot.name)}'s icon and color" aria-expanded="${Boolean(ui.avatarPickerOpen)}">
+      <button type="button" class="gb-hero-mascot-btn" id="btnToggleAvatarPick" title="${esc(t('drawer.changeIconColor'))}" aria-label="${esc(t('drawer.changeIconColorAria', { name: bot.name }))}" aria-expanded="${Boolean(ui.avatarPickerOpen)}">
         ${renderAvatar(bot, 'bot', 66)}
       </button>
       <div class="gb-hero-title-row">
-        <input type="text" class="gb-hero-name" id="drawerBotName" dir="auto" value="${esc(bot.name)}" aria-label="Bot name" />
+        <input type="text" class="gb-hero-name" id="drawerBotName" dir="auto" value="${esc(bot.name)}" aria-label="${esc(t('dlg.bot.nameLabel'))}" />
         ${bot.label ? `<span class="gb-hero-role" dir="auto">· ${esc(bot.label)}</span>` : ''}
       </div>
       ${
         ui.avatarPickerOpen
           ? `<div class="gb-style-pickers" style="width:100%;margin-top:4px">
               <div class="gb-mascot-row">${MASCOTS.map((m) => `<button type="button" class="gb-mascot-choice ${bot.mascot === m ? 'active' : ''}" data-set-mascot="${m}" title="${MASCOT_LABELS[m] || m}" aria-label="${MASCOT_LABELS[m] || m}" aria-pressed="${bot.mascot === m}">${mascotSvg(m, bot.color, 26)}</button>`).join('')}</div>
-              <div class="gb-color-row">${COLORS.map((c) => `<button type="button" class="gb-swatch ${bot.color === c ? 'active' : ''}" style="background:${c}" data-set-color="${c}" aria-label="${esc(COLOR_NAMES[c] || c)} color" aria-pressed="${bot.color === c}"></button>`).join('')}</div>
+              <div class="gb-color-row">${COLORS.map((c) => `<button type="button" class="gb-swatch ${bot.color === c ? 'active' : ''}" style="background:${c}" data-set-color="${c}" aria-label="${esc(t('dlg.bot.colorChoiceAria', { color: COLOR_NAMES[c] || c }))}" aria-pressed="${bot.color === c}"></button>`).join('')}</div>
             </div>`
           : ''
       }
     </div>
 
-    <div class="gb-drawer-tabs" role="tablist" aria-label="Bot details">
-      <button type="button" class="gb-drawer-tab ${tab === 'overview' ? 'active' : ''}" data-drawer-tab="overview" role="tab" aria-selected="${tab === 'overview'}">Overview</button>
+    <div class="gb-drawer-tabs" role="tablist" aria-label="${esc(t('chat.botDetailsAria'))}">
+      <button type="button" class="gb-drawer-tab ${tab === 'overview' ? 'active' : ''}" data-drawer-tab="overview" role="tab" aria-selected="${tab === 'overview'}">${esc(t('drawer.tab.overview'))}</button>
       <button type="button" class="gb-drawer-tab ${tab === 'computer' ? 'active' : ''}" data-drawer-tab="computer" role="tab" aria-selected="${tab === 'computer'}">
-        <span>Computer</span>
+        <span>${esc(t('drawer.tab.computer'))}</span>
         ${
           pendingTakeovers.length
             ? `<span class="gb-unread">${pendingTakeovers.length}</span>`
             : comp.status === 'working'
-              ? `<span class="gb-comp-live-dot" aria-label="Working"></span>`
+              ? `<span class="gb-comp-live-dot" aria-label="${esc(t('drawer.workingAria'))}"></span>`
               : ''
         }
       </button>
       <button type="button" class="gb-drawer-tab ${tab === 'memory' ? 'active' : ''}" data-drawer-tab="memory" role="tab" aria-selected="${tab === 'memory'}">
-        <span>Memory</span>
+        <span>${esc(t('drawer.tab.memory'))}</span>
         ${unreviewedMems.length ? `<span class="gb-unread">${unreviewedMems.length}</span>` : ''}
       </button>
-      <button type="button" class="gb-drawer-tab ${tab === 'library' ? 'active' : ''}" data-drawer-tab="library" role="tab" aria-selected="${tab === 'library'}">Library</button>
+      <button type="button" class="gb-drawer-tab ${tab === 'library' ? 'active' : ''}" data-drawer-tab="library" role="tab" aria-selected="${tab === 'library'}">${esc(t('drawer.tab.library'))}</button>
     </div>
   `;
 }
@@ -187,8 +187,8 @@ function renderDrawerOverviewTab(bot, { routines, ideas, sections }) {
   return `
     <div class="gb-panel-section">
       <div class="gb-panel-section-head">
-        <span class="gb-sec-title">Schedules</span>
-        <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnDrawerAskRoutine">+ Add</button>
+        <span class="gb-sec-title">${esc(t('common.schedules'))}</span>
+        <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnDrawerAskRoutine">${esc(t('drawer.addSchedule'))}</button>
       </div>
       ${
         routines.length
@@ -202,11 +202,11 @@ function renderDrawerOverviewTab(bot, { routines, ideas, sections }) {
                       <span class="gb-nav-row-sub">${esc(r.scheduleText)}</span>
                     </div>
                   </div>
-                  <label class="gb-switch" data-stop="1"><input type="checkbox" aria-label="Enable ${esc(r.name)}" ${r.enabled ? 'checked' : ''} data-rt-toggle="${esc(r.id)}" data-on="${r.enabled ? '1' : '0'}" /><span class="gb-switch-track"></span></label>
+                  <label class="gb-switch" data-stop="1"><input type="checkbox" aria-label="${esc(t('drawer.enableItemAria', { name: r.name }))}" ${r.enabled ? 'checked' : ''} data-rt-toggle="${esc(r.id)}" data-on="${r.enabled ? '1' : '0'}" /><span class="gb-switch-track"></span></label>
                 </div>`
               )
               .join('')}</div>`
-          : `<div class="gb-nav-group"><div class="gb-nav-row"><span class="gb-nav-row-sub">No schedules yet</span></div></div>`
+          : `<div class="gb-nav-group"><div class="gb-nav-row"><span class="gb-nav-row-sub">${esc(t('drawer.noSchedulesYet'))}</span></div></div>`
       }
     </div>
 
@@ -217,11 +217,11 @@ function renderDrawerOverviewTab(bot, { routines, ideas, sections }) {
               .slice(0, 2)
               .map(
                 (idea) => `<div class="gb-idea-card">
-                  <div class="gb-item-title">${iconSvg('sparkles', 12)} Make this automatic?</div>
+                  <div class="gb-item-title">${iconSvg('sparkles', 12)} ${esc(t('drawer.makeAutomatic'))}</div>
                   <div class="gb-muted-copy">${esc(idea.title)}</div>
                   <div class="gb-receipt-actions">
-                    <button type="button" class="gb-btn gb-btn-primary gb-btn-sm" data-apply-idea="${esc(idea.id)}" data-idea-prompt="${esc(idea.prompt)}">Set up</button>
-                    <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-dismiss-idea="${esc(idea.id)}">Not now</button>
+                    <button type="button" class="gb-btn gb-btn-primary gb-btn-sm" data-apply-idea="${esc(idea.id)}" data-idea-prompt="${esc(idea.prompt)}">${esc(t('drawer.setUp'))}</button>
+                    <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-dismiss-idea="${esc(idea.id)}">${esc(t('drawer.notNow'))}</button>
                   </div>
                 </div>`
               )
@@ -233,50 +233,50 @@ function renderDrawerOverviewTab(bot, { routines, ideas, sections }) {
     ${
       isBotActivelyUsingComputer(bot)
         ? `<div class="gb-panel-section">
-            <span class="gb-sec-title">Computer</span>
+            <span class="gb-sec-title">${esc(t('drawer.tab.computer'))}</span>
             ${renderComputerRunChip(bot)}
           </div>`
         : ''
     }
 
     <div class="gb-panel-section">
-      <span class="gb-sec-title">Instructions</span>
+      <span class="gb-sec-title">${esc(t('drawer.instructions'))}</span>
       <button type="button" class="gb-inline-role-text ${bot.instructions ? '' : 'empty'}" id="btnDrawerEditBot" dir="auto">
         ${
           bot.instructions
             ? esc(bot.instructions.slice(0, 220)) + (bot.instructions.length > 220 ? '…' : '')
-            : `Tell ${esc(bot.name)} what to do in chat, or tap here to edit.`
+            : esc(t('drawer.instructionsEmpty', { name: bot.name }))
         }
       </button>
     </div>
 
     <div class="gb-panel-section">
-      <span class="gb-sec-title">Preferences</span>
+      <span class="gb-sec-title">${esc(t('drawer.preferences'))}</span>
       <div class="gb-nav-group">
         <div class="gb-nav-row">
-          <span>Pinned</span>
+          <span>${esc(t('drawer.pinned'))}</span>
           <label class="gb-switch">
-            <input type="checkbox" id="chkDrawerPinBot" ${bot.pinned ? 'checked' : ''} aria-label="Pin Bot" />
+            <input type="checkbox" id="chkDrawerPinBot" ${bot.pinned ? 'checked' : ''} aria-label="${esc(t('drawer.pinBotAria'))}" />
             <span class="gb-switch-track"></span>
           </label>
         </div>
         <div class="gb-nav-row">
-          <label for="btnDrawerBotModel">Model</label>
+          <label for="btnDrawerBotModel">${esc(t('chat.modelTitle'))}</label>
           <button type="button" id="btnDrawerBotModel" class="gb-nav-select gb-model-trigger" title="${esc(friendlyModelLabel(bot.model))}" aria-haspopup="dialog">
             <span class="gb-model-trigger-label">${esc(friendlyModelLabel(bot.model))}</span>
           </button>
         </div>
         <div class="gb-nav-row">
-          <label for="drawerBotSection">Section</label>
+          <label for="drawerBotSection">${esc(t('drawer.section'))}</label>
           <select id="drawerBotSection" class="gb-nav-select">
-            <option value="">None</option>
+            <option value="">${esc(t('common.none'))}</option>
             ${sections.map((s) => `<option value="${esc(s.id)}" ${bot.sectionId === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}
           </select>
         </div>
         <div class="gb-nav-row">
-          <span>Notifications</span>
+          <span>${esc(t('drawer.notifications'))}</span>
           <label class="gb-switch">
-            <input type="checkbox" id="chkDrawerBotNotif" ${bot.notifications !== false ? 'checked' : ''} aria-label="Notifications" />
+            <input type="checkbox" id="chkDrawerBotNotif" ${bot.notifications !== false ? 'checked' : ''} aria-label="${esc(t('drawer.notifications'))}" />
             <span class="gb-switch-track"></span>
           </label>
         </div>
@@ -284,10 +284,10 @@ function renderDrawerOverviewTab(bot, { routines, ideas, sections }) {
     </div>
 
     <div class="gb-panel-foot-links">
-      <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnCloneBot">Duplicate</button>
-      <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnDrawerExportBot">Share</button>
-      <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnResetBot">Reset</button>
-      <button type="button" class="gb-btn-danger-link" id="btnDeleteBot">Delete</button>
+      <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnCloneBot">${esc(t('drawer.duplicate'))}</button>
+      <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnDrawerExportBot">${esc(t('drawer.share'))}</button>
+      <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnResetBot">${esc(t('drawer.reset'))}</button>
+      <button type="button" class="gb-btn-danger-link" id="btnDeleteBot">${esc(t('common.delete'))}</button>
     </div>
   `;
 }

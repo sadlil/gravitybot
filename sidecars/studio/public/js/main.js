@@ -328,6 +328,8 @@ function selectThread(id) {
 function renderAll(forceScroll = false) {
   if (!snapshot) return;
   applyTheme();
+  setLanguage(snapshot.settings?.language || getLanguagePref());
+  applyI18nToDom(document);
   syncShell();
   renderSidebar(forceScroll);
   renderConnectorsBadge();
@@ -2568,64 +2570,74 @@ function bindEvents() {
 
   // Change handlers
   document.addEventListener('change', (e) => {
-    const t = e.target;
+    const el = e.target;
     const activeBot = () => {
       const c = getSelected();
       return c?.bot || (c?.type === 'bot' ? c.item : null);
     };
-    if (t.dataset?.ngBot) {
-      if (t.checked) ui.ngSelected.add(t.dataset.ngBot);
-      else ui.ngSelected.delete(t.dataset.ngBot);
+    if (el.dataset?.ngBot) {
+      if (el.checked) ui.ngSelected.add(el.dataset.ngBot);
+      else ui.ngSelected.delete(el.dataset.ngBot);
       renderNgMembers();
-    } else if (t.id === 'selAppearance') {
-      api('/api/settings/update', { appearance: t.value });
-    } else if (t.id === 'chkSendWithMeta') {
-      ui.sendWithMeta = Boolean(t.checked);
+    } else if (el.id === 'selAppearance') {
+      api('/api/settings/update', { appearance: el.value });
+    } else if (el.id === 'selLanguage') {
+      const nextLang = el.value;
+      setLanguage(nextLang);
+      api('/api/settings/update', { language: nextLang }).then(() => {
+        showToast(t('toast.languageUpdated'));
+        if ($('dlgSettings')?.open) renderSettingsDlg();
+      });
+    } else if (el.id === 'chkSendWithMeta') {
+      ui.sendWithMeta = Boolean(el.checked);
       savePref('sendWithMeta', ui.sendWithMeta);
-      showToast(ui.sendWithMeta ? 'Send with ⌘↵ enabled' : 'Send with Enter enabled');
-    } else if (t.id === 'chkAdvancedMode') {
-      const mode = t.checked ? 'advanced' : 'simple';
+      showToast(ui.sendWithMeta ? t('toast.sendWithMetaOn') : t('toast.sendWithEnterOn'));
+    } else if (el.id === 'chkAdvancedMode') {
+      const mode = el.checked ? 'advanced' : 'simple';
       api('/api/settings/update', { interfaceMode: mode }).then(() =>
-        showToast(t.checked ? 'Advanced mode on' : 'Simple mode on')
+        showToast(el.checked ? t('toast.advancedModeOn') : t('toast.simpleModeOn'))
       );
-    } else if (t.id === 'chkAutoReview') {
-      api('/api/settings/update', { autoReview: t.checked });
-    } else if (t.id === 'selTimezone') {
-      api('/api/settings/update', { timezone: t.value }).then(() => showToast('Time zone updated'));
-    } else if (t.id === 'chkDrawerPinBot') {
+    } else if (el.id === 'chkAutoReview') {
+      api('/api/settings/update', { autoReview: el.checked });
+    } else if (el.id === 'selTimezone') {
+      api('/api/settings/update', { timezone: el.value }).then(() => showToast(t('toast.timezoneUpdated')));
+    } else if (el.id === 'chkDrawerPinBot') {
       const b = activeBot();
       if (b)
-        api('/api/bots/upsert', { id: b.id, pinned: t.checked }).then(() =>
-          showToast(t.checked ? 'Pinned to top' : 'Unpinned')
+        api('/api/bots/upsert', { id: b.id, pinned: el.checked }).then(() =>
+          showToast(el.checked ? t('toast.pinned') : t('toast.unpinned'))
         );
-    } else if (t.id === 'chkDrawerBotNotif') {
+    } else if (el.id === 'chkDrawerBotNotif') {
       const b = activeBot();
-      if (b) api('/api/bots/upsert', { id: b.id, notifications: t.checked });
-    } else if (t.id === 'chkDrawerPinGroup') {
+      if (b) api('/api/bots/upsert', { id: b.id, notifications: el.checked });
+    } else if (el.id === 'chkDrawerPinGroup') {
       const cur = getSelected();
       if (cur?.type === 'group')
-        api('/api/groups/upsert', { id: cur.item.id, pinned: t.checked }).then(() =>
-          showToast(t.checked ? 'Pinned to top' : 'Unpinned')
+        api('/api/groups/upsert', { id: cur.item.id, pinned: el.checked }).then(() =>
+          showToast(el.checked ? t('toast.pinned') : t('toast.unpinned'))
         );
-    } else if (t.id === 'drawerBotName') {
+    } else if (el.id === 'drawerBotName') {
       const b = activeBot();
-      if (b && t.value.trim()) api('/api/bots/upsert', { id: b.id, name: t.value.trim() });
-    } else if (t.id === 'drawerBotSection') {
+      if (b && el.value.trim()) api('/api/bots/upsert', { id: b.id, name: el.value.trim() });
+    } else if (el.id === 'drawerBotSection') {
       const b = activeBot();
-      if (b) api('/api/bots/upsert', { id: b.id, sectionId: t.value || null }).then(() => showToast('Section updated'));
-    } else if (t.id === 'drawerCompMode' || t.name === 'compMode') {
+      if (b)
+        api('/api/bots/upsert', { id: b.id, sectionId: el.value || null }).then(() =>
+          showToast(t('toast.sectionUpdated'))
+        );
+    } else if (el.id === 'drawerCompMode' || el.name === 'compMode') {
       const b = activeBot();
-      if (b && t.value) {
-        api('/api/computer/configure', { botId: b.id, mode: t.value })
+      if (b && el.value) {
+        api('/api/computer/configure', { botId: b.id, mode: el.value })
           .then((res) => {
             ensureComputerFilesLoaded(b, true);
             showToast(`Computer: ${friendlyComputerMode(res.computer?.mode)}`);
           })
           .catch((err) => showToast(err.message));
       }
-    } else if (t.id === 'compFileInput' && t.files?.[0]) {
+    } else if (el.id === 'compFileInput' && el.files?.[0]) {
       const b = activeBot();
-      const file = t.files[0];
+      const file = el.files[0];
       const scope = ui.compScope === 'shared' ? 'shared' : 'bot';
       const rel = ui.compSubpath ? `${ui.compSubpath}/${file.name}` : file.name;
       if (b) {
@@ -2635,7 +2647,7 @@ function bindEvents() {
           const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : '';
           api('/api/computer/write', { botId: b.id, scope, path: rel, content: base64, encoding: 'base64' })
             .then(() => {
-              t.value = '';
+              el.value = '';
               ensureComputerFilesLoaded(b, true);
               showToast(`Uploaded ${file.name}`);
             })
@@ -2643,38 +2655,39 @@ function bindEvents() {
         };
         reader.readAsDataURL(file);
       }
-    } else if (t.dataset?.toggleBotSkill) {
+    } else if (el.dataset?.toggleBotSkill) {
       const b = activeBot();
       if (b) {
-        const slug = t.dataset.toggleBotSkill;
-        const nextSkills = t.checked
+        const slug = el.dataset.toggleBotSkill;
+        const nextSkills = el.checked
           ? Array.from(new Set([...(b.skills || []), slug]))
           : (b.skills || []).filter((s) => s !== slug);
         api('/api/bots/upsert', { id: b.id, skills: nextSkills }).then(() =>
-          showToast(t.checked ? 'Skill enabled' : 'Skill disabled')
+          showToast(el.checked ? 'Skill enabled' : 'Skill disabled')
         );
       }
-    } else if (t.id === 'drawerGroupName') {
+    } else if (el.id === 'drawerGroupName') {
       const cur = getSelected();
-      if (cur?.type === 'group' && t.value.trim()) api('/api/groups/upsert', { id: cur.item.id, name: t.value.trim() });
-    } else if (t.id === 'drawerGroupSection') {
+      if (cur?.type === 'group' && el.value.trim())
+        api('/api/groups/upsert', { id: cur.item.id, name: el.value.trim() });
+    } else if (el.id === 'drawerGroupSection') {
       const cur = getSelected();
       if (cur?.type === 'group')
-        api('/api/groups/upsert', { id: cur.item.id, sectionId: t.value || null }).then(() =>
-          showToast('Section updated')
+        api('/api/groups/upsert', { id: cur.item.id, sectionId: el.value || null }).then(() =>
+          showToast(t('toast.sectionUpdated'))
         );
-    } else if (t.id === 'drawerGroupMode') {
+    } else if (el.id === 'drawerGroupMode') {
       const cur = getSelected();
       if (cur?.type === 'group')
-        api('/api/groups/upsert', { id: cur.item.id, responderMode: t.value }).then(() => showToast('Updated'));
-    } else if (t.id === 'drawerGroupLead') {
+        api('/api/groups/upsert', { id: cur.item.id, responderMode: el.value }).then(() => showToast('Updated'));
+    } else if (el.id === 'drawerGroupLead') {
       const cur = getSelected();
-      if (cur?.type === 'group') api('/api/groups/upsert', { id: cur.item.id, leadBotId: t.value });
-    } else if (t.id === 'pkgScopeSelect' && ui.pkgDlg) {
-      ui.pkgDlg.scope = t.value;
+      if (cur?.type === 'group') api('/api/groups/upsert', { id: cur.item.id, leadBotId: el.value });
+    } else if (el.id === 'pkgScopeSelect' && ui.pkgDlg) {
+      ui.pkgDlg.scope = el.value;
       refreshPackageExport();
-    } else if (t.id === 'pkgFileInput' && t.files?.[0] && ui.pkgDlg) {
-      t.files[0]
+    } else if (el.id === 'pkgFileInput' && el.files?.[0] && ui.pkgDlg) {
+      el.files[0]
         .text()
         .then((txt) => {
           ui.pkgDlg.importText = txt;
@@ -3391,6 +3404,7 @@ $('formAuthUnlock')?.addEventListener('submit', async (ev) => {
   }
 });
 
+applyI18nToDom(document);
 bindEvents();
 if (snapshot) {
   renderAll(true);

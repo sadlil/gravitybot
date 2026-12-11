@@ -10,7 +10,7 @@ function closeDlg(id) {
   if (d?.open) d.close();
 }
 
-function confirmAction(title, msg, cb, okLabel = 'Delete') {
+function confirmAction(title, msg, cb, okLabel = t('common.delete')) {
   $('dlgConfirmTitle').textContent = title;
   $('dlgConfirmMsg').textContent = msg;
   $('dlgConfirmOk').textContent = okLabel;
@@ -42,7 +42,7 @@ function renderBotDlgPickers() {
   if (colorRow) {
     colorRow.innerHTML = COLORS.map(
       (c) =>
-        `<button type="button" class="gb-swatch ${c === ui.botDlg.color ? 'active' : ''}" style="background:${c}" data-dlg-color="${c}" aria-label="${esc(COLOR_NAMES[c] || c)} color" aria-pressed="${c === ui.botDlg.color}"></button>`
+        `<button type="button" class="gb-swatch ${c === ui.botDlg.color ? 'active' : ''}" style="background:${c}" data-dlg-color="${c}" aria-label="${esc(t('dlg.bot.colorChoiceAria', { color: COLOR_NAMES[c] || c }))}" aria-pressed="${c === ui.botDlg.color}"></button>`
     ).join('');
   }
 }
@@ -58,8 +58,8 @@ function openCreateBotDlg({ sectionId = '' } = {}) {
     color: next.color || COLORS[n % COLORS.length],
     sectionId: sectionId || ''
   };
-  $('dlgBotTitle').textContent = 'Create New Bot';
-  $('botDlgSubmit').textContent = 'Create';
+  $('dlgBotTitle').textContent = t('dlg.bot.createTitle');
+  $('botDlgSubmit').textContent = t('common.create');
   $('botDlgName').value = '';
   $('botDlgLabel').value = '';
   if ($('botDlgInstructions')) $('botDlgInstructions').value = '';
@@ -77,8 +77,8 @@ function openEditBotDlg(botId, { focusDetails = false } = {}) {
     color: bot.color || COLORS[0],
     sectionId: bot.sectionId || ''
   };
-  $('dlgBotTitle').textContent = `Edit ${bot.name}`;
-  $('botDlgSubmit').textContent = 'Save';
+  $('dlgBotTitle').textContent = t('dlg.bot.editTitle', { name: bot.name });
+  $('botDlgSubmit').textContent = t('common.save');
   $('botDlgName').value = bot.name || '';
   $('botDlgLabel').value = bot.label || '';
   if ($('botDlgInstructions')) $('botDlgInstructions').value = bot.instructions || '';
@@ -107,11 +107,11 @@ function renderTemplatesDlg() {
   if (!body) return;
   const templates = snapshot?.templates || [];
   if (!templates.length) {
-    body.innerHTML = `<p class="gb-muted-copy">No Bot templates available yet.</p>`;
+    body.innerHTML = `<p class="gb-muted-copy">${esc(t('dlg.templates.empty'))}</p>`;
     return;
   }
   body.innerHTML = `
-    <p class="gb-muted-copy" style="margin-top:-4px">Start from a ready Bot template, then customize it anytime in chat.</p>
+    <p class="gb-muted-copy" style="margin-top:-4px">${esc(t('dlg.templates.subtitle'))}</p>
     <div class="gb-gallery-grid">
       ${templates
         .map((tpl) => {
@@ -129,8 +129,8 @@ function renderTemplatesDlg() {
                 <div class="gb-tpl-desc">${esc(tpl.summary)}</div>
               </div>
               <div class="gb-tpl-foot">
-                <span class="gb-tpl-tag">${rtCount ? 'Optional schedule' : esc(tpl.category || 'ready')}</span>
-                <button type="button" class="gb-btn gb-btn-primary gb-btn-sm" data-install-tpl="${esc(tpl.id)}">Add</button>
+                <span class="gb-tpl-tag">${esc(rtCount ? t('dlg.templates.optionalSchedule') : tpl.category || t('dlg.templates.ready'))}</span>
+                <button type="button" class="gb-btn gb-btn-primary gb-btn-sm" data-install-tpl="${esc(tpl.id)}">${esc(t('common.add'))}</button>
               </div>
             </div>
           `;
@@ -147,15 +147,15 @@ function renderTemplatesDlg() {
 function openSectionDlg({ id = null, onSaved = null } = {}) {
   const existing = id ? getSection(id) : null;
   ui.sectionDlg = { id: existing?.id || null, onSaved };
-  $('dlgSectionTitle').textContent = existing ? 'Edit section' : 'New section';
-  $('sectionSubmitBtn').textContent = existing ? 'Save' : 'Create';
+  $('dlgSectionTitle').textContent = existing ? t('dlg.section.editTitle') : t('dlg.section.newTitle');
+  $('sectionSubmitBtn').textContent = existing ? t('common.save') : t('common.create');
   $('sectionNameInput').value = existing?.name || '';
   if ($('sectionInstructionsInput')) $('sectionInstructionsInput').value = existing?.instructions || '';
   const leadSel = $('sectionLeadSelect');
   if (leadSel) {
     const candidates = existing ? getBots().filter((b) => b.sectionId === existing.id || !b.sectionId) : getBots();
     leadSel.innerHTML =
-      `<option value="">No lead</option>` +
+      `<option value="">${esc(t('dlg.section.noLead'))}</option>` +
       candidates
         .map((b) => `<option value="${esc(b.id)}">${esc(b.name)}${b.label ? ` (${esc(b.label)})` : ''}</option>`)
         .join('');
@@ -214,9 +214,9 @@ function renderPackageDlg() {
 
   const tabsHtml = `
     <div class="gb-bot-mode-bar">
-      <div class="gb-seg" role="tablist" aria-label="Share or import">
-        <button type="button" class="${mode === 'export' ? 'active' : ''}" data-pkg-mode="export" ${bots.length === 0 ? 'disabled' : ''}>Share</button>
-        <button type="button" class="${mode === 'import' ? 'active' : ''}" data-pkg-mode="import">Import</button>
+      <div class="gb-seg" role="tablist" aria-label="${esc(t('dlg.package.tabsAria'))}">
+        <button type="button" class="${mode === 'export' ? 'active' : ''}" data-pkg-mode="export" ${bots.length === 0 ? 'disabled' : ''}>${esc(t('dlg.package.tabShare'))}</button>
+        <button type="button" class="${mode === 'import' ? 'active' : ''}" data-pkg-mode="import">${esc(t('dlg.package.tabImport'))}</button>
       </div>
     </div>
   `;
@@ -226,19 +226,19 @@ function renderPackageDlg() {
       ${tabsHtml}
       <div class="gb-stack">
         <div class="gb-field-row">
-          <label for="pkgScopeSelect" class="gb-field-label">What to include</label>
+          <label for="pkgScopeSelect" class="gb-field-label">${esc(t('dlg.package.whatToInclude'))}</label>
           <select id="pkgScopeSelect" class="gb-select">
-            <option value="all" ${scope === 'all' ? 'selected' : ''}>All Bots (${bots.length})</option>
-            ${sections.map((s) => `<option value="sec:${esc(s.id)}" ${scope === `sec:${s.id}` ? 'selected' : ''}>Section: ${esc(s.name)}</option>`).join('')}
+            <option value="all" ${scope === 'all' ? 'selected' : ''}>${esc(t('dlg.package.allBots', { count: bots.length }))}</option>
+            ${sections.map((s) => `<option value="sec:${esc(s.id)}" ${scope === `sec:${s.id}` ? 'selected' : ''}>${esc(t('dlg.package.sectionPrefix', { name: s.name }))}</option>`).join('')}
             ${bots.map((b) => `<option value="bot:${esc(b.id)}" ${scope === `bot:${b.id}` ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}
           </select>
         </div>
-        <p class="gb-muted-copy">Your chats, private memories, and keys are never included.</p>
-        <label for="pkgExportOutput" class="visually-hidden">Exported playbook</label>
+        <p class="gb-muted-copy">${esc(t('dlg.package.privacyNote'))}</p>
+        <label for="pkgExportOutput" class="visually-hidden">${esc(t('dlg.package.exportedLabel'))}</label>
         <textarea id="pkgExportOutput" class="gb-textarea gb-mono" rows="7" readonly>${esc(markdown)}</textarea>
         <footer class="gb-dlg-foot">
-          <button type="button" class="gb-btn" data-pkg-copy="1">${iconSvg('copy', 13)}<span>Copy</span></button>
-          <button type="button" class="gb-btn gb-btn-primary" data-pkg-download="1">${iconSvg('download', 13)}<span>Download .md</span></button>
+          <button type="button" class="gb-btn" data-pkg-copy="1">${iconSvg('copy', 13)}<span>${esc(t('common.copy'))}</span></button>
+          <button type="button" class="gb-btn gb-btn-primary" data-pkg-download="1">${iconSvg('download', 13)}<span>${esc(t('dlg.package.downloadMd'))}</span></button>
         </footer>
       </div>
     `;
@@ -249,22 +249,22 @@ function renderPackageDlg() {
     ${tabsHtml}
     <div class="gb-stack">
       <div class="gb-select-row">
-        <span class="gb-muted-copy">Paste a shared team playbook or choose a file.</span>
-        <button type="button" class="gb-btn gb-btn-sm" id="btnPickPkgFile">${iconSvg('upload', 13)}<span>Choose file</span></button>
+        <span class="gb-muted-copy">${esc(t('dlg.package.importHint'))}</span>
+        <button type="button" class="gb-btn gb-btn-sm" id="btnPickPkgFile">${iconSvg('upload', 13)}<span>${esc(t('dlg.package.chooseFile'))}</span></button>
         <input type="file" id="pkgFileInput" accept=".md,.markdown,.txt,.json" hidden />
       </div>
-      <label for="pkgImportInput" class="visually-hidden">Playbook to import</label>
-      <textarea id="pkgImportInput" class="gb-textarea gb-mono" rows="7" placeholder="# Team Playbook…">${esc(importText || '')}</textarea>
+      <label for="pkgImportInput" class="visually-hidden">${esc(t('dlg.package.importLabel'))}</label>
+      <textarea id="pkgImportInput" class="gb-textarea gb-mono" rows="7" placeholder="${esc(t('dlg.package.importPlaceholder'))}">${esc(importText || '')}</textarea>
       ${
         preview
           ? `<div class="gb-pkg-preview">
-              <strong>${esc(preview.title)}</strong> — ${preview.botCount} Bot${preview.botCount === 1 ? '' : 's'}${preview.groupCount ? `, ${preview.groupCount} group` : ''}${preview.routineCount ? `, ${preview.routineCount} schedule (paused)` : ''}
+              <strong>${esc(preview.title)}</strong> — ${esc(tPlural('plural.bot', preview.botCount))}${preview.groupCount ? esc(t('dlg.package.previewGroups', { count: preview.groupCount })) : ''}${preview.routineCount ? esc(t('dlg.package.previewRoutines', { count: preview.routineCount })) : ''}
             </div>`
           : ''
       }
       <footer class="gb-dlg-foot">
-        <button type="button" class="gb-btn" id="btnPreviewPkg">Preview</button>
-        <button type="button" class="gb-btn gb-btn-primary" id="btnConfirmPkgImport">Import</button>
+        <button type="button" class="gb-btn" id="btnPreviewPkg">${esc(t('common.preview'))}</button>
+        <button type="button" class="gb-btn gb-btn-primary" id="btnConfirmPkgImport">${esc(t('dlg.package.tabImport'))}</button>
       </footer>
     </div>
   `;
@@ -279,8 +279,8 @@ function openSubthreadDlg({ botId, subthreadId = null } = {}) {
   const ownerId = botId || existing?.bot?.id || getSelected()?.bot?.id || getSelected()?.item?.id;
   if (!ownerId) return;
   ui.subthreadDlg = { botId: ownerId, subthreadId: existing?.type === 'subthread' ? existing.item.id : null };
-  $('dlgSubthreadTitle').textContent = ui.subthreadDlg.subthreadId ? 'Rename topic' : 'New topic';
-  $('subthreadSubmitBtn').textContent = ui.subthreadDlg.subthreadId ? 'Save' : 'Start topic';
+  $('dlgSubthreadTitle').textContent = ui.subthreadDlg.subthreadId ? t('dlg.topic.renameTitle') : t('dlg.topic.newTitle');
+  $('subthreadSubmitBtn').textContent = ui.subthreadDlg.subthreadId ? t('common.save') : t('dlg.topic.start');
   $('subthreadTitleInput').value = ui.subthreadDlg.subthreadId ? existing.item.title : '';
   openDlg('dlgSubthread');
   $('subthreadTitleInput').focus();
@@ -289,7 +289,7 @@ function openSubthreadDlg({ botId, subthreadId = null } = {}) {
 
 function openNewGroupDlg() {
   if (getBots().length < 2) {
-    showToast('Create at least 2 Bots first.');
+    showToast(t('dlg.group.needTwoBots'));
     return;
   }
   ui.ngSelected = new Set(
@@ -334,7 +334,7 @@ function openRoutineEditorDlg({ routineId = null, botId = null, prefillPrompt = 
   const fallbackBotId =
     botId || existing?.botId || getSelected()?.bot?.id || getSelected()?.item?.id || getBots()[0]?.id || '';
   if (!fallbackBotId) {
-    showToast('Create a Bot first.');
+    showToast(t('dlg.routine.needBot'));
     return;
   }
   ui.activeRoutineId = existing?.id || null;
@@ -361,12 +361,12 @@ function renderRoutineDlg() {
   if (ui.routineEditor) {
     const ed = ui.routineEditor;
     const bots = getBots();
-    $('dlgRoutineTitle').textContent = ed.id ? 'Edit schedule' : 'New schedule';
+    $('dlgRoutineTitle').textContent = ed.id ? t('dlg.routine.editTitle') : t('dlg.routine.newTitle');
     const simplePresets = [
-      ['weekdays', 'Weekdays 9 AM'],
-      ['daily', 'Every day 9 AM'],
-      ['interval', 'Every hour…'],
-      ['once', 'Once later']
+      ['weekdays', t('dlg.routine.preset.weekdays')],
+      ['daily', t('dlg.routine.preset.daily')],
+      ['interval', t('dlg.routine.preset.interval')],
+      ['once', t('dlg.routine.preset.once')]
     ];
     const hasAdvTrigger = ed.preset === 'webhook' || ed.preset === 'cron';
     const hasAdvOptions = hasAdvTrigger || ed.accessMode === 'read_only' || ed.quietWhenIdle || Boolean(ed.doneWhen);
@@ -374,25 +374,25 @@ function renderRoutineDlg() {
     $('dlgRoutineBody').innerHTML = `
       <form id="formRoutineBuilder" class="gb-stack">
         <div class="gb-field-row">
-          <label for="rtBotSelect" class="gb-field-label">Bot</label>
+          <label for="rtBotSelect" class="gb-field-label">${esc(t('common.bot'))}</label>
           <select id="rtBotSelect" class="gb-select">
             ${bots.map((b) => `<option value="${esc(b.id)}" ${b.id === ed.botId ? 'selected' : ''}>${esc(b.name)}${b.label ? ` · ${esc(b.label)}` : ''}</option>`).join('')}
           </select>
         </div>
 
         <div class="gb-field-row">
-          <label for="rtNameInput" class="gb-field-label">Title</label>
-          <input type="text" id="rtNameInput" class="gb-input" placeholder="e.g. Weekday morning briefing" value="${esc(ed.name)}" maxlength="60" required />
+          <label for="rtNameInput" class="gb-field-label">${esc(t('dlg.routine.titleLabel'))}</label>
+          <input type="text" id="rtNameInput" class="gb-input" placeholder="${esc(t('dlg.routine.titlePlaceholder'))}" value="${esc(ed.name)}" maxlength="60" required />
         </div>
 
         <div class="gb-field-row">
-          <label for="rtPromptInput" class="gb-field-label">What should it do?</label>
-          <textarea id="rtPromptInput" class="gb-textarea" rows="3" placeholder="Describe what to check, summarize, or prepare…" required>${esc(ed.prompt)}</textarea>
+          <label for="rtPromptInput" class="gb-field-label">${esc(t('dlg.routine.promptLabel'))}</label>
+          <textarea id="rtPromptInput" class="gb-textarea" rows="3" placeholder="${esc(t('dlg.routine.promptPlaceholder'))}" required>${esc(ed.prompt)}</textarea>
         </div>
 
         <div class="gb-field-row">
-          <span class="gb-field-label">When</span>
-          <div class="gb-preset-chips" role="group" aria-label="Schedule timing">
+          <span class="gb-field-label">${esc(t('dlg.routine.whenLabel'))}</span>
+          <div class="gb-preset-chips" role="group" aria-label="${esc(t('dlg.routine.timingAria'))}">
             ${simplePresets
               .map(
                 ([k, label]) =>
@@ -403,38 +403,38 @@ function renderRoutineDlg() {
           ${
             ed.preset === 'interval'
               ? `<div style="margin-top:6px">
-                  <label for="rtIntervalSelect" class="visually-hidden">Repeat interval</label>
+                  <label for="rtIntervalSelect" class="visually-hidden">${esc(t('dlg.routine.intervalLabel'))}</label>
                   <select id="rtIntervalSelect" class="gb-select">
                     ${[
-                      [15, 'Every 15 minutes'],
-                      [30, 'Every 30 minutes'],
-                      [60, 'Every hour'],
-                      [120, 'Every 2 hours'],
-                      [240, 'Every 4 hours'],
-                      [720, 'Twice a day'],
-                      [1440, 'Once a day']
+                      [15, t('dlg.routine.interval.15')],
+                      [30, t('dlg.routine.interval.30')],
+                      [60, t('dlg.routine.interval.60')],
+                      [120, t('dlg.routine.interval.120')],
+                      [240, t('dlg.routine.interval.240')],
+                      [720, t('dlg.routine.interval.720')],
+                      [1440, t('dlg.routine.interval.1440')]
                     ]
                       .map(
                         ([v, lbl]) =>
-                          `<option value="${v}" ${Number(ed.intervalMinutes) === v ? 'selected' : ''}>${lbl}</option>`
+                          `<option value="${v}" ${Number(ed.intervalMinutes) === v ? 'selected' : ''}>${esc(lbl)}</option>`
                       )
                       .join('')}
                   </select>
                 </div>`
               : ed.preset === 'once'
                 ? `<div style="margin-top:6px">
-                    <label for="rtDelaySelect" class="visually-hidden">Run once after</label>
+                    <label for="rtDelaySelect" class="visually-hidden">${esc(t('dlg.routine.delayLabel'))}</label>
                     <select id="rtDelaySelect" class="gb-select">
                       ${[
-                        [15, 'In 15 minutes'],
-                        [30, 'In 30 minutes'],
-                        [60, 'In 1 hour'],
-                        [180, 'In 3 hours'],
-                        [1440, 'Tomorrow']
+                        [15, t('dlg.routine.delay.15')],
+                        [30, t('dlg.routine.delay.30')],
+                        [60, t('dlg.routine.delay.60')],
+                        [180, t('dlg.routine.delay.180')],
+                        [1440, t('dlg.routine.delay.1440')]
                       ]
                         .map(
                           ([v, lbl]) =>
-                            `<option value="${v}" ${Number(ed.delayMinutes) === v ? 'selected' : ''}>${lbl}</option>`
+                            `<option value="${v}" ${Number(ed.delayMinutes) === v ? 'selected' : ''}>${esc(lbl)}</option>`
                         )
                         .join('')}
                     </select>
@@ -444,25 +444,25 @@ function renderRoutineDlg() {
         </div>
 
         <details class="gb-details" ${hasAdvOptions ? 'open' : ''}>
-          <summary>More options (quiet mode, custom timing, webhook)</summary>
+          <summary>${esc(t('dlg.routine.moreOptions'))}</summary>
           <div class="gb-stack" style="margin-top:10px">
             <div class="gb-field-row">
-              <span class="gb-field-label">Advanced triggers</span>
+              <span class="gb-field-label">${esc(t('dlg.routine.advTriggers'))}</span>
               <div class="gb-preset-chips">
-                <button type="button" class="gb-chip-btn ${ed.preset === 'cron' ? 'active' : ''}" data-rt-preset="cron">Custom cron</button>
-                <button type="button" class="gb-chip-btn ${ed.preset === 'webhook' ? 'active' : ''}" data-rt-preset="webhook">External webhook</button>
+                <button type="button" class="gb-chip-btn ${ed.preset === 'cron' ? 'active' : ''}" data-rt-preset="cron">${esc(t('dlg.routine.customCron'))}</button>
+                <button type="button" class="gb-chip-btn ${ed.preset === 'webhook' ? 'active' : ''}" data-rt-preset="webhook">${esc(t('dlg.routine.webhook'))}</button>
               </div>
               ${
                 ed.preset === 'cron'
-                  ? `<input type="text" id="rtCronInput" class="gb-input gb-mono" style="margin-top:6px" value="${esc(ed.cronExpression)}" placeholder="0 9 * * 1-5" aria-label="Cron expression" />`
+                  ? `<input type="text" id="rtCronInput" class="gb-input gb-mono" style="margin-top:6px" value="${esc(ed.cronExpression)}" placeholder="0 9 * * 1-5" aria-label="${esc(t('dlg.routine.cronAria'))}" />`
                   : ''
               }
             </div>
 
             <div class="gb-setting-row" style="padding:4px 0">
               <div>
-                <label for="rtQuietChk" class="gb-setting-label">Stay quiet if nothing new</label>
-                <div class="gb-setting-sub">Only message you when there's an actual update</div>
+                <label for="rtQuietChk" class="gb-setting-label">${esc(t('dlg.routine.quietTitle'))}</label>
+                <div class="gb-setting-sub">${esc(t('dlg.routine.quietSub'))}</div>
               </div>
               <label class="gb-switch">
                 <input type="checkbox" id="rtQuietChk" ${ed.quietWhenIdle ? 'checked' : ''} />
@@ -471,23 +471,23 @@ function renderRoutineDlg() {
             </div>
 
             <div class="gb-field-row">
-              <span class="gb-field-label">Permissions</span>
+              <span class="gb-field-label">${esc(t('dlg.routine.permissions'))}</span>
               <div class="gb-seg">
-                <button type="button" class="${ed.accessMode !== 'read_only' ? 'active' : ''}" data-rt-access="standard">Standard</button>
-                <button type="button" class="${ed.accessMode === 'read_only' ? 'active' : ''}" data-rt-access="read_only">Read-only</button>
+                <button type="button" class="${ed.accessMode !== 'read_only' ? 'active' : ''}" data-rt-access="standard">${esc(t('dlg.routine.accessStandard'))}</button>
+                <button type="button" class="${ed.accessMode === 'read_only' ? 'active' : ''}" data-rt-access="read_only">${esc(t('dlg.routine.accessReadOnly'))}</button>
               </div>
             </div>
 
             <div class="gb-field-row">
-              <label for="rtDoneWhenInput" class="gb-field-label">Stop automatically when (optional)</label>
-              <input type="text" id="rtDoneWhenInput" class="gb-input" placeholder="e.g. Until the launch finishes" value="${esc(ed.doneWhen || '')}" maxlength="180" />
+              <label for="rtDoneWhenInput" class="gb-field-label">${esc(t('dlg.routine.doneWhenLabel'))}</label>
+              <input type="text" id="rtDoneWhenInput" class="gb-input" placeholder="${esc(t('dlg.routine.doneWhenPlaceholder'))}" value="${esc(ed.doneWhen || '')}" maxlength="180" />
             </div>
           </div>
         </details>
 
         <footer class="gb-dlg-foot">
-          <button type="button" class="gb-btn gb-btn-ghost" data-close-dlg="dlgRoutine">Cancel</button>
-          <button type="submit" class="gb-btn gb-btn-primary">${ed.id ? 'Save' : 'Create schedule'}</button>
+          <button type="button" class="gb-btn gb-btn-ghost" data-close-dlg="dlgRoutine">${esc(t('common.cancel'))}</button>
+          <button type="submit" class="gb-btn gb-btn-primary">${esc(ed.id ? t('common.save') : t('dlg.routine.createBtn'))}</button>
         </footer>
       </form>
     `;
@@ -508,25 +508,25 @@ function renderRoutineDlg() {
         r.health === 'needs_input'
           ? `<div class="gb-health-banner warn">
               <div>
-                <strong>Needs your input</strong>
-                <div>${esc(r.needsInputQuestion || 'This schedule asked a quick question.')}</div>
+                <strong>${esc(t('dlg.routine.needsInputTitle'))}</strong>
+                <div>${esc(r.needsInputQuestion || t('dlg.routine.needsInputFallback'))}</div>
               </div>
-              <button type="button" class="gb-btn gb-btn-primary gb-btn-sm" data-rt-answer="${esc(r.id)}">Answer</button>
+              <button type="button" class="gb-btn gb-btn-primary gb-btn-sm" data-rt-answer="${esc(r.id)}">${esc(t('dlg.routine.answerBtn'))}</button>
             </div>`
           : r.health === 'auto_paused'
             ? `<div class="gb-health-banner danger">
                 <div>
-                  <strong>Paused automatically</strong>
-                  <div>${esc(r.pausedReason || 'Paused after repeated errors.')}</div>
+                  <strong>${esc(t('dlg.routine.autoPausedTitle'))}</strong>
+                  <div>${esc(r.pausedReason || t('dlg.routine.autoPausedFallback'))}</div>
                 </div>
-                <button type="button" class="gb-btn gb-btn-sm" data-rt-toggle="${esc(r.id)}" data-on="0">Resume</button>
+                <button type="button" class="gb-btn gb-btn-sm" data-rt-toggle="${esc(r.id)}" data-on="0">${esc(t('common.resume'))}</button>
               </div>`
             : ''
       }
       <div class="gb-setting-row" style="padding-top:0">
         <div>
-          <div class="gb-setting-label">${esc(bot?.name || 'Bot')} · ${esc(r.scheduleText)}</div>
-          ${r.nextRunAt ? `<div class="gb-setting-sub">Next: ${esc(new Date(r.nextRunAt).toLocaleString())}</div>` : ''}
+          <div class="gb-setting-label">${esc(bot?.name || t('common.bot'))} · ${esc(r.scheduleText)}</div>
+          ${r.nextRunAt ? `<div class="gb-setting-sub">${esc(t('dlg.routine.nextRun', { time: new Date(r.nextRunAt).toLocaleString(getLocale()) }))}</div>` : ''}
         </div>
         <label class="gb-switch"><input type="checkbox" ${r.enabled ? 'checked' : ''} data-rt-toggle="${esc(r.id)}" data-on="${r.enabled ? '1' : '0'}" /><span class="gb-switch-track"></span></label>
       </div>
@@ -534,10 +534,10 @@ function renderRoutineDlg() {
       ${
         r.triggerType === 'webhook'
           ? `<div class="gb-stack" style="gap:6px">
-              <div class="gb-copy-box" data-copy-val="${esc(webhookUrl)}"><span class="gb-copy-val gb-mono">${esc(webhookUrl)}</span><span>Copy URL</span></div>
+              <div class="gb-copy-box" data-copy-val="${esc(webhookUrl)}"><span class="gb-copy-val gb-mono">${esc(webhookUrl)}</span><span>${esc(t('dlg.routine.copyUrl'))}</span></div>
               <div style="display:flex;gap:6px;align-items:center">
-                <div class="gb-copy-box" style="flex:1" data-copy-val="${esc(r.webhookKey)}"><span class="gb-copy-val gb-mono">Bearer ${esc(r.webhookKey)}</span><span>Copy key</span></div>
-                <button type="button" class="gb-btn gb-btn-sm" data-rt-rotate="${esc(r.id)}" title="Generate new key">${iconSvg('refresh', 12)}<span>Rotate</span></button>
+                <div class="gb-copy-box" style="flex:1" data-copy-val="${esc(r.webhookKey)}"><span class="gb-copy-val gb-mono">Bearer ${esc(r.webhookKey)}</span><span>${esc(t('dlg.routine.copyKey'))}</span></div>
+                <button type="button" class="gb-btn gb-btn-sm" data-rt-rotate="${esc(r.id)}" title="${esc(t('dlg.routine.rotateTitle'))}">${iconSvg('refresh', 12)}<span>${esc(t('dlg.routine.rotateBtn'))}</span></button>
               </div>
             </div>`
           : ''
@@ -545,22 +545,22 @@ function renderRoutineDlg() {
       ${
         r.history?.length
           ? `<div>
-              <span class="gb-sec-title" style="margin-bottom:6px">Recent runs</span>
+              <span class="gb-sec-title" style="margin-bottom:6px">${esc(t('dlg.routine.recentRuns'))}</span>
               <div class="gb-list-stack">${r.history
                 .slice(0, 5)
                 .map(
                   (h) =>
-                    `<div class="gb-item-row"><span class="gb-run-pill ${h.status === 'succeeded_quiet' ? 'succeeded' : h.status}">${esc(h.status === 'succeeded_quiet' ? 'quiet' : h.status)}</span><span class="gb-item-sub" style="flex:1">${esc(h.summary || h.error || relTime(h.timestamp))}</span></div>`
+                    `<div class="gb-item-row"><span class="gb-run-pill ${h.status === 'succeeded_quiet' ? 'succeeded' : h.status}">${esc(h.status === 'succeeded_quiet' ? t('dlg.routine.statusQuiet') : h.status)}</span><span class="gb-item-sub" style="flex:1">${esc(h.summary || h.error || relTime(h.timestamp))}</span></div>`
                 )
                 .join('')}</div>
             </div>`
           : ''
       }
       <footer class="gb-dlg-foot" style="justify-content:space-between">
-        <button type="button" class="gb-btn-danger-link" data-rt-del="${esc(r.id)}">Delete</button>
+        <button type="button" class="gb-btn-danger-link" data-rt-del="${esc(r.id)}">${esc(t('common.delete'))}</button>
         <div style="display:flex;gap:6px">
-          <button type="button" class="gb-btn gb-btn-sm" data-rt-edit="${esc(r.id)}">Edit</button>
-          <button type="button" class="gb-btn gb-btn-primary gb-btn-sm" data-rt-test="${esc(r.id)}">Run now</button>
+          <button type="button" class="gb-btn gb-btn-sm" data-rt-edit="${esc(r.id)}">${esc(t('common.edit'))}</button>
+          <button type="button" class="gb-btn gb-btn-primary gb-btn-sm" data-rt-test="${esc(r.id)}">${esc(t('dlg.routine.runNow'))}</button>
         </div>
       </footer>
     </div>
@@ -593,11 +593,11 @@ function renderRoutinesHubDlg() {
 
   const headerBar = `
     <div class="gb-bot-mode-bar">
-      <div class="gb-seg" role="tablist" aria-label="Schedules view">
-        <button type="button" class="${tab === 'list' ? 'active' : ''}" data-hub-tab="list">All (${routines.length})</button>
-        <button type="button" class="${tab === 'timeline' ? 'active' : ''}" data-hub-tab="timeline">Next 7 days</button>
+      <div class="gb-seg" role="tablist" aria-label="${esc(t('dlg.routinesHub.viewAria'))}">
+        <button type="button" class="${tab === 'list' ? 'active' : ''}" data-hub-tab="list">${esc(t('dlg.routinesHub.allTab', { count: routines.length }))}</button>
+        <button type="button" class="${tab === 'timeline' ? 'active' : ''}" data-hub-tab="timeline">${esc(t('dlg.routinesHub.next7Days'))}</button>
       </div>
-      <button type="button" class="gb-btn gb-btn-primary gb-btn-sm" data-open-rt-editor="1">+ New schedule</button>
+      <button type="button" class="gb-btn gb-btn-primary gb-btn-sm" data-open-rt-editor="1">${esc(t('dlg.routinesHub.newBtn'))}</button>
     </div>
   `;
 
@@ -608,9 +608,9 @@ function renderRoutinesHubDlg() {
       ${headerBar}
       ${
         !tl
-          ? `<p class="gb-muted-copy">Loading 7-day schedule…</p>`
+          ? `<p class="gb-muted-copy">${esc(t('dlg.routinesHub.loading7Days'))}</p>`
           : days.length === 0
-            ? `<p class="gb-muted-copy">Nothing scheduled over the next 7 days.</p>`
+            ? `<p class="gb-muted-copy">${esc(t('dlg.routinesHub.nothing7Days'))}</p>`
             : `<div class="gb-stack" style="gap:12px">
                 ${days
                   .map(
@@ -620,7 +620,10 @@ function renderRoutinesHubDlg() {
                         ${d.items
                           .slice(0, 10)
                           .map((it) => {
-                            const tStr = new Date(it.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+                            const tStr = new Date(it.at).toLocaleTimeString(getLocale(), {
+                              hour: 'numeric',
+                              minute: '2-digit'
+                            });
                             return `<div class="gb-item-row click" data-open-rt="${esc(it.routineId)}">
                               <span class="gb-mono gb-item-sub" style="min-width:66px">${esc(tStr)}</span>
                               ${mascotSvg(it.botMascot || 'gemini', it.botColor || '#3B82F6', 22)}
@@ -645,7 +648,7 @@ function renderRoutinesHubDlg() {
     ${headerBar}
     ${
       routines.length === 0
-        ? `<p class="gb-muted-copy">No schedules yet. Tap <strong>+ New schedule</strong> or ask any Bot in chat to check in regularly.</p>`
+        ? `<p class="gb-muted-copy">${t('dlg.routinesHub.emptyHtml')}</p>`
         : `<div class="gb-list-stack">
             ${routines
               .map((r) => {
@@ -657,15 +660,15 @@ function renderRoutinesHubDlg() {
                       <span class="gb-item-title">${esc(r.name)}</span>
                       ${
                         r.health === 'needs_input'
-                          ? `<span class="gb-run-pill running">Needs input</span>`
+                          ? `<span class="gb-run-pill running">${esc(t('dlg.routinesHub.badgeNeedsInput'))}</span>`
                           : r.health === 'auto_paused'
-                            ? `<span class="gb-run-pill failed">Paused</span>`
+                            ? `<span class="gb-run-pill failed">${esc(t('dlg.routinesHub.badgePaused'))}</span>`
                             : ''
                       }
                     </div>
-                    <div class="gb-item-sub">${esc(bot?.name || 'Bot')} · ${esc(r.scheduleText)}</div>
+                    <div class="gb-item-sub">${esc(bot?.name || t('common.bot'))} · ${esc(r.scheduleText)}</div>
                   </div>
-                  <label class="gb-switch" data-stop="1"><input type="checkbox" aria-label="Enable ${esc(r.name)}" ${r.enabled ? 'checked' : ''} data-rt-toggle="${esc(r.id)}" data-on="${r.enabled ? '1' : '0'}" /><span class="gb-switch-track"></span></label>
+                  <label class="gb-switch" data-stop="1"><input type="checkbox" aria-label="${esc(t('drawer.enableItemAria', { name: r.name }))}" ${r.enabled ? 'checked' : ''} data-rt-toggle="${esc(r.id)}" data-on="${r.enabled ? '1' : '0'}" /><span class="gb-switch-track"></span></label>
                 </div>`;
               })
               .join('')}
@@ -679,10 +682,10 @@ function renderRoutinesHubDlg() {
 // ---------------------------------------------------------------------------
 
 const SETTINGS_NAV_ITEMS = [
-  { id: 'general', label: 'General', icon: 'gear' },
-  { id: 'safety', label: 'Safety', icon: 'shield' },
-  { id: 'knowledge', label: 'Knowledge', icon: 'sparkles' },
-  { id: 'advanced', label: 'Advanced', icon: 'layers' }
+  { id: 'general', labelKey: 'settings.nav.general', icon: 'gear' },
+  { id: 'safety', labelKey: 'settings.nav.safety', icon: 'shield' },
+  { id: 'knowledge', labelKey: 'settings.nav.knowledge', icon: 'sparkles' },
+  { id: 'advanced', labelKey: 'settings.nav.advanced', icon: 'layers' }
 ];
 
 function settingsNavIcon(name) {
@@ -708,6 +711,8 @@ function renderSettingsDlg() {
   const resolvedTz = snapshot?.timezoneResolved || 'UTC';
   const curTz = s.timezone || 'auto';
   const curAppearance = s.appearance || 'system';
+  const curLanguage = s.language || getLanguagePref() || 'auto';
+  const detectedLangName = getLanguageNativeName(resolveLanguage('auto'));
   const tab = SETTINGS_NAV_ITEMS.some((it) => it.id === ui.settingsTab) ? ui.settingsTab : 'general';
   const tzChoices = Array.from(
     new Set([
@@ -719,6 +724,7 @@ function renderSettingsDlg() {
       'Europe/London',
       'Europe/Dublin',
       'Europe/Berlin',
+      'Europe/Moscow',
       'Asia/Tokyo',
       'Asia/Singapore'
     ])
@@ -728,38 +734,51 @@ function renderSettingsDlg() {
   if (nav) {
     nav.innerHTML = SETTINGS_NAV_ITEMS.map(
       (it) =>
-        `<button type="button" class="gb-settings-nav-btn ${tab === it.id ? 'active' : ''}" data-settings-tab="${it.id}" aria-current="${tab === it.id ? 'page' : 'false'}">${settingsNavIcon(it.icon)}<span>${esc(it.label)}</span></button>`
+        `<button type="button" class="gb-settings-nav-btn ${tab === it.id ? 'active' : ''}" data-settings-tab="${it.id}" aria-current="${tab === it.id ? 'page' : 'false'}">${settingsNavIcon(it.icon)}<span>${esc(t(it.labelKey))}</span></button>`
     ).join('');
   }
 
   const activeItem = SETTINGS_NAV_ITEMS.find((it) => it.id === tab) || SETTINGS_NAV_ITEMS[0];
-  if ($('dlgSettingsTitle')) $('dlgSettingsTitle').textContent = activeItem.label;
+  if ($('dlgSettingsTitle')) $('dlgSettingsTitle').textContent = t(activeItem.labelKey);
 
   let bodyHtml = '';
 
   if (tab === 'general') {
     bodyHtml = `
       <div class="gb-panel-section">
-        <span class="gb-sec-title">Appearance</span>
+        <span class="gb-sec-title">${esc(t('settings.appearance'))}</span>
         <div class="gb-nav-group">
           <div class="gb-nav-row">
-            <label for="selAppearance">Theme</label>
+            <label for="selAppearance">${esc(t('settings.theme'))}</label>
             <select id="selAppearance" class="gb-nav-select">
-              <option value="system" ${curAppearance === 'system' ? 'selected' : ''}>Follow System</option>
-              <option value="light" ${curAppearance === 'light' ? 'selected' : ''}>Light</option>
-              <option value="dark" ${curAppearance === 'dark' ? 'selected' : ''}>Dark</option>
+              <option value="system" ${curAppearance === 'system' ? 'selected' : ''}>${esc(t('settings.theme.system'))}</option>
+              <option value="light" ${curAppearance === 'light' ? 'selected' : ''}>${esc(t('settings.theme.light'))}</option>
+              <option value="dark" ${curAppearance === 'dark' ? 'selected' : ''}>${esc(t('settings.theme.dark'))}</option>
+            </select>
+          </div>
+          <div class="gb-nav-row">
+            <div class="gb-nav-row-meta">
+              <label for="selLanguage" class="gb-nav-row-title">${esc(t('settings.language'))}</label>
+              <span class="gb-nav-row-sub">${esc(t('settings.language.sub'))}</span>
+            </div>
+            <select id="selLanguage" class="gb-nav-select">
+              <option value="auto" ${curLanguage === 'auto' ? 'selected' : ''}>${esc(t('settings.language.auto', { lang: detectedLangName }))}</option>
+              ${SUPPORTED_LANGUAGES.map(
+                (code) =>
+                  `<option value="${esc(code)}" ${curLanguage === code ? 'selected' : ''}>${esc(getLanguageNativeName(code))}</option>`
+              ).join('')}
             </select>
           </div>
         </div>
       </div>
 
       <div class="gb-panel-section">
-        <span class="gb-sec-title">Chat &amp; Schedules</span>
+        <span class="gb-sec-title">${esc(t('settings.chatAndSchedules'))}</span>
         <div class="gb-nav-group">
           <div class="gb-nav-row">
             <div class="gb-nav-row-meta">
-              <label for="chkSendWithMeta" class="gb-nav-row-title">Send with ⌘↵</label>
-              <span class="gb-nav-row-sub">Press ⌘↵ to send your message. Enter starts a new line.</span>
+              <label for="chkSendWithMeta" class="gb-nav-row-title">${esc(t('settings.sendWithMeta'))}</label>
+              <span class="gb-nav-row-sub">${esc(t('settings.sendWithMetaSub'))}</span>
             </div>
             <label class="gb-switch">
               <input type="checkbox" id="chkSendWithMeta" ${ui.sendWithMeta ? 'checked' : ''} />
@@ -768,14 +787,14 @@ function renderSettingsDlg() {
           </div>
           <div class="gb-nav-row">
             <div class="gb-nav-row-meta">
-              <label for="selTimezone" class="gb-nav-row-title">Time zone</label>
-              <span class="gb-nav-row-sub">Used for scheduled check-ins</span>
+              <label for="selTimezone" class="gb-nav-row-title">${esc(t('settings.timezone'))}</label>
+              <span class="gb-nav-row-sub">${esc(t('settings.timezoneSub'))}</span>
             </div>
             <select id="selTimezone" class="gb-nav-select">
               ${tzChoices
                 .map(
                   (tz) =>
-                    `<option value="${esc(tz)}" ${curTz === tz ? 'selected' : ''}>${tz === 'auto' ? `Auto (${esc(resolvedTz)})` : esc(tz)}</option>`
+                    `<option value="${esc(tz)}" ${curTz === tz ? 'selected' : ''}>${tz === 'auto' ? esc(t('settings.timezoneAuto', { tz: resolvedTz })) : esc(tz)}</option>`
                 )
                 .join('')}
             </select>
@@ -784,10 +803,10 @@ function renderSettingsDlg() {
       </div>
 
       <div class="gb-panel-section">
-        <span class="gb-sec-title">Shortcuts</span>
+        <span class="gb-sec-title">${esc(t('settings.shortcuts'))}</span>
         <div class="gb-nav-group">
           <button type="button" class="gb-nav-row" id="btnOpenShortcuts">
-            <span class="gb-nav-row-title">Keyboard shortcuts</span>
+            <span class="gb-nav-row-title">${esc(t('settings.keyboardShortcuts'))}</span>
             <span class="gb-nav-val">⌘ /</span>
           </button>
         </div>
@@ -795,14 +814,14 @@ function renderSettingsDlg() {
       ${
         window.__STUDIO_COOKIE_AUTH__
           ? `<div class="gb-panel-section">
-              <span class="gb-sec-title">Session</span>
+              <span class="gb-sec-title">${esc(t('settings.session'))}</span>
               <div class="gb-nav-group">
                 <div class="gb-nav-row">
                   <div class="gb-nav-row-meta">
-                    <span class="gb-nav-row-title">Browser session</span>
-                    <span class="gb-nav-row-sub">Saved on this browser via persistent session cookie</span>
+                    <span class="gb-nav-row-title">${esc(t('settings.browserSession'))}</span>
+                    <span class="gb-nav-row-sub">${esc(t('settings.browserSessionSub'))}</span>
                   </div>
-                  <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnStudioSignOut">Sign out</button>
+                  <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnStudioSignOut">${esc(t('common.signOut'))}</button>
                 </div>
               </div>
             </div>`
@@ -812,12 +831,12 @@ function renderSettingsDlg() {
   } else if (tab === 'safety') {
     bodyHtml = `
       <div class="gb-panel-section">
-        <span class="gb-sec-title">Approvals</span>
+        <span class="gb-sec-title">${esc(t('settings.approvals'))}</span>
         <div class="gb-nav-group">
           <div class="gb-nav-row">
             <div class="gb-nav-row-meta">
-              <label for="chkAutoReview" class="gb-nav-row-title">Ask before risky actions</label>
-              <span class="gb-nav-row-sub">Pause before deleting files, pushing code, or sending messages outside.</span>
+              <label for="chkAutoReview" class="gb-nav-row-title">${esc(t('settings.autoReview'))}</label>
+              <span class="gb-nav-row-sub">${esc(t('settings.autoReviewSub'))}</span>
             </div>
             <label class="gb-switch">
               <input type="checkbox" id="chkAutoReview" ${s.autoReview !== false ? 'checked' : ''} />
@@ -828,36 +847,36 @@ function renderSettingsDlg() {
       </div>
 
       <div class="gb-panel-section">
-        <span class="gb-sec-title">Custom safety rules (${rules.length})</span>
+        <span class="gb-sec-title">${esc(t('settings.customRules', { count: rules.length }))}</span>
         ${
           rules.length
             ? `<div class="gb-list-stack">${rules
                 .map((r) => {
                   const scopedBot = r.botId ? getBot(r.botId) : null;
                   return `<div class="gb-item-row">
-                    <span class="gb-item-title">${esc(r.action === 'allow' ? 'Allow: ' : 'Ask: ')}${esc(r.description)}${scopedBot ? ` (${esc(scopedBot.name)})` : ''}</span>
-                    <button type="button" class="gb-btn-danger-link" data-del-rule="${esc(r.id)}">Remove</button>
+                    <span class="gb-item-title">${esc(r.action === 'allow' ? t('settings.ruleAllowPrefix') : t('settings.ruleAskPrefix'))}${esc(r.description)}${scopedBot ? ` (${esc(scopedBot.name)})` : ''}</span>
+                    <button type="button" class="gb-btn-danger-link" data-del-rule="${esc(r.id)}">${esc(t('common.remove'))}</button>
                   </div>`;
                 })
                 .join('')}</div>`
-            : `<p class="gb-muted-copy">Or just tell any Bot "always ask before X".</p>`
+            : `<p class="gb-muted-copy">${esc(t('settings.customRulesEmpty'))}</p>`
         }
         <form id="formAddRule" style="display:flex;gap:6px;margin-top:4px">
-          <label for="newRuleDesc" class="visually-hidden">Rule description</label>
-          <input type="text" id="newRuleDesc" class="gb-input" placeholder="e.g. send email, deploy" required />
-          <label for="newRuleAction" class="visually-hidden">Rule action</label>
+          <label for="newRuleDesc" class="visually-hidden">${esc(t('settings.ruleDescLabel'))}</label>
+          <input type="text" id="newRuleDesc" class="gb-input" placeholder="${esc(t('settings.ruleDescPlaceholder'))}" required />
+          <label for="newRuleAction" class="visually-hidden">${esc(t('settings.ruleActionLabel'))}</label>
           <select id="newRuleAction" class="gb-select" style="width:auto">
-            <option value="ask">Ask</option>
-            <option value="allow">Allow</option>
+            <option value="ask">${esc(t('settings.ruleAction.ask'))}</option>
+            <option value="allow">${esc(t('settings.ruleAction.allow'))}</option>
           </select>
-          <button type="submit" class="gb-btn gb-btn-primary gb-btn-sm">Add</button>
+          <button type="submit" class="gb-btn gb-btn-primary gb-btn-sm">${esc(t('common.add'))}</button>
         </form>
       </div>
 
       ${
         audit.length
           ? `<div class="gb-panel-section">
-              <span class="gb-sec-title">Recent safety checks</span>
+              <span class="gb-sec-title">${esc(t('settings.recentSafetyChecks'))}</span>
               <div class="gb-list-stack">${audit
                 .slice(0, 6)
                 .map((a) => {
@@ -875,31 +894,31 @@ function renderSettingsDlg() {
   } else if (tab === 'knowledge') {
     bodyHtml = `
       <div class="gb-panel-section">
-        <span class="gb-sec-title">Shared across all Bots (${shared.length})</span>
+        <span class="gb-sec-title">${esc(t('settings.sharedAcrossBots', { count: shared.length }))}</span>
         ${
           shared.length
             ? `<div class="gb-list-stack">${shared
                 .map(
                   (sm) => `<div class="gb-item-row">
                     <span class="gb-item-sub" style="white-space:normal;color:var(--text-1);flex:1">${esc(sm.content)}</span>
-                    <button type="button" class="gb-btn-danger-link" data-del-shared="${esc(sm.id)}">Remove</button>
+                    <button type="button" class="gb-btn-danger-link" data-del-shared="${esc(sm.id)}">${esc(t('common.remove'))}</button>
                   </div>`
                 )
                 .join('')}</div>`
-            : `<p class="gb-muted-copy">Facts saved here are remembered by every Bot.</p>`
+            : `<p class="gb-muted-copy">${esc(t('settings.sharedEmpty'))}</p>`
         }
         <form id="formAddSharedMem" class="gb-select-row" style="margin-top:4px">
-          <label for="newSharedMemInput" class="visually-hidden">Shared preference</label>
-          <input type="text" id="newSharedMemInput" class="gb-input" placeholder="e.g. Keep summaries short and clear" required />
-          <button type="submit" class="gb-btn gb-btn-sm">Add</button>
+          <label for="newSharedMemInput" class="visually-hidden">${esc(t('settings.sharedLabel'))}</label>
+          <input type="text" id="newSharedMemInput" class="gb-input" placeholder="${esc(t('settings.sharedPlaceholder'))}" required />
+          <button type="submit" class="gb-btn gb-btn-sm">${esc(t('common.add'))}</button>
         </form>
       </div>
 
       <form id="formEveryBotRules" class="gb-panel-section">
-        <label for="txtEveryBotRules" class="gb-sec-title">Standing guidelines for every Bot</label>
-        <textarea id="txtEveryBotRules" class="gb-textarea" rows="3" placeholder="Optional guidelines every Bot should follow…">${esc(s.everyBotRules || '')}</textarea>
+        <label for="txtEveryBotRules" class="gb-sec-title">${esc(t('settings.everyBotRules'))}</label>
+        <textarea id="txtEveryBotRules" class="gb-textarea" rows="3" placeholder="${esc(t('settings.everyBotRulesPlaceholder'))}">${esc(s.everyBotRules || '')}</textarea>
         <div style="display:flex;justify-content:flex-end">
-          <button type="submit" class="gb-btn gb-btn-sm">Save guidelines</button>
+          <button type="submit" class="gb-btn gb-btn-sm">${esc(t('settings.saveGuidelines'))}</button>
         </div>
       </form>
     `;
@@ -907,12 +926,12 @@ function renderSettingsDlg() {
     const isAdv = s.interfaceMode === 'advanced';
     bodyHtml = `
       <div class="gb-panel-section">
-        <span class="gb-sec-title">Interface</span>
+        <span class="gb-sec-title">${esc(t('settings.interface'))}</span>
         <div class="gb-nav-group">
           <div class="gb-nav-row">
             <div class="gb-nav-row-meta">
-              <label for="chkAdvancedMode" class="gb-nav-row-title">Advanced mode</label>
-              <span class="gb-nav-row-sub">Show model picker in composer, prompt size &amp; version history</span>
+              <label for="chkAdvancedMode" class="gb-nav-row-title">${esc(t('settings.advancedMode'))}</label>
+              <span class="gb-nav-row-sub">${esc(t('settings.advancedModeSub'))}</span>
             </div>
             <label class="gb-switch">
               <input type="checkbox" id="chkAdvancedMode" ${isAdv ? 'checked' : ''} />
@@ -923,21 +942,21 @@ function renderSettingsDlg() {
       </div>
 
       <div class="gb-panel-section">
-        <span class="gb-sec-title">Team &amp; Automation</span>
+        <span class="gb-sec-title">${esc(t('settings.teamAndAutomation'))}</span>
         <div class="gb-nav-group">
           <button type="button" class="gb-nav-row" id="btnSettingsOpenRoutines">
             <div class="gb-nav-row-meta">
-              <span class="gb-nav-row-title">Schedules</span>
-              <span class="gb-nav-row-sub">View and manage recurring Bot check-ins</span>
+              <span class="gb-nav-row-title">${esc(t('common.schedules'))}</span>
+              <span class="gb-nav-row-sub">${esc(t('settings.schedulesSub'))}</span>
             </div>
             <span class="gb-nav-val">${(snapshot?.routines || []).length}</span>
           </button>
           <button type="button" class="gb-nav-row" id="btnSettingsOpenPackage">
             <div class="gb-nav-row-meta">
-              <span class="gb-nav-row-title">Share or import team (.md)</span>
-              <span class="gb-nav-row-sub">Export your Bots as a Markdown playbook or import one</span>
+              <span class="gb-nav-row-title">${esc(t('settings.shareImportTitle'))}</span>
+              <span class="gb-nav-row-sub">${esc(t('settings.shareImportSub'))}</span>
             </div>
-            <span class="gb-nav-val">Open</span>
+            <span class="gb-nav-val">${esc(t('common.open'))}</span>
           </button>
         </div>
       </div>
@@ -949,16 +968,16 @@ function renderSettingsDlg() {
 
 function openShortcutsDlg() {
   const rows = [
-    ['⌘ K', 'Search'],
-    ['⌘ F', 'Find in chat'],
-    ['⌘ N', 'Create New Bot'],
-    ['⌘ T', 'New topic'],
-    ['⇧ ⌘ N', 'New group chat'],
-    ['⌘ B', 'Toggle sidebar'],
-    ['⌘ R', 'Schedules'],
-    ['⌘ ⇧ I', 'Toggle Bot details'],
-    ['⌘ ,', 'Settings'],
-    ['⌘ [ / ]', 'Previous / next chat']
+    ['⌘ K', t('shortcuts.search')],
+    ['⌘ F', t('shortcuts.findInChat')],
+    ['⌘ N', t('shortcuts.createBot')],
+    ['⌘ T', t('shortcuts.newTopic')],
+    ['⇧ ⌘ N', t('shortcuts.newGroup')],
+    ['⌘ B', t('shortcuts.toggleSidebar')],
+    ['⌘ R', t('shortcuts.schedules')],
+    ['⌘ ⇧ I', t('shortcuts.toggleDetails')],
+    ['⌘ ,', t('shortcuts.settings')],
+    ['⌘ [ / ]', t('shortcuts.prevNextChat')]
   ];
   $('dlgShortcutsBody').innerHTML = rows
     .map(([k, d]) => `<div class="gb-setting-row"><span>${esc(d)}</span><kbd>${esc(k)}</kbd></div>`)
@@ -977,9 +996,10 @@ function connectorBadgeLetter(c) {
 
 function connectorKindLabel(c) {
   if (c?.account) return c.account;
-  if (c?.kind === 'oauth_cli') return c.connected ? 'Connected · CLI' : 'Sign in via Antigravity';
-  if (c?.kind === 'mcp' || c?.kind === 'plugin_mcp') return c.connected ? 'Connected · MCP' : 'Disabled · MCP';
-  return c?.connected ? 'Connected' : 'Disabled';
+  if (c?.kind === 'oauth_cli') return c.connected ? t('connectors.cliConnected') : t('connectors.cliSignIn');
+  if (c?.kind === 'mcp' || c?.kind === 'plugin_mcp')
+    return c.connected ? t('connectors.mcpConnected') : t('connectors.mcpDisabled');
+  return c?.connected ? t('common.connected') : t('common.disabled');
 }
 
 function renderConnectorsBadge() {
@@ -994,8 +1014,12 @@ function renderConnectorsBadge() {
     countEl.hidden = connectedCount === 0;
   }
   if (btn) {
-    btn.title = connectedCount > 0 ? `Connectors (${connectedCount} connected)` : 'Antigravity Connectors';
-    btn.setAttribute('aria-label', connectedCount > 0 ? `Connectors, ${connectedCount} connected` : 'Connectors');
+    btn.title =
+      connectedCount > 0 ? t('sidebar.connectorsConnectedTitle', { count: connectedCount }) : t('sidebar.connectorsTitle');
+    btn.setAttribute(
+      'aria-label',
+      connectedCount > 0 ? t('sidebar.connectorsConnectedAria', { count: connectedCount }) : t('common.connectors')
+    );
   }
 }
 
@@ -1012,11 +1036,11 @@ function renderConnectorsMenu() {
     const statusCls = c.connected ? 'is-connected' : c.status === 'needs_auth' ? 'is-pending' : 'is-disabled';
     let rightHtml = '';
     if (c.connected) {
-      rightHtml = `<span class="gb-conn-pill is-connected"><span class="gb-conn-status-dot"></span>Connected</span>`;
+      rightHtml = `<span class="gb-conn-pill is-connected"><span class="gb-conn-status-dot"></span>${esc(t('common.connected'))}</span>`;
     } else if (c.status === 'needs_auth') {
-      rightHtml = `<button type="button" class="gb-btn gb-btn-sm gb-conn-act-btn" data-plugin-auth="${esc(c.name)}">Sign in</button>`;
+      rightHtml = `<button type="button" class="gb-btn gb-btn-sm gb-conn-act-btn" data-plugin-auth="${esc(c.name)}">${esc(t('common.signIn'))}</button>`;
     } else if (c.canToggle) {
-      rightHtml = `<button type="button" class="gb-btn gb-btn-sm gb-conn-act-btn" data-conn-enable="${esc(c.name)}" data-conn-id="${esc(c.id)}" data-conn-kind="${esc(c.kind)}">Enable</button>`;
+      rightHtml = `<button type="button" class="gb-btn gb-btn-sm gb-conn-act-btn" data-conn-enable="${esc(c.name)}" data-conn-id="${esc(c.id)}" data-conn-kind="${esc(c.kind)}">${esc(t('common.enable'))}</button>`;
     }
     return `
       <div class="gb-conn-row ${statusCls}">
@@ -1033,28 +1057,28 @@ function renderConnectorsMenu() {
   menu.innerHTML = `
     <div class="gb-conn-head">
       <div class="gb-conn-title-row">
-        <span class="gb-conn-title">Connectors</span>
+        <span class="gb-conn-title">${esc(t('common.connectors'))}</span>
         ${connected.length ? `<span class="gb-pill-count">${connected.length}</span>` : ''}
       </div>
-      <button type="button" class="gb-mini-btn ${ui.connectorsLoading ? 'is-spinning' : ''}" id="btnRefreshConnectors" title="Refresh connectors" aria-label="Refresh connectors">
+      <button type="button" class="gb-mini-btn ${ui.connectorsLoading ? 'is-spinning' : ''}" id="btnRefreshConnectors" title="${esc(t('connectors.refreshTitle'))}" aria-label="${esc(t('connectors.refreshTitle'))}">
         ${iconSvg('refresh', 12)}
       </button>
     </div>
-    <div class="gb-conn-note">Antigravity connectors work for every Bot, including Chat only.</div>
+    <div class="gb-conn-note">${esc(t('connectors.note'))}</div>
     <div class="gb-conn-list">
       ${
         connected.length
-          ? `<div class="gb-menu-heading">Connected</div>${connected.map(renderRow).join('')}`
-          : `<div class="gb-conn-empty">No Antigravity connectors connected yet. Connect Gmail, Calendar, or MCP servers in Antigravity and they appear here automatically.</div>`
+          ? `<div class="gb-menu-heading">${esc(t('common.connected'))}</div>${connected.map(renderRow).join('')}`
+          : `<div class="gb-conn-empty">${esc(t('connectors.empty'))}</div>`
       }
       ${
         needsAuth.length
-          ? `<div class="gb-menu-sep"></div><div class="gb-menu-heading">Installed · Needs sign-in</div>${needsAuth.map(renderRow).join('')}`
+          ? `<div class="gb-menu-sep"></div><div class="gb-menu-heading">${esc(t('connectors.needsSignInHeading'))}</div>${needsAuth.map(renderRow).join('')}`
           : ''
       }
       ${
         disabled.length
-          ? `<div class="gb-menu-sep"></div><div class="gb-menu-heading">Disabled</div>${disabled.map(renderRow).join('')}`
+          ? `<div class="gb-menu-sep"></div><div class="gb-menu-heading">${esc(t('common.disabled'))}</div>${disabled.map(renderRow).join('')}`
           : ''
       }
     </div>
@@ -1071,7 +1095,7 @@ async function refreshConnectors({ silent = false } = {}) {
       snapshot.connectors = res.connectors;
     }
   } catch (err) {
-    if (!silent) showToast(err.message || 'Could not refresh connectors');
+    if (!silent) showToast(err.message || t('connectors.refreshFailed'));
   } finally {
     ui.connectorsLoading = false;
     renderConnectorsBadge();
@@ -1120,25 +1144,31 @@ function buildPalette(raw) {
       (b.label || '').toLowerCase().includes(q) ||
       (sec?.name || '').toLowerCase().includes(q)
     ) {
-      const tag = [b.pinned ? 'Pinned' : '', sec?.name || '', b.label || ''].filter(Boolean).join(' · ') || 'Bot';
+      const tag =
+        [b.pinned ? t('drawer.pinned') : '', sec?.name || '', b.label || ''].filter(Boolean).join(' · ') ||
+        t('common.bot');
       items.push({ title: b.name, sub: tag, fn: () => selectThread(b.id) });
     }
     for (const st of b.subthreads || []) {
       if (q && st.title.toLowerCase().includes(q)) {
-        items.push({ title: `${b.name} #${st.title}`, sub: 'Topic', fn: () => selectThread(st.id) });
+        items.push({ title: `${b.name} #${st.title}`, sub: t('dlg.palette.topic'), fn: () => selectThread(st.id) });
       }
     }
   }
   for (const g of getGroups()) {
     if (!q || g.name.toLowerCase().includes(q)) {
-      items.push({ title: g.name, sub: g.pinned ? 'Pinned · Group' : 'Group', fn: () => selectThread(g.id) });
+      items.push({
+        title: g.name,
+        sub: g.pinned ? t('dlg.palette.pinnedGroup') : t('common.group'),
+        fn: () => selectThread(g.id)
+      });
     }
   }
   for (const sk of snapshot?.skills || []) {
     if (q && (sk.title.toLowerCase().includes(q) || sk.slug.toLowerCase().includes(q))) {
       items.push({
         title: sk.title,
-        sub: 'Skill',
+        sub: t('dlg.palette.skill'),
         fn: () => {
           ui.skillSlug = sk.slug;
           renderComposerChips();
@@ -1149,18 +1179,18 @@ function buildPalette(raw) {
   }
   for (const rt of snapshot?.routines || []) {
     if (q && rt.name.toLowerCase().includes(q)) {
-      items.push({ title: rt.name, sub: 'Schedule', fn: () => openRoutineDlg(rt.id) });
+      items.push({ title: rt.name, sub: t('dlg.palette.schedule'), fn: () => openRoutineDlg(rt.id) });
     }
   }
   if (!q) {
-    items.push({ title: 'Create New Bot', sub: '⌘N', fn: () => openCreateBotDlg() });
-    items.push({ title: 'Bot Templates', sub: 'Ready', fn: () => openTemplatesDlg() });
-    items.push({ title: 'New section', sub: 'Organize', fn: () => openSectionDlg() });
-    if (getBots().length >= 2) items.push({ title: 'New group chat', sub: '⇧⌘N', fn: () => openNewGroupDlg() });
-    items.push({ title: 'Schedules', sub: '⌘R', fn: () => openRoutinesHubDlg() });
-    items.push({ title: 'Share or import team (.md)', sub: 'Playbook', fn: () => openPackageDlg() });
-    items.push({ title: 'Connectors', sub: 'Antigravity', fn: () => openConnectorsMenu() });
-    items.push({ title: 'Settings', sub: '⌘,', fn: () => openSettingsDlg() });
+    items.push({ title: t('sidebar.createBot'), sub: '⌘N', fn: () => openCreateBotDlg() });
+    items.push({ title: t('sidebar.templates'), sub: t('dlg.palette.ready'), fn: () => openTemplatesDlg() });
+    items.push({ title: t('dlg.section.newTitle'), sub: t('dlg.palette.organize'), fn: () => openSectionDlg() });
+    if (getBots().length >= 2) items.push({ title: t('dlg.group.title'), sub: '⇧⌘N', fn: () => openNewGroupDlg() });
+    items.push({ title: t('common.schedules'), sub: '⌘R', fn: () => openRoutinesHubDlg() });
+    items.push({ title: t('settings.shareImportTitle'), sub: t('dlg.palette.playbook'), fn: () => openPackageDlg() });
+    items.push({ title: t('common.connectors'), sub: 'Antigravity', fn: () => openConnectorsMenu() });
+    items.push({ title: t('common.settings'), sub: '⌘,', fn: () => openSettingsDlg() });
   } else {
     for (const b of getBots()) {
       for (const m of b.messages || []) {
@@ -1184,7 +1214,7 @@ function paintPalette() {
             `<button type="button" class="gb-pal-item ${i === ui.paletteIdx ? 'selected' : ''}" data-pal-idx="${i}"><span class="gb-pal-title">${esc(it.title)}</span><span class="gb-pal-sub">${esc(it.sub)}</span></button>`
         )
         .join('')
-    : `<div class="gb-sidebar-empty">No matches</div>`;
+    : `<div class="gb-sidebar-empty">${esc(t('dlg.palette.noMatches'))}</div>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -1229,16 +1259,16 @@ function showContextMenuAt(x, y, items) {
 function openSidebarCtxMenu(x, y) {
   const sections = getSections();
   const items = [
-    { label: 'New section', icon: 'folder', fn: () => openSectionDlg() },
-    { label: 'Create New Bot', icon: 'plus', fn: () => openCreateBotDlg() },
-    { label: 'Bot Templates', icon: 'sparkles', fn: () => openTemplatesDlg() }
+    { label: t('dlg.section.newTitle'), icon: 'folder', fn: () => openSectionDlg() },
+    { label: t('sidebar.createBot'), icon: 'plus', fn: () => openCreateBotDlg() },
+    { label: t('sidebar.templates'), icon: 'sparkles', fn: () => openTemplatesDlg() }
   ];
   if (getBots().length >= 2) {
-    items.push({ label: 'New group chat', icon: 'layers', fn: () => openNewGroupDlg() });
+    items.push({ label: t('dlg.group.title'), icon: 'layers', fn: () => openNewGroupDlg() });
   }
   if (sections.length) {
     items.push({ sep: true });
-    items.push({ heading: 'Edit section' });
+    items.push({ heading: t('dlg.section.editTitle') });
     for (const sec of sections) {
       items.push({
         label: sec.name,
@@ -1247,15 +1277,15 @@ function openSidebarCtxMenu(x, y) {
       });
     }
     items.push({ sep: true });
-    items.push({ heading: 'Delete section' });
+    items.push({ heading: t('ctx.deleteSection') });
     for (const sec of sections) {
       items.push({
         label: sec.name,
         icon: 'trash',
         danger: true,
         fn: () =>
-          confirmAction(`Delete "${sec.name}"?`, 'Your Bots inside this section are kept.', () =>
-            api('/api/sections/delete', { sectionId: sec.id }).then(() => showToast('Section deleted'))
+          confirmAction(t('confirm.deleteNamed', { name: sec.name }), t('confirm.deleteSectionMsg'), () =>
+            api('/api/sections/delete', { sectionId: sec.id }).then(() => showToast(t('toast.sectionDeleted')))
           )
       });
     }
@@ -1269,13 +1299,13 @@ function openSectionCtxMenu(x, y, secId) {
   const sec = sections[secIdx];
   if (!sec) return;
   const items = [
-    { label: 'Create Bot here', icon: 'plus', fn: () => openCreateBotDlg({ sectionId: sec.id }) },
-    { label: 'New section', icon: 'folder', fn: () => openSectionDlg() },
-    { label: 'Edit section', icon: 'edit', fn: () => openSectionDlg({ id: sec.id }) }
+    { label: t('ctx.createBotHere'), icon: 'plus', fn: () => openCreateBotDlg({ sectionId: sec.id }) },
+    { label: t('dlg.section.newTitle'), icon: 'folder', fn: () => openSectionDlg() },
+    { label: t('dlg.section.editTitle'), icon: 'edit', fn: () => openSectionDlg({ id: sec.id }) }
   ];
   if (secIdx > 0) {
     items.push({
-      label: 'Move up',
+      label: t('ctx.moveUp'),
       icon: 'arrowUp',
       fn: () => {
         const ids = sections.map((s) => s.id);
@@ -1286,7 +1316,7 @@ function openSectionCtxMenu(x, y, secId) {
   }
   if (secIdx < sections.length - 1) {
     items.push({
-      label: 'Move down',
+      label: t('ctx.moveDown'),
       icon: 'arrowDown',
       fn: () => {
         const ids = sections.map((s) => s.id);
@@ -1297,12 +1327,12 @@ function openSectionCtxMenu(x, y, secId) {
   }
   items.push({ sep: true });
   items.push({
-    label: 'Delete section',
+    label: t('ctx.deleteSection'),
     icon: 'trash',
     danger: true,
     fn: () =>
-      confirmAction(`Delete "${sec.name}"?`, 'Your Bots inside this section are kept.', () =>
-        api('/api/sections/delete', { sectionId: sec.id }).then(() => showToast('Section deleted'))
+      confirmAction(t('confirm.deleteNamed', { name: sec.name }), t('confirm.deleteSectionMsg'), () =>
+        api('/api/sections/delete', { sectionId: sec.id }).then(() => showToast(t('toast.sectionDeleted')))
       )
   });
   showContextMenuAt(x, y, items);
@@ -1315,25 +1345,25 @@ function openCtxMenu(x, y, id, type) {
     if (!resolved || resolved.type !== 'subthread') return;
     const st = resolved.item;
     items.push({
-      label: 'Rename topic',
+      label: t('dlg.topic.renameTitle'),
       icon: 'edit',
       fn: () => openSubthreadDlg({ botId: resolved.bot.id, subthreadId: st.id })
     });
     items.push({
-      label: 'Clear messages',
+      label: t('chat.menu.clearMessages'),
       icon: 'refresh',
-      fn: () => api('/api/messages/clear', { threadId: st.id }).then(() => showToast('Messages cleared'))
+      fn: () => api('/api/messages/clear', { threadId: st.id }).then(() => showToast(t('toast.messagesCleared')))
     });
     items.push({ sep: true });
     items.push({
-      label: 'Delete topic',
+      label: t('chat.menu.deleteTopic'),
       icon: 'trash',
       danger: true,
       fn: () =>
-        confirmAction(`Delete "${st.title}"?`, 'Removes this topic. Your main chat and memories stay safe.', () =>
+        confirmAction(t('confirm.deleteNamed', { name: st.title }), t('confirm.deleteTopicMsg'), () =>
           api('/api/subthreads/delete', { subthreadId: st.id }).then(() => {
             if (ui.selectedId === st.id) selectThread(resolved.bot.id);
-            showToast('Topic deleted');
+            showToast(t('toast.topicDeleted'));
           })
         )
     });
@@ -1345,17 +1375,17 @@ function openCtxMenu(x, y, id, type) {
       b.status === 'working' ||
       (snapshot?.takeovers || []).some((tk) => tk.botId === b.id && tk.status === 'pending')
     ) {
-      items.push({ label: 'Watch Computer', icon: 'monitor', fn: () => openComputerWindow(b.id) });
+      items.push({ label: t('ctx.watchComputer'), icon: 'monitor', fn: () => openComputerWindow(b.id) });
     }
     items.push({
-      label: b.pinned ? 'Unpin' : 'Pin to top',
+      label: b.pinned ? t('common.unpin') : t('chat.menu.pinToTop'),
       icon: b.pinned ? 'pinFilled' : 'pin',
       fn: () => api('/api/bots/upsert', { id: b.id, pinned: !b.pinned })
     });
-    items.push({ label: 'New topic…', icon: 'plus', fn: () => openSubthreadDlg({ botId: b.id }) });
-    items.push({ label: 'Edit Bot', icon: 'edit', fn: () => openEditBotDlg(b.id) });
+    items.push({ label: t('ctx.newTopicDots'), icon: 'plus', fn: () => openSubthreadDlg({ botId: b.id }) });
+    items.push({ label: t('ctx.editBot'), icon: 'edit', fn: () => openEditBotDlg(b.id) });
     items.push({
-      label: 'Rename',
+      label: t('common.rename'),
       icon: 'edit',
       fn: () => {
         ui.renamingId = b.id;
@@ -1363,47 +1393,53 @@ function openCtxMenu(x, y, id, type) {
       }
     });
     items.push({
-      label: b.unreadCount > 0 ? 'Mark as read' : 'Mark as unread',
+      label: b.unreadCount > 0 ? t('ctx.markRead') : t('ctx.markUnread'),
       icon: 'check',
       fn: () => api(b.unreadCount > 0 ? '/api/threads/mark-read' : '/api/threads/mark-unread', { threadId: b.id })
     });
     items.push({ sep: true });
-    items.push({ heading: 'Move to section' });
+    items.push({ heading: t('ctx.moveToSection') });
     if (b.sectionId) {
       items.push({
-        label: 'No section',
+        label: t('ctx.noSection'),
         icon: 'close',
-        fn: () => api('/api/bots/upsert', { id: b.id, sectionId: null }).then(() => showToast('Removed from section'))
+        fn: () =>
+          api('/api/bots/upsert', { id: b.id, sectionId: null }).then(() => showToast(t('toast.removedFromSection')))
       });
     }
     for (const sec of sections) {
       items.push({
         label: sec.name,
         icon: b.sectionId === sec.id ? 'check' : 'folder',
-        fn: () => api('/api/bots/upsert', { id: b.id, sectionId: sec.id }).then(() => showToast(`Moved to ${sec.name}`))
+        fn: () =>
+          api('/api/bots/upsert', { id: b.id, sectionId: sec.id }).then(() =>
+            showToast(t('toast.movedToSection', { name: sec.name }))
+          )
       });
     }
     items.push({
-      label: 'New section…',
+      label: t('ctx.newSectionDots'),
       icon: 'plus',
       fn: () =>
         openSectionDlg({
           onSaved: (sec) =>
-            api('/api/bots/upsert', { id: b.id, sectionId: sec.id }).then(() => showToast(`Moved to ${sec.name}`))
+            api('/api/bots/upsert', { id: b.id, sectionId: sec.id }).then(() =>
+              showToast(t('toast.movedToSection', { name: sec.name }))
+            )
         })
     });
     items.push({ sep: true });
     items.push({
-      label: b.hidden ? 'Show in list' : 'Hide',
+      label: b.hidden ? t('ctx.showInList') : t('common.hide'),
       icon: 'eyeOff',
       fn: () => api('/api/bots/upsert', { id: b.id, hidden: !b.hidden })
     });
     items.push({
-      label: 'Delete',
+      label: t('common.delete'),
       icon: 'trash',
       danger: true,
       fn: () =>
-        confirmAction(`Delete ${b.name}?`, 'Erases its chat, memory, and schedules. This cannot be undone.', () =>
+        confirmAction(t('confirm.deleteBotTitle', { name: b.name }), t('confirm.deleteBotMsg'), () =>
           api('/api/bots/delete', { botId: b.id })
         )
     });
@@ -1412,12 +1448,12 @@ function openCtxMenu(x, y, id, type) {
     if (!g) return;
     const sections = getSections();
     items.push({
-      label: g.pinned ? 'Unpin' : 'Pin to top',
+      label: g.pinned ? t('common.unpin') : t('chat.menu.pinToTop'),
       icon: g.pinned ? 'pinFilled' : 'pin',
       fn: () => api('/api/groups/upsert', { id: g.id, pinned: !g.pinned })
     });
     items.push({
-      label: 'Rename',
+      label: t('common.rename'),
       icon: 'edit',
       fn: () => {
         ui.renamingId = g.id;
@@ -1426,10 +1462,10 @@ function openCtxMenu(x, y, id, type) {
     });
     if (sections.length) {
       items.push({ sep: true });
-      items.push({ heading: 'Move to section' });
+      items.push({ heading: t('ctx.moveToSection') });
       if (g.sectionId) {
         items.push({
-          label: 'No section',
+          label: t('ctx.noSection'),
           icon: 'close',
           fn: () => api('/api/groups/upsert', { id: g.id, sectionId: null })
         });
@@ -1444,11 +1480,11 @@ function openCtxMenu(x, y, id, type) {
     }
     items.push({ sep: true });
     items.push({
-      label: 'Delete group',
+      label: t('ctx.deleteGroup'),
       icon: 'trash',
       danger: true,
       fn: () =>
-        confirmAction(`Delete "${g.name}"?`, 'Your Bots stay untouched.', () =>
+        confirmAction(t('confirm.deleteNamed', { name: g.name }), t('confirm.deleteGroupMsg'), () =>
           api('/api/groups/delete', { groupId: g.id })
         )
     });
@@ -1676,45 +1712,45 @@ function renderComputerWindow() {
   const activeView = ui.compWinView === 'browser' || ui.compWinView === 'shell' ? ui.compWinView : autoView;
 
   const statusText = pendingTko
-    ? 'Sign-in needed'
+    ? t('status.signInNeeded')
     : bot.status === 'working'
-      ? bot.statusText || 'Working…'
+      ? bot.statusText || t('status.working')
       : st?.running
-        ? 'Active'
+        ? t('common.active')
         : comp.mode === 'off'
-          ? 'Off'
-          : 'Ready';
+          ? t('common.off')
+          : t('common.ready');
 
   const browserStageHtml =
     frameSrc || st?.running
       ? `<div class="gb-cwin-app-frame">
         <div class="gb-cwin-browser-bar">
           <div class="gb-cwin-nav-btns">
-            <button type="button" class="gb-mini-btn" data-cwin-act="back" title="Back" aria-label="Back">←</button>
-            <button type="button" class="gb-mini-btn" data-cwin-act="forward" title="Forward" aria-label="Forward">→</button>
-            <button type="button" class="gb-mini-btn" data-cwin-act="reload" title="Reload" aria-label="Reload">${iconSvg('refresh', 12)}</button>
+            <button type="button" class="gb-mini-btn" data-cwin-act="back" title="${esc(t('common.back'))}" aria-label="${esc(t('common.back'))}">←</button>
+            <button type="button" class="gb-mini-btn" data-cwin-act="forward" title="${esc(t('common.forward'))}" aria-label="${esc(t('common.forward'))}">→</button>
+            <button type="button" class="gb-mini-btn" data-cwin-act="reload" title="${esc(t('common.reload'))}" aria-label="${esc(t('common.reload'))}">${iconSvg('refresh', 12)}</button>
           </div>
           <form id="formCompWinUrl" class="gb-cwin-urlbar">
-            <label for="compWinUrlInput" class="visually-hidden">Address</label>
+            <label for="compWinUrlInput" class="visually-hidden">${esc(t('cwin.addressLabel'))}</label>
             <input
               type="text"
               id="compWinUrlInput"
               class="gb-cwin-url-input gb-mono"
               value="${esc(currentUrl)}"
-              placeholder="Enter URL…"
+              placeholder="${esc(t('cwin.urlPlaceholder'))}"
             />
           </form>
         </div>
         ${
           tabs.length > 1
-            ? `<div class="gb-cwin-tabs" role="tablist" aria-label="Browser tabs">
+            ? `<div class="gb-cwin-tabs" role="tablist" aria-label="${esc(t('cwin.browserTabsAria'))}">
                 ${tabs
                   .map(
                     (
-                      t
-                    ) => `<button type="button" class="gb-cwin-tab ${t.active ? 'active' : ''}" data-cwin-tab="${esc(t.id)}" role="tab" aria-selected="${Boolean(t.active)}">
+                      tabItem
+                    ) => `<button type="button" class="gb-cwin-tab ${tabItem.active ? 'active' : ''}" data-cwin-tab="${esc(tabItem.id)}" role="tab" aria-selected="${Boolean(tabItem.active)}">
                       ${iconSvg('globe', 11)}
-                      <span>${esc((t.title || t.url || 'Tab').slice(0, 30))}</span>
+                      <span>${esc((tabItem.title || tabItem.url || t('cwin.tabFallback')).slice(0, 30))}</span>
                     </button>`
                   )
                   .join('')}
@@ -1724,33 +1760,29 @@ function renderComputerWindow() {
         <div class="gb-cwin-canvas-wrap" id="compWinCanvasWrap">
           ${
             frameSrc
-              ? `<img id="compWinImg" src="${esc(frameSrc)}" alt="${esc(bot.name)} live screen" draggable="false" />`
-              : `<div class="gb-cwin-loading">Loading page…</div>`
+              ? `<img id="compWinImg" src="${esc(frameSrc)}" alt="${esc(t('cwin.liveScreenAlt', { name: bot.name }))}" draggable="false" />`
+              : `<div class="gb-cwin-loading">${esc(t('cwin.loadingPage'))}</div>`
           }
           <span class="gb-cwin-ripple" id="compWinRipple" hidden></span>
         </div>
       </div>`
       : `<div class="gb-cwin-empty" id="compWinEmpty">
         ${mascotSvg(bot.mascot, bot.color, 44)}
-        <h3>${esc(comp.mode === 'off' ? `${bot.name}'s Computer is off` : `${bot.name}'s Browser`)}</h3>
-        <p>${esc(
-          comp.mode === 'off'
-            ? 'Turn on Bot Computer in details when you want this Bot to browse or run shell commands.'
-            : 'No browser page is open yet.'
-        )}</p>
+        <h3>${esc(comp.mode === 'off' ? t('cwin.computerOffTitle', { name: bot.name }) : t('cwin.browserTitle', { name: bot.name }))}</h3>
+        <p>${esc(comp.mode === 'off' ? t('cwin.computerOffHint') : t('cwin.noBrowserPage'))}</p>
         ${
           comp.mode !== 'off'
-            ? `<button type="button" class="gb-btn gb-btn-primary gb-btn-sm" data-cwin-launch="https://duckduckgo.com">${iconSvg('globe', 13)}<span>Open Browser</span></button>`
+            ? `<button type="button" class="gb-btn gb-btn-primary gb-btn-sm" data-cwin-launch="https://duckduckgo.com">${iconSvg('globe', 13)}<span>${esc(t('cwin.openBrowser'))}</span></button>`
             : ''
         }
       </div>`;
 
   const shellStageHtml = `
-    <div class="gb-cwin-term" aria-label="Shell output for ${esc(bot.name)}">
+    <div class="gb-cwin-term" aria-label="${esc(t('cwin.shellOutputAria', { name: bot.name }))}">
       <div class="gb-cwin-term-bar">
         <span class="gb-cwin-term-dots" aria-hidden="true"><i></i><i></i><i></i></span>
         <span class="gb-cwin-term-title gb-mono">${esc(bot.name.toLowerCase().replace(/[^a-z0-9]+/g, '-'))} — shell</span>
-        ${hasRunningCmd ? `<span class="gb-cwin-term-live"><span class="gb-comp-live-dot"></span>Running</span>` : ''}
+        ${hasRunningCmd ? `<span class="gb-cwin-term-live"><span class="gb-comp-live-dot"></span>${esc(t('cwin.running'))}</span>` : ''}
       </div>
       <div class="gb-cwin-term-body gb-mono" id="compWinTermBody">
         ${
@@ -1768,7 +1800,7 @@ function renderComputerWindow() {
                         running
                           ? `<span class="gb-term-cursor" aria-hidden="true"></span>`
                           : failed
-                            ? `<span class="gb-term-exit">exit ${esc(c.exitCode)}</span>`
+                            ? `<span class="gb-term-exit">${esc(t('cwin.exitCode', { code: c.exitCode }))}</span>`
                             : ''
                       }
                     </div>
@@ -1779,7 +1811,7 @@ function renderComputerWindow() {
                 .join('')
             : `<div class="gb-term-empty">
                 <div class="gb-term-cmd-line"><span class="gb-term-prompt">~ $</span><span class="gb-term-cursor" aria-hidden="true"></span></div>
-                <div class="gb-term-muted">Shell commands run by ${esc(bot.name)} appear here.</div>
+                <div class="gb-term-muted">${esc(t('cwin.shellEmpty', { name: bot.name }))}</div>
               </div>`
         }
       </div>
@@ -1790,18 +1822,18 @@ function renderComputerWindow() {
     <header class="gb-cwin-head">
       <div class="gb-cwin-title-wrap">
         ${mascotSvg(bot.mascot, bot.color, 22)}
-        <h2 id="dlgComputerTitle" class="gb-cwin-title">${esc(bot.name)}'s Computer</h2>
+        <h2 id="dlgComputerTitle" class="gb-cwin-title">${esc(t('cwin.title', { name: bot.name }))}</h2>
         <span class="gb-cwin-status-dot ${pendingTko ? 'attention' : bot.status === 'working' || hasRunningCmd ? 'working' : ''}">${esc(statusText)}</span>
       </div>
 
       ${
         comp.mode !== 'off'
-          ? `<div class="gb-cwin-switcher" role="tablist" aria-label="Computer view">
+          ? `<div class="gb-cwin-switcher" role="tablist" aria-label="${esc(t('cwin.viewAria'))}">
               <button type="button" class="gb-cwin-switch-btn ${activeView === 'browser' ? 'active' : ''}" data-cwin-view="browser" role="tab" aria-selected="${activeView === 'browser'}">
-                ${iconSvg('globe', 12)}<span>Browser</span>
+                ${iconSvg('globe', 12)}<span>${esc(t('cwin.viewBrowser'))}</span>
               </button>
               <button type="button" class="gb-cwin-switch-btn ${activeView === 'shell' ? 'active' : ''}" data-cwin-view="shell" role="tab" aria-selected="${activeView === 'shell'}">
-                ${iconSvg('terminal', 12)}<span>Shell</span>
+                ${iconSvg('terminal', 12)}<span>${esc(t('cwin.viewShell'))}</span>
                 ${hasRunningCmd ? `<span class="gb-comp-live-dot"></span>` : ''}
               </button>
             </div>`
@@ -1811,23 +1843,23 @@ function renderComputerWindow() {
       <div class="gb-cwin-actions">
         ${
           pendingTko
-            ? `<button type="button" class="gb-btn gb-btn-primary gb-btn-sm" data-resolve-tko="${esc(pendingTko.id)}" data-tko-status="completed">Done — Continue</button>`
+            ? `<button type="button" class="gb-btn gb-btn-primary gb-btn-sm" data-resolve-tko="${esc(pendingTko.id)}" data-tko-status="completed">${esc(t('card.takeover.doneContinue'))}</button>`
             : ''
         }
         ${
           !isStandalone
-            ? `<button type="button" class="gb-icon-btn" id="btnExpandComputerWin" aria-label="Maximize Computer window" aria-pressed="${Boolean(ui.compWinExpanded)}" title="${ui.compWinExpanded ? 'Restore size' : 'Make bigger'}">${iconSvg(ui.compWinExpanded ? 'collapse' : 'expand', 14)}</button>`
+            ? `<button type="button" class="gb-icon-btn" id="btnExpandComputerWin" aria-label="${esc(t('cwin.maximizeAria'))}" aria-pressed="${Boolean(ui.compWinExpanded)}" title="${esc(ui.compWinExpanded ? t('cwin.restoreSize') : t('cwin.makeBigger'))}">${iconSvg(ui.compWinExpanded ? 'collapse' : 'expand', 14)}</button>`
             : ''
         }
         ${
           !isStandalone
-            ? `<button type="button" class="gb-icon-btn" id="btnCloseComputerWin" aria-label="Close Computer window">${iconSvg('close', 15)}</button>`
+            ? `<button type="button" class="gb-icon-btn" id="btnCloseComputerWin" aria-label="${esc(t('cwin.closeAria'))}">${iconSvg('close', 15)}</button>`
             : ''
         }
       </div>
     </header>
 
-    <div class="gb-cwin-stage" id="compWinStage" tabindex="0" aria-label="Bot Computer view for ${esc(bot.name)}">
+    <div class="gb-cwin-stage" id="compWinStage" tabindex="0" aria-label="${esc(t('cwin.stageAria', { name: bot.name }))}">
       ${activeView === 'shell' ? shellStageHtml : browserStageHtml}
     </div>
 
@@ -1835,16 +1867,16 @@ function renderComputerWindow() {
       pendingTko && activeView === 'browser'
         ? `<footer class="gb-cwin-foot">
             <form id="formCompWinType" class="gb-cwin-typebar">
-              <label for="compWinTypeInput" class="visually-hidden">Type or paste text into page</label>
+              <label for="compWinTypeInput" class="visually-hidden">${esc(t('cwin.typeLabel'))}</label>
               <input
                 type="${ui.compWinMaskInput ? 'password' : 'text'}"
                 id="compWinTypeInput"
                 class="gb-input"
                 ${ui.compWinMaskInput ? 'autocomplete="current-password"' : ''}
-                placeholder="Type into focused field…"
+                placeholder="${esc(t('cwin.typePlaceholder'))}"
               />
-              <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnToggleMaskCompInput">${ui.compWinMaskInput ? 'Show' : 'Mask'}</button>
-              <button type="submit" class="gb-btn gb-btn-primary gb-btn-sm">Send</button>
+              <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnToggleMaskCompInput">${esc(ui.compWinMaskInput ? t('common.show') : t('cwin.mask'))}</button>
+              <button type="submit" class="gb-btn gb-btn-primary gb-btn-sm">${esc(t('common.send'))}</button>
             </form>
           </footer>`
         : ''
@@ -1955,7 +1987,7 @@ function openFilePreview(rawPath, { hash = '', pushHistory = true } = {}) {
       if (fp.rawPath !== cleanRaw) return;
       fp.loading = false;
       fp.file = null;
-      fp.error = err?.message || 'Could not open file';
+      fp.error = err?.message || t('preview.couldNotOpen');
       renderFilePreviewDlg();
     });
 }
@@ -1970,7 +2002,7 @@ function navigateFilePreview(delta) {
 }
 
 function buildPreviewCodeStageHtml(file, fp) {
-  const langInfo = typeof detectCodeLang === 'function' ? detectCodeLang(file.ext, file.name) : { label: 'Code' };
+  const langInfo = typeof detectCodeLang === 'function' ? detectCodeLang(file.ext, file.name) : { label: t('common.code') };
   const rendered =
     typeof renderHighlightedCodeLines === 'function'
       ? renderHighlightedCodeLines(file.content || '', file.ext, {
@@ -1985,22 +2017,23 @@ function buildPreviewCodeStageHtml(file, fp) {
           highlightStart: 0
         };
   const dlUrl = buildDownloadArtifactUrl(file.absPath);
+  const lineCountLabel = `${tPlural('plural.line', rendered.lineCount)}${file.truncated ? t('preview.truncated') : ''}`;
   return {
     highlightStart: rendered.highlightStart,
     html: `
       <div class="gb-preview-subbar">
         <div class="gb-preview-subbar-left">
           <span class="gb-preview-meta-pill">${esc(langInfo.label)}</span>
-          <span class="gb-preview-meta-txt">${rendered.lineCount.toLocaleString()} line${rendered.lineCount === 1 ? '' : 's'}${file.truncated ? ' (truncated)' : ''}</span>
+          <span class="gb-preview-meta-txt">${esc(lineCountLabel)}</span>
         </div>
         <div class="gb-preview-subbar-right">
           <div class="gb-preview-find">
-            <input type="search" id="previewCodeFind" class="gb-preview-find-input" value="${esc(fp.codeQuery)}" placeholder="Find in file…" aria-label="Find in file" />
-            <span class="gb-preview-find-count" id="previewCodeFindCount">${fp.codeQuery ? `${rendered.matchCount} match${rendered.matchCount === 1 ? '' : 'es'}` : ''}</span>
+            <input type="search" id="previewCodeFind" class="gb-preview-find-input" value="${esc(fp.codeQuery)}" placeholder="${esc(t('preview.findPlaceholder'))}" aria-label="${esc(t('preview.findAria'))}" />
+            <span class="gb-preview-find-count" id="previewCodeFindCount">${fp.codeQuery ? esc(tPlural('plural.match', rendered.matchCount)) : ''}</span>
           </div>
-          <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm ${fp.wrap ? 'active' : ''}" id="btnPreviewWrap" aria-pressed="${Boolean(fp.wrap)}" title="Toggle word wrap">Wrap</button>
-          <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnPreviewCopy">${iconSvg('copy', 13)}<span>Copy</span></button>
-          <a class="gb-btn gb-btn-ghost gb-btn-sm" href="${esc(dlUrl)}" download="${esc(file.name)}" title="Download file">${iconSvg('download', 13)}<span>Download</span></a>
+          <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm ${fp.wrap ? 'active' : ''}" id="btnPreviewWrap" aria-pressed="${Boolean(fp.wrap)}" title="${esc(t('preview.wrapTitle'))}">${esc(t('preview.wrap'))}</button>
+          <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnPreviewCopy">${iconSvg('copy', 13)}<span>${esc(t('common.copy'))}</span></button>
+          <a class="gb-btn gb-btn-ghost gb-btn-sm" href="${esc(dlUrl)}" download="${esc(file.name)}" title="${esc(t('preview.downloadTitle'))}">${iconSvg('download', 13)}<span>${esc(t('common.download'))}</span></a>
         </div>
       </div>
       <div class="gb-code-scroll ${fp.wrap ? 'is-wrap' : ''}" id="previewCodeScroll" tabindex="0">
@@ -2024,7 +2057,7 @@ function updatePreviewCodeSearchInPlace(query) {
   });
   host.innerHTML = rendered.html;
   if (countEl) {
-    countEl.textContent = fp.codeQuery ? `${rendered.matchCount} match${rendered.matchCount === 1 ? '' : 'es'}` : '';
+    countEl.textContent = fp.codeQuery ? tPlural('plural.match', rendered.matchCount) : '';
   }
   const firstHit = host.querySelector('.gb-code-line.has-hit');
   if (firstHit) firstHit.scrollIntoView({ block: 'center', behavior: 'instant' });
@@ -2054,7 +2087,7 @@ function buildCsvRowsHtml(rows, filterQuery) {
               .join('')}</tr>`
         )
         .join('')
-    : `<tr><td colspan="${header.length + 1}" class="gb-csv-empty">No matching rows</td></tr>`;
+    : `<tr><td colspan="${header.length + 1}" class="gb-csv-empty">${esc(t('preview.noMatchingRows'))}</td></tr>`;
   return { header, totalRows: dataRows.length, shownRows: filtered.length, bodyHtml };
 }
 
@@ -2071,8 +2104,11 @@ function updatePreviewCsvFilterInPlace(query) {
   tbody.innerHTML = bodyHtml;
   if (meta) {
     meta.textContent = fp.csvQuery
-      ? `${shownRows} of ${totalRows} rows`
-      : `${totalRows} rows · ${(rows[0] || []).length} cols`;
+      ? t('preview.rowsOfTotal', { shown: shownRows, total: totalRows })
+      : t('preview.rowsAndCols', {
+          rows: tPlural('plural.row', totalRows),
+          cols: tPlural('plural.col', (rows[0] || []).length)
+        });
   }
 }
 
@@ -2107,10 +2143,10 @@ function buildPreviewJsonStageHtml(file) {
         <span class="gb-preview-meta-txt">${esc(formatFileSize(file.size))}</span>
       </div>
       <div class="gb-preview-subbar-right">
-        <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-json-toggle="expand">Expand all</button>
-        <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-json-toggle="collapse">Collapse</button>
-        <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnPreviewCopyJson">${iconSvg('copy', 13)}<span>Copy formatted</span></button>
-        <a class="gb-btn gb-btn-ghost gb-btn-sm" href="${esc(dlUrl)}" download="${esc(file.name)}">${iconSvg('download', 13)}<span>Download</span></a>
+        <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-json-toggle="expand">${esc(t('preview.expandAll'))}</button>
+        <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-json-toggle="collapse">${esc(t('preview.collapse'))}</button>
+        <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnPreviewCopyJson">${iconSvg('copy', 13)}<span>${esc(t('preview.copyFormatted'))}</span></button>
+        <a class="gb-btn gb-btn-ghost gb-btn-sm" href="${esc(dlUrl)}" download="${esc(file.name)}">${iconSvg('download', 13)}<span>${esc(t('common.download'))}</span></a>
       </div>
     </div>
     <div class="gb-jt-wrap" id="previewJsonTree" tabindex="0">${treeHtml}</div>
@@ -2129,7 +2165,7 @@ function renderFilePreviewDlg() {
       .split('/')
       .pop()
       ?.split('#')[0] ||
-    'Preview';
+    t('common.preview');
   const absPath = file?.absPath || fp.rawPath || '';
   const canBack = fp.index > 0;
   const hasSourceToggle = file && ['html', 'svg', 'markdown', 'csv', 'json'].includes(file.kind);
@@ -2139,7 +2175,7 @@ function renderFilePreviewDlg() {
   let scrollLineTarget = 0;
 
   if (fp.loading) {
-    stageHtml = `<div class="gb-preview-empty"><span class="gb-spinner" aria-hidden="true"></span><span>Opening ${esc(title)}…</span></div>`;
+    stageHtml = `<div class="gb-preview-empty"><span class="gb-spinner" aria-hidden="true"></span><span>${esc(t('preview.opening', { name: title }))}</span></div>`;
   } else if (fp.error) {
     stageHtml = `
       <div class="gb-preview-empty">
@@ -2148,7 +2184,7 @@ function renderFilePreviewDlg() {
       </div>
     `;
   } else if (!file) {
-    stageHtml = `<div class="gb-preview-empty"><span>No file selected.</span></div>`;
+    stageHtml = `<div class="gb-preview-empty"><span>${esc(t('preview.noFileSelected'))}</span></div>`;
   } else if (hasSourceToggle && fp.viewMode === 'source') {
     const codeStage = buildPreviewCodeStageHtml(file, fp);
     stageHtml = codeStage.html;
@@ -2159,16 +2195,16 @@ function renderFilePreviewDlg() {
     stageHtml = `
       <div class="gb-preview-subbar">
         <div class="gb-preview-subbar-left">
-          <div class="gb-cwin-switcher" role="group" aria-label="Viewport size">
-            <button type="button" class="gb-cwin-switch-btn ${vp === 'full' ? 'active' : ''}" data-html-vp="full">Full</button>
-            <button type="button" class="gb-cwin-switch-btn ${vp === 'tablet' ? 'active' : ''}" data-html-vp="tablet">Tablet</button>
-            <button type="button" class="gb-cwin-switch-btn ${vp === 'mobile' ? 'active' : ''}" data-html-vp="mobile">Mobile</button>
+          <div class="gb-cwin-switcher" role="group" aria-label="${esc(t('preview.viewportAria'))}">
+            <button type="button" class="gb-cwin-switch-btn ${vp === 'full' ? 'active' : ''}" data-html-vp="full">${esc(t('preview.vpFull'))}</button>
+            <button type="button" class="gb-cwin-switch-btn ${vp === 'tablet' ? 'active' : ''}" data-html-vp="tablet">${esc(t('preview.vpTablet'))}</button>
+            <button type="button" class="gb-cwin-switch-btn ${vp === 'mobile' ? 'active' : ''}" data-html-vp="mobile">${esc(t('preview.vpMobile'))}</button>
           </div>
         </div>
         <div class="gb-preview-subbar-right">
-          <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnPreviewReload" title="Reload preview">Reload</button>
-          <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnPreviewCopy">${iconSvg('copy', 13)}<span>Copy code</span></button>
-          <a class="gb-btn gb-btn-ghost gb-btn-sm" href="${esc(dlUrl)}" download="${esc(file.name)}">${iconSvg('download', 13)}<span>Download</span></a>
+          <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnPreviewReload" title="${esc(t('preview.reloadTitle'))}">${esc(t('common.reload'))}</button>
+          <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnPreviewCopy">${iconSvg('copy', 13)}<span>${esc(t('preview.copyCode'))}</span></button>
+          <a class="gb-btn gb-btn-ghost gb-btn-sm" href="${esc(dlUrl)}" download="${esc(file.name)}">${iconSvg('download', 13)}<span>${esc(t('common.download'))}</span></a>
         </div>
       </div>
       <div class="gb-preview-frame-stage is-vp-${esc(vp)}">
@@ -2191,13 +2227,13 @@ function renderFilePreviewDlg() {
           <span class="gb-preview-meta-txt">${esc(formatFileSize(file.size))}</span>
         </div>
         <div class="gb-preview-subbar-right">
-          <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-img-zoom="-25" aria-label="Zoom out">−</button>
+          <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-img-zoom="-25" aria-label="${esc(t('preview.zoomOutAria'))}">−</button>
           <span class="gb-preview-meta-txt" style="min-width:40px;text-align:center">${zoom}%</span>
-          <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-img-zoom="25" aria-label="Zoom in">+</button>
-          <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-img-zoom="fit">Fit</button>
-          <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm ${fp.imgGrid ? 'active' : ''}" id="btnPreviewImgGrid" aria-pressed="${Boolean(fp.imgGrid)}">Grid</button>
-          ${file.kind === 'svg' ? `<button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnPreviewCopy">${iconSvg('copy', 13)}<span>Copy SVG</span></button>` : ''}
-          <a class="gb-btn gb-btn-ghost gb-btn-sm" href="${esc(dlUrl)}" download="${esc(file.name)}">${iconSvg('download', 13)}<span>Download</span></a>
+          <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-img-zoom="25" aria-label="${esc(t('preview.zoomInAria'))}">+</button>
+          <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-img-zoom="fit">${esc(t('preview.fit'))}</button>
+          <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm ${fp.imgGrid ? 'active' : ''}" id="btnPreviewImgGrid" aria-pressed="${Boolean(fp.imgGrid)}">${esc(t('preview.grid'))}</button>
+          ${file.kind === 'svg' ? `<button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnPreviewCopy">${iconSvg('copy', 13)}<span>${esc(t('preview.copySvg'))}</span></button>` : ''}
+          <a class="gb-btn gb-btn-ghost gb-btn-sm" href="${esc(dlUrl)}" download="${esc(file.name)}">${iconSvg('download', 13)}<span>${esc(t('common.download'))}</span></a>
         </div>
       </div>
       <div class="gb-preview-img-wrap ${fp.imgGrid ? 'has-grid' : ''}">
@@ -2218,7 +2254,7 @@ function renderFilePreviewDlg() {
           <span class="gb-preview-meta-txt">${esc(formatFileSize(file.size))}</span>
         </div>
         <div class="gb-preview-subbar-right">
-          <a class="gb-btn gb-btn-ghost gb-btn-sm" href="${esc(dlUrl)}" download="${esc(file.name)}">${iconSvg('download', 13)}<span>Download</span></a>
+          <a class="gb-btn gb-btn-ghost gb-btn-sm" href="${esc(dlUrl)}" download="${esc(file.name)}">${iconSvg('download', 13)}<span>${esc(t('common.download'))}</span></a>
         </div>
       </div>
       <iframe class="gb-preview-iframe" src="${esc(pdfSrc)}" title="${esc(file.name)}"></iframe>
@@ -2232,7 +2268,7 @@ function renderFilePreviewDlg() {
           <span class="gb-preview-meta-txt">${esc(formatFileSize(file.size))}</span>
         </div>
         <div class="gb-preview-subbar-right">
-          <a class="gb-btn gb-btn-ghost gb-btn-sm" href="${esc(dlUrl)}" download="${esc(file.name)}">${iconSvg('download', 13)}<span>Download</span></a>
+          <a class="gb-btn gb-btn-ghost gb-btn-sm" href="${esc(dlUrl)}" download="${esc(file.name)}">${iconSvg('download', 13)}<span>${esc(t('common.download'))}</span></a>
         </div>
       </div>
       <div class="gb-preview-media-wrap">
@@ -2251,8 +2287,8 @@ function renderFilePreviewDlg() {
           <span class="gb-preview-meta-txt">${esc(formatFileSize(file.size))}</span>
         </div>
         <div class="gb-preview-subbar-right">
-          <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnPreviewCopy">${iconSvg('copy', 13)}<span>Copy</span></button>
-          <a class="gb-btn gb-btn-ghost gb-btn-sm" href="${esc(dlUrl)}" download="${esc(file.name)}">${iconSvg('download', 13)}<span>Download</span></a>
+          <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnPreviewCopy">${iconSvg('copy', 13)}<span>${esc(t('common.copy'))}</span></button>
+          <a class="gb-btn gb-btn-ghost gb-btn-sm" href="${esc(dlUrl)}" download="${esc(file.name)}">${iconSvg('download', 13)}<span>${esc(t('common.download'))}</span></a>
         </div>
       </div>
       <div class="gb-preview-md-scroll">
@@ -2267,14 +2303,21 @@ function renderFilePreviewDlg() {
       <div class="gb-preview-subbar">
         <div class="gb-preview-subbar-left">
           <span class="gb-preview-meta-pill">${file.ext === '.tsv' ? 'TSV' : 'CSV'}</span>
-          <span class="gb-preview-meta-txt" id="previewCsvMeta">${fp.csvQuery ? `${shownRows} of ${totalRows} rows` : `${totalRows} rows · ${header.length} cols`}</span>
+          <span class="gb-preview-meta-txt" id="previewCsvMeta">${esc(
+            fp.csvQuery
+              ? t('preview.rowsOfTotal', { shown: shownRows, total: totalRows })
+              : t('preview.rowsAndCols', {
+                  rows: tPlural('plural.row', totalRows),
+                  cols: tPlural('plural.col', header.length)
+                })
+          )}</span>
         </div>
         <div class="gb-preview-subbar-right">
           <div class="gb-preview-find">
-            <input type="search" id="previewCsvFilter" class="gb-preview-find-input" value="${esc(fp.csvQuery)}" placeholder="Filter rows…" aria-label="Filter rows" />
+            <input type="search" id="previewCsvFilter" class="gb-preview-find-input" value="${esc(fp.csvQuery)}" placeholder="${esc(t('preview.filterRowsPlaceholder'))}" aria-label="${esc(t('preview.filterRowsAria'))}" />
           </div>
-          <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnPreviewCopy">${iconSvg('copy', 13)}<span>Copy</span></button>
-          <a class="gb-btn gb-btn-ghost gb-btn-sm" href="${esc(dlUrl)}" download="${esc(file.name)}">${iconSvg('download', 13)}<span>Download</span></a>
+          <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnPreviewCopy">${iconSvg('copy', 13)}<span>${esc(t('common.copy'))}</span></button>
+          <a class="gb-btn gb-btn-ghost gb-btn-sm" href="${esc(dlUrl)}" download="${esc(file.name)}">${iconSvg('download', 13)}<span>${esc(t('common.download'))}</span></a>
         </div>
       </div>
       <div class="gb-csv-scroll">
@@ -2296,7 +2339,7 @@ function renderFilePreviewDlg() {
     stageHtml = `
       <div class="gb-preview-empty">
         <p class="gb-muted-copy">${esc(file.name)} (${esc(formatFileSize(file.size))})</p>
-        <a class="gb-btn gb-btn-primary gb-btn-sm" href="${esc(dlUrl)}" download="${esc(file.name)}">${iconSvg('download', 13)}<span>Download file</span></a>
+        <a class="gb-btn gb-btn-primary gb-btn-sm" href="${esc(dlUrl)}" download="${esc(file.name)}">${iconSvg('download', 13)}<span>${esc(t('preview.downloadFile'))}</span></a>
       </div>
     `;
   }
@@ -2306,7 +2349,7 @@ function renderFilePreviewDlg() {
       <div class="gb-preview-head-left">
         ${
           canBack
-            ? `<button type="button" class="gb-icon-btn" id="btnPreviewBack" aria-label="Back" title="Back">${iconSvg('chevronLeft', 15)}</button>`
+            ? `<button type="button" class="gb-icon-btn" id="btnPreviewBack" aria-label="${esc(t('common.back'))}" title="${esc(t('common.back'))}">${iconSvg('chevronLeft', 15)}</button>`
             : ''
         }
         <h2 id="dlgFilePreviewTitle" class="gb-preview-title" title="${esc(absPath)}">${esc(title)}</h2>
@@ -2314,13 +2357,13 @@ function renderFilePreviewDlg() {
       <div class="gb-preview-actions">
         ${
           hasSourceToggle
-            ? `<div class="gb-cwin-switcher" role="tablist" aria-label="Preview mode">
-                <button type="button" class="gb-cwin-switch-btn ${fp.viewMode !== 'source' ? 'active' : ''}" data-preview-view="demo" role="tab" aria-selected="${fp.viewMode !== 'source'}">Preview</button>
-                <button type="button" class="gb-cwin-switch-btn ${fp.viewMode === 'source' ? 'active' : ''}" data-preview-view="source" role="tab" aria-selected="${fp.viewMode === 'source'}">Code</button>
+            ? `<div class="gb-cwin-switcher" role="tablist" aria-label="${esc(t('preview.modeAria'))}">
+                <button type="button" class="gb-cwin-switch-btn ${fp.viewMode !== 'source' ? 'active' : ''}" data-preview-view="demo" role="tab" aria-selected="${fp.viewMode !== 'source'}">${esc(t('common.preview'))}</button>
+                <button type="button" class="gb-cwin-switch-btn ${fp.viewMode === 'source' ? 'active' : ''}" data-preview-view="source" role="tab" aria-selected="${fp.viewMode === 'source'}">${esc(t('common.code'))}</button>
               </div>`
             : ''
         }
-        <button type="button" class="gb-icon-btn" id="btnCloseFilePreview" aria-label="Close preview" title="Close">${iconSvg('close', 15)}</button>
+        <button type="button" class="gb-icon-btn" id="btnCloseFilePreview" aria-label="${esc(t('preview.closeAria'))}" title="${esc(t('common.close'))}">${iconSvg('close', 15)}</button>
       </div>
     </header>
     <div class="gb-preview-body">

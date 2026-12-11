@@ -10,6 +10,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const STUDIO_JS_DIR = join(__dirname, 'sidecars', 'studio', 'public', 'js');
 const STUDIO_JS_FILES = [
   'icons.js',
+  'i18n.js',
   'highlight.js',
   'markdown.js',
   'api.js',

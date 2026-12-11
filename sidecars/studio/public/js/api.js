@@ -45,12 +45,12 @@ function fallbackCopy(text, label) {
     document.execCommand('copy');
     showToast(label);
   } catch {
-    showToast('Could not copy');
+    showToast(t('common.copyFailed'));
   }
   ta.remove();
 }
 
-function copyText(text, label = 'Copied') {
+function copyText(text, label = t('common.copied')) {
   if (navigator.clipboard?.writeText) {
     navigator.clipboard.writeText(String(text || '')).then(
       () => showToast(label),
@@ -95,7 +95,7 @@ async function api(path, body = null) {
     const res = await fetcher(targetUrl, opts);
     const data = await res.json().catch(() => ({}));
     if (!res.ok || data.error) {
-      const err = new Error(data.error || `Request failed (${res.status})`);
+      const err = new Error(data.error || t('common.requestFailed', { status: res.status }));
       err.status = res.status;
       throw err;
     }

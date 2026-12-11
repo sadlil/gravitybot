@@ -177,7 +177,7 @@ function jumpToNamedThread(rawName) {
       }
     }
   }
-  showToast(`No chat named #${rawName}`);
+  showToast(t('toast.noChatNamed', { name: rawName }));
 }
 
 function applyTheme() {
@@ -439,12 +439,12 @@ async function poll({ force = false } = {}) {
     const wasDisconnected = pollFailures >= 3;
     pollFailures = 0;
     if (wasDisconnected) {
-      showToast('Reconnected to GravityBot Studio');
+      showToast(t('toast.reconnected'));
       connectLiveEvents(true);
     }
     if (v?.agentApiHealth && v.agentApiHealth.ok === false && !lsDegradedNotified) {
       lsDegradedNotified = true;
-      showToast(v.agentApiHealth.lastError || 'Antigravity connection interrupted — retrying');
+      showToast(v.agentApiHealth.lastError || t('toast.connInterrupted'));
     } else if (v?.agentApiHealth?.ok) {
       lsDegradedNotified = false;
     }
@@ -468,10 +468,10 @@ async function poll({ force = false } = {}) {
         // ignore storage errors
       }
       if (pollFailures === 1 || pollFailures % 6 === 0) {
-        showToast('Studio session refreshed — reload pane to reconnect');
+        showToast(t('toast.sessionRefreshed'));
       }
     } else if (pollFailures === 3) {
-      showToast('Reconnecting to GravityBot Studio…');
+      showToast(t('toast.reconnecting'));
     }
   } finally {
     pollBusy = false;
@@ -653,7 +653,7 @@ function bindEvents() {
       } else if (chatAct === 'toggle-pin') {
         const ep = cur.type === 'group' ? '/api/groups/upsert' : '/api/bots/upsert';
         api(ep, { id: cur.item.id, pinned: !cur.item.pinned }).then(() =>
-          showToast(cur.item.pinned ? 'Unpinned' : 'Pinned to top')
+          showToast(cur.item.pinned ? tr('toast.unpinned') : tr('toast.pinned'))
         );
       } else if (chatAct === 'open-computer' && owner) {
         ui.drawerOpen = true;
@@ -677,15 +677,15 @@ function bindEvents() {
       } else if (chatAct === 'rename-topic' && cur.type === 'subthread' && owner) {
         openSubthreadDlg({ botId: owner.id, subthreadId: cur.item.id });
       } else if (chatAct === 'delete-topic' && cur.type === 'subthread' && owner) {
-        confirmAction(`Delete "${cur.item.title}"?`, 'Removes this topic. Your main chat stays safe.', () =>
+        confirmAction(tr('confirm.deleteNamed', { name: cur.item.title }), tr('confirm.deleteTopicShortMsg'), () =>
           api('/api/subthreads/delete', { subthreadId: cur.item.id }).then(() => selectThread(owner.id))
         );
       } else if (chatAct === 'clear-chat') {
         confirmAction(
-          'Clear messages?',
-          'Clears messages in this chat while keeping saved memory and schedules.',
-          () => api('/api/messages/clear', { threadId: cur.item.id }).then(() => showToast('Messages cleared')),
-          'Clear'
+          tr('confirm.clearMessagesTitle'),
+          tr('confirm.clearMessagesChatMsg'),
+          () => api('/api/messages/clear', { threadId: cur.item.id }).then(() => showToast(tr('toast.messagesCleared'))),
+          tr('confirm.clearBtn')
         );
       }
       return;
@@ -716,8 +716,8 @@ function bindEvents() {
           .then((res) =>
             showToast(
               res.computerOverride
-                ? `This chat works on ${friendlyComputerMode(res.computerOverride)}`
-                : 'Following Bot computer setting'
+                ? tr('toast.thisChatWorksOn', { mode: friendlyComputerMode(res.computerOverride) })
+                : tr('toast.followingBotComputer')
             )
           )
           .catch((err) => showToast(err.message));
@@ -729,7 +729,7 @@ function bindEvents() {
       const cur = getSelected();
       if (cur && cur.type !== 'group') {
         api('/api/computer/thread-override', { threadId: cur.item.id, mode: null })
-          .then(() => showToast('Following Bot computer setting'))
+          .then(() => showToast(tr('toast.followingBotComputer')))
           .catch((err) => showToast(err.message));
       }
       return;
@@ -750,7 +750,9 @@ function bindEvents() {
         closeStyledSelectMenu({ restoreFocus: true });
         const b = getActiveBot();
         if (b)
-          api('/api/bots/upsert', { id: b.id, model: pickModel || 'default' }).then(() => showToast('Model updated'));
+          api('/api/bots/upsert', { id: b.id, model: pickModel || 'default' }).then(() =>
+            showToast(tr('toast.modelUpdated'))
+          );
         return;
       }
       hidePopoverEl($('modelMenu'));
@@ -854,7 +856,7 @@ function bindEvents() {
         .then((res) => {
           closeDlg('dlgTemplates');
           selectThread(res.bot.id);
-          showToast(`Added ${res.bot.name}`);
+          showToast(tr('toast.addedItem', { name: res.bot.name }));
         })
         .catch((err) => showToast(err.message))
         .finally(() => {
@@ -866,7 +868,7 @@ function bindEvents() {
     if (undoBtn) {
       undoBtn.disabled = true;
       api('/api/receipts/undo', { receiptId: undoBtn.dataset.undoReceipt })
-        .then((res) => showToast(`Undid: ${res.receipt?.summary || 'change'}`))
+        .then((res) => showToast(tr('toast.undid', { summary: res.receipt?.summary || tr('toast.change') })))
         .catch((err) => {
           undoBtn.disabled = false;
           showToast(err.message);
@@ -883,7 +885,7 @@ function bindEvents() {
       return;
     }
     if (t.closest('[data-pkg-copy]') && ui.pkgDlg?.markdown) {
-      copyText(ui.pkgDlg.markdown, 'Copied');
+      copyText(ui.pkgDlg.markdown, tr('common.copied'));
       return;
     }
     if (t.closest('[data-pkg-download]') && ui.pkgDlg?.markdown) {
@@ -896,7 +898,7 @@ function bindEvents() {
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
-      showToast('Downloaded');
+      showToast(tr('toast.downloaded'));
       return;
     }
     if (t.closest('#btnPickPkgFile')) {
@@ -920,7 +922,7 @@ function bindEvents() {
         .then((res) => {
           closeDlg('dlgPackage');
           if (res.bots?.[0]) selectThread(res.bots[0].id);
-          showToast(`Imported ${res.bots?.length || 0} Bot(s)`);
+          showToast(tr('toast.importedBots', { count: res.bots?.length || 0 }));
         })
         .catch((err) => showToast(err.message));
       return;
@@ -942,10 +944,10 @@ function bindEvents() {
         .then(() =>
           showToast(
             apr.dataset.choice === 'deny'
-              ? 'Not allowed'
+              ? tr('card.approval.notAllowed')
               : apr.dataset.choice === 'always'
-                ? 'Always allowed'
-                : 'Allowed once'
+                ? tr('card.approval.alwaysAllowed')
+                : tr('toast.allowedOnce')
           )
         )
         .catch((err) => showToast(err.message));
@@ -970,7 +972,7 @@ function bindEvents() {
       resolveTko.disabled = true;
       const tkoStatus = resolveTko.dataset.tkoStatus || 'completed';
       api('/api/takeovers/resolve', { takeoverId: resolveTko.dataset.resolveTko, status: tkoStatus })
-        .then(() => showToast(tkoStatus === 'dismissed' ? 'Dismissed' : 'Resumed'))
+        .then(() => showToast(tkoStatus === 'dismissed' ? tr('card.takeover.dismissed') : tr('toast.resumed')))
         .catch((err) => {
           resolveTko.disabled = false;
           showToast(err.message);
@@ -993,7 +995,7 @@ function bindEvents() {
     if (ansQ) {
       ansQ.disabled = true;
       api('/api/questions/answer', { questionId: ansQ.dataset.answerQ, answer: ansQ.dataset.qVal })
-        .then(() => showToast('Reply sent'))
+        .then(() => showToast(tr('toast.replySent')))
         .catch((err) => {
           ansQ.disabled = false;
           showToast(err.message);
@@ -1034,7 +1036,7 @@ function bindEvents() {
       ui.skillSlug = useSkill.dataset.useSkill;
       renderComposerChips();
       $('composerInput')?.focus();
-      showToast('Skill ready to use');
+      showToast(tr('toast.skillReady'));
       return;
     }
     const cpyMsg = t.closest('[data-copy-msg]');
@@ -1047,14 +1049,14 @@ function bindEvents() {
     if (delMsg) {
       const cur = getSelected();
       if (cur)
-        confirmAction('Delete message?', 'Removes this message from the chat.', () =>
+        confirmAction(tr('confirm.deleteMessageTitle'), tr('confirm.deleteMessageMsg'), () =>
           api('/api/messages/delete', { threadId: cur.item.id, messageId: delMsg.dataset.delMsg })
         );
       return;
     }
     const cpyCode = t.closest('[data-copy-code]');
     if (cpyCode) {
-      copyText(cpyCode.closest('.gb-mermaid-card, pre')?.querySelector('code')?.textContent || '', 'Code copied');
+      copyText(cpyCode.closest('.gb-mermaid-card, pre')?.querySelector('code')?.textContent || '', tr('toast.codeCopied'));
       return;
     }
     const cpyVal = t.closest('[data-copy-val]');
@@ -1068,16 +1070,16 @@ function bindEvents() {
     if (pInstall) {
       const catalogId = pInstall.dataset.pluginInstall;
       pInstall.disabled = true;
-      pInstall.textContent = 'Adding…';
+      pInstall.textContent = tr('toast.adding');
       api('/api/plugins/install', { catalogId })
         .then((res) => {
           ui.lastTranscriptSig = '';
           renderTranscript();
-          showToast(`Added ${res.info?.displayName || 'plugin'}`);
+          showToast(tr('toast.addedItem', { name: res.info?.displayName || 'plugin' }));
         })
         .catch((err) => {
           pInstall.disabled = false;
-          pInstall.textContent = 'Add';
+          pInstall.textContent = tr('common.add');
           showToast(err.message);
         });
       return;
@@ -1086,16 +1088,16 @@ function bindEvents() {
     if (pEnable) {
       const name = pEnable.dataset.pluginEnable;
       pEnable.disabled = true;
-      pEnable.textContent = 'Enabling…';
+      pEnable.textContent = tr('toast.enabling');
       api('/api/plugins/enable', { name })
         .then(() => {
           ui.lastTranscriptSig = '';
           renderTranscript();
-          showToast(`Enabled ${name}`);
+          showToast(tr('toast.enabledItem', { name }));
         })
         .catch((err) => {
           pEnable.disabled = false;
-          pEnable.textContent = 'Enable';
+          pEnable.textContent = tr('common.enable');
           showToast(err.message);
         });
       return;
@@ -1110,17 +1112,17 @@ function bindEvents() {
       const id = connEnable.dataset.connId || '';
       const kind = connEnable.dataset.connKind || '';
       connEnable.disabled = true;
-      connEnable.textContent = 'Enabling…';
+      connEnable.textContent = tr('toast.enabling');
       api('/api/connectors/toggle', { id, kind, name, enabled: true })
         .then((res) => {
           if (snapshot && Array.isArray(res?.connectors)) snapshot.connectors = res.connectors;
           renderConnectorsBadge();
           renderConnectorsMenu();
-          showToast(`Enabled ${name}`);
+          showToast(tr('toast.enabledItem', { name }));
         })
         .catch((err) => {
           connEnable.disabled = false;
-          connEnable.textContent = 'Enable';
+          connEnable.textContent = tr('common.enable');
           showToast(err.message);
         });
       return;
@@ -1128,9 +1130,9 @@ function bindEvents() {
     if (t.closest('[data-plugin-auth]')) {
       if (window.sidecar?.auth?.requestCredentialRefresh) {
         window.sidecar.auth.requestCredentialRefresh();
-        showToast('Opened Plugins sign-in');
+        showToast(tr('toast.openedPluginsSignIn'));
       } else {
-        showToast('Open Plugins Manager in Antigravity to sign in');
+        showToast(tr('toast.openPluginsManager'));
       }
       return;
     }
@@ -1144,7 +1146,7 @@ function bindEvents() {
       if (window.sidecar?.ui?.toggleAuxPane) {
         window.sidecar.ui.toggleAuxPane({ tabType: 'sidecar', sidecarId, path: pathPart, uri });
       } else {
-        copyText(uri, 'Plugin link copied');
+        copyText(uri, tr('toast.pluginLinkCopied'));
       }
       return;
     }
@@ -1154,7 +1156,7 @@ function bindEvents() {
       if (window.sidecar?.ui?.toggleConversation) {
         window.sidecar.ui.toggleConversation(convId);
       } else {
-        copyText(`conversation://${convId}`, 'Conversation link copied');
+        copyText(`conversation://${convId}`, tr('toast.convLinkCopied'));
       }
       return;
     }
@@ -1222,7 +1224,7 @@ function bindEvents() {
       const b = activeBot();
       if (b)
         api('/api/bots/restore-revision', { botId: b.id, revisionId: restRev.dataset.restoreRev })
-          .then(() => showToast('Restored previous version'))
+          .then(() => showToast(tr('toast.restoredVersion')))
           .catch((err) => showToast(err.message));
       return;
     }
@@ -1231,7 +1233,7 @@ function bindEvents() {
       const b = activeBot();
       if (b)
         api('/api/memories/confirm', { botId: b.id, memoryId: confMem.dataset.confirmMem }).then(() =>
-          showToast('Saved to memory')
+          showToast(tr('toast.savedToMemory'))
         );
       return;
     }
@@ -1240,14 +1242,14 @@ function bindEvents() {
       const b = activeBot();
       if (b)
         api('/api/memories/revert', { botId: b.id, journalId: revMj.dataset.revertMj }).then(() =>
-          showToast('Undid memory change')
+          showToast(tr('toast.undidMemoryChange'))
         );
       return;
     }
     const delSecMem = t.closest('[data-del-secmem]');
     if (delSecMem) {
       api('/api/section-memory/delete', { sectionId: delSecMem.dataset.secId, id: delSecMem.dataset.delSecmem }).then(
-        () => showToast('Removed note')
+        () => showToast(tr('toast.removedNote'))
       );
       return;
     }
@@ -1257,7 +1259,7 @@ function bindEvents() {
         api('/api/bots/dream', { botId: b.id }).then((res) => {
           const mc = res.dream?.candidateMemories?.length || 0;
           const ic = res.dream?.suggestedIdeas?.length || 0;
-          showToast(mc || ic ? `Found ${mc} note(s) & ${ic} idea(s)` : 'All caught up');
+          showToast(mc || ic ? tr('toast.foundNotesIdeas', { notes: mc, ideas: ic }) : tr('toast.allCaughtUp'));
         });
       }
       return;
@@ -1266,7 +1268,9 @@ function bindEvents() {
       const b = activeBot();
       if (b)
         api('/api/memories/tidy', { botId: b.id }).then((res) =>
-          showToast(res.tidy?.archivedDelta ? `Cleaned up ${res.tidy.archivedDelta} note(s)` : 'Already tidy')
+          showToast(
+            res.tidy?.archivedDelta ? tr('toast.cleanedUpNotes', { count: res.tidy.archivedDelta }) : tr('toast.alreadyTidy')
+          )
         );
       return;
     }
@@ -1301,7 +1305,7 @@ function bindEvents() {
       if (b)
         api('/api/bots/clone', { botId: b.id }).then((res) => {
           selectThread(res.bot.id);
-          showToast(`Duplicated ${res.bot.name}`);
+          showToast(tr('toast.duplicatedBot', { name: res.bot.name }));
         });
       return;
     }
@@ -1446,7 +1450,7 @@ function bindEvents() {
       const b = activeBot();
       if (b)
         api('/api/memories/delete', { botId: b.id, memoryId: delMem.dataset.delMem }).then(() =>
-          showToast('Forgotten')
+          showToast(tr('toast.forgotten'))
         );
       return;
     }
@@ -1622,7 +1626,7 @@ function bindEvents() {
       const b = activeBot();
       if (b)
         api('/api/computer/configure', { botId: b.id, grantHostConsent: true })
-          .then(() => showToast(`Allowed ${b.name} on This Mac`))
+          .then(() => showToast(tr('toast.allowedHost', { name: b.name })))
           .catch((err) => showToast(err.message));
       return;
     }
@@ -1630,7 +1634,7 @@ function bindEvents() {
       const b = activeBot();
       if (b)
         api('/api/computer/configure', { botId: b.id, grantHostConsent: false })
-          .then(() => showToast('Revoked This Mac consent'))
+          .then(() => showToast(tr('toast.revokedHost')))
           .catch((err) => showToast(err.message));
       return;
     }
@@ -1640,7 +1644,7 @@ function bindEvents() {
       if (b) {
         const nextPaths = (b.computer?.allowedPaths || []).filter((p) => p !== rmHostPath.dataset.rmHostPath);
         api('/api/computer/configure', { botId: b.id, allowedPaths: nextPaths })
-          .then(() => showToast('Removed folder'))
+          .then(() => showToast(tr('toast.removedFolder')))
           .catch((err) => showToast(err.message));
       }
       return;
@@ -1653,7 +1657,7 @@ function bindEvents() {
         api('/api/computer/configure', { botId: b.id, mountedDirs: nextMounts })
           .then(() => {
             renderDrawer(true);
-            showToast('Unmounted folder');
+            showToast(tr('toast.unmountedFolder'));
           })
           .catch((err) => showToast(err.message));
       }
@@ -1670,7 +1674,7 @@ function bindEvents() {
         api('/api/computer/configure', { botId: b.id, mountedDirs: nextMounts })
           .then(() => {
             renderDrawer(true);
-            showToast('Updated mount access');
+            showToast(tr('toast.updatedMountAccess'));
           })
           .catch((err) => showToast(err.message));
       }
@@ -1682,18 +1686,18 @@ function bindEvents() {
         const btn = $('btnCaptureHostScreen');
         if (btn) {
           btn.disabled = true;
-          btn.textContent = 'Capturing…';
+          btn.textContent = tr('toast.capturing');
         }
         api('/api/computer/capture-screen', { botId: b.id })
           .then(() => {
             ui.compFrameIdx = null;
-            showToast('Captured preview');
+            showToast(tr('toast.capturedPreview'));
           })
           .catch((err) => showToast(err.message))
           .finally(() => {
             if (btn) {
               btn.disabled = false;
-              btn.textContent = 'Capture';
+              btn.textContent = tr('toast.capture');
             }
           });
       }
@@ -1753,7 +1757,7 @@ function bindEvents() {
         api('/api/computer/stage-browser', { botId: b.id, scope, path: cStage.dataset.compStage })
           .then((res) => {
             ensureComputerFilesLoaded(b, true);
-            showToast(`Staged ${res.filename} for Browser upload`);
+            showToast(tr('toast.stagedUpload', { name: res.filename }));
           })
           .catch((err) => showToast(err.message));
       }
@@ -1766,7 +1770,9 @@ function bindEvents() {
       const toScope = scope === 'bot' ? 'shared' : 'bot';
       if (b) {
         api('/api/computer/copy', { botId: b.id, fromScope: scope, fromPath: cShare.dataset.compShare, toScope })
-          .then(() => showToast(toScope === 'shared' ? 'Copied to Team Shared' : `Copied to ${b.name}'s files`))
+          .then(() =>
+            showToast(toScope === 'shared' ? tr('toast.copiedToShared') : tr('toast.copiedToBotFiles', { name: b.name }))
+          )
           .catch((err) => showToast(err.message));
       }
       return;
@@ -1777,11 +1783,11 @@ function bindEvents() {
       const scope = ui.compScope === 'shared' ? 'shared' : 'bot';
       const rel = cDel.dataset.compDel;
       if (b && rel) {
-        confirmAction(`Delete "${rel.split('/').pop()}"?`, 'Removes this file from the drive.', () =>
+        confirmAction(tr('confirm.deleteNamed', { name: rel.split('/').pop() }), tr('confirm.deleteFileMsg'), () =>
           api('/api/computer/delete', { botId: b.id, scope, path: rel }).then(() => {
             if (ui.compPreview?.relPath === rel) ui.compPreview = null;
             ensureComputerFilesLoaded(b, true);
-            showToast('File deleted');
+            showToast(tr('toast.fileDeleted'));
           })
         );
       }
@@ -1791,10 +1797,10 @@ function bindEvents() {
       const b = activeBot();
       if (b) {
         confirmAction(
-          'Start a fresh chat?',
-          'Clears conversation history while keeping saved memories and schedules.',
-          () => api('/api/bots/reset', { botId: b.id }).then(() => showToast('Fresh chat started')),
-          'Reset'
+          tr('confirm.resetBotSimpleTitle'),
+          tr('confirm.resetBotSimpleMsg'),
+          () => api('/api/bots/reset', { botId: b.id }).then(() => showToast(tr('toast.freshChatStarted'))),
+          tr('confirm.resetBtn')
         );
       }
       return;
@@ -1802,7 +1808,7 @@ function bindEvents() {
     if (t.closest('#btnDeleteBot')) {
       const b = activeBot();
       if (b)
-        confirmAction(`Delete ${b.name}?`, 'Erases its chat, memory, and schedules.', () => {
+        confirmAction(tr('confirm.deleteBotTitle', { name: b.name }), tr('confirm.deleteBotShortMsg'), () => {
           ui.drawerOpen = false;
           return api('/api/bots/delete', { botId: b.id });
         });
@@ -1811,7 +1817,7 @@ function bindEvents() {
     if (t.closest('#btnDelGroup')) {
       const cur = getSelected();
       if (cur?.type === 'group')
-        confirmAction(`Delete "${cur.item.name}"?`, 'Your Bots stay untouched.', () => {
+        confirmAction(tr('confirm.deleteNamed', { name: cur.item.name }), tr('confirm.deleteGroupMsg'), () => {
           ui.drawerOpen = false;
           return api('/api/groups/delete', { groupId: cur.item.id });
         });
@@ -1842,7 +1848,7 @@ function bindEvents() {
         const curPaused = cur.item.pausedBotIds || [];
         const nextPaused = curPaused.includes(bid) ? curPaused.filter((x) => x !== bid) : [...curPaused, bid];
         api('/api/groups/upsert', { id: cur.item.id, pausedBotIds: nextPaused }).then(() =>
-          showToast(nextPaused.includes(bid) ? 'Paused in this group' : 'Resumed in this group')
+          showToast(nextPaused.includes(bid) ? tr('toast.pausedInGroup') : tr('toast.resumedInGroup'))
         );
       }
       return;
@@ -1922,28 +1928,34 @@ function bindEvents() {
     const rtTest = t.closest('[data-rt-test]');
     if (rtTest) {
       rtTest.disabled = true;
-      rtTest.textContent = 'Running…';
+      rtTest.textContent = tr('toast.runningEllipsis');
       api('/api/routines/test', { routineId: rtTest.dataset.rtTest })
-        .then(() => showToast('Started'))
+        .then(() => showToast(tr('toast.started')))
         .finally(() => {
           rtTest.disabled = false;
-          rtTest.textContent = 'Run now';
+          rtTest.textContent = tr('dlg.routine.runNow');
         });
       return;
     }
     const rtRotate = t.closest('[data-rt-rotate]');
     if (rtRotate) {
-      api('/api/routines/rotate-key', { routineId: rtRotate.dataset.rtRotate }).then(() => showToast('Key rotated'));
+      api('/api/routines/rotate-key', { routineId: rtRotate.dataset.rtRotate }).then(() =>
+        showToast(tr('toast.keyRotated'))
+      );
       return;
     }
     const rtDel = t.closest('[data-rt-del]');
     if (rtDel) {
       const rid = rtDel.dataset.rtDel;
       const rt = (snapshot?.routines || []).find((x) => x.id === rid);
-      confirmAction(`Delete "${rt?.name || 'schedule'}"?`, 'Removes this schedule and its history.', () => {
-        closeDlg('dlgRoutine');
-        return api('/api/routines/delete', { routineId: rid }).then(() => showToast('Schedule deleted'));
-      });
+      confirmAction(
+        tr('confirm.deleteNamed', { name: rt?.name || tr('dlg.routine.title') }),
+        tr('confirm.deleteScheduleMsg'),
+        () => {
+          closeDlg('dlgRoutine');
+          return api('/api/routines/delete', { routineId: rid }).then(() => showToast(tr('toast.scheduleDeleted')));
+        }
+      );
       return;
     }
 
@@ -2011,7 +2023,7 @@ function bindEvents() {
     const cur = getSelected();
     if (!cur) return;
     api('/api/chat/stop', { threadId: cur.item.id })
-      .then(() => showToast('Stopped'))
+      .then(() => showToast(t('toast.stopped')))
       .catch((err) => showToast(err.message));
   });
   $('btnMobileBack').addEventListener('click', () => {
@@ -2233,7 +2245,7 @@ function bindEvents() {
         .filter((id) => id && id !== data.id);
       existing.push(data.id);
       api('/api/threads/reorder', { draggedId: data.id, pinned: true, orderedIds: existing })
-        .then(() => showToast('Pinned to top'))
+        .then(() => showToast(t('toast.pinned')))
         .catch((err) => showToast(err.message));
       return;
     }
@@ -2249,7 +2261,7 @@ function bindEvents() {
       api('/api/threads/reorder', { draggedId: data.id, pinned: false, sectionId: targetSecId, orderedIds: existing })
         .then(() => {
           const sec = targetSecId ? getSection(targetSecId) : null;
-          showToast(sec ? `Moved to ${sec.name}` : 'Moved to Bots');
+          showToast(sec ? t('toast.movedToSection', { name: sec.name }) : t('toast.movedToBots'));
         })
         .catch((err) => showToast(err.message));
     }
@@ -2319,7 +2331,9 @@ function bindEvents() {
         const res = await api('/api/bots/upsert', payload);
         closeDlg('dlgBot');
         if (!ui.botDlg.id) selectThread(res.bot.id);
-        showToast(ui.botDlg.id ? `Updated ${res.bot.name}` : `Created ${res.bot.name}`);
+        showToast(
+          ui.botDlg.id ? t('toast.updatedName', { name: res.bot.name }) : t('toast.createdName', { name: res.bot.name })
+        );
       } catch (err) {
         showToast(err.message);
       }
@@ -2332,7 +2346,7 @@ function bindEvents() {
         api('/api/memories/upsert', { botId: owner.id, content: val, category: 'preference' })
           .then(() => {
             if ($('newBotMemInput')) $('newBotMemInput').value = '';
-            showToast('Saved to memory');
+            showToast(t('toast.savedToMemory'));
           })
           .catch((err) => showToast(err.message));
       }
@@ -2344,14 +2358,14 @@ function bindEvents() {
         api('/api/section-memory/upsert', { sectionId: secId, content: val, category: 'convention' })
           .then(() => {
             if ($('newSecMemInput')) $('newSecMemInput').value = '';
-            showToast('Section note saved');
+            showToast(t('toast.sectionNoteSaved'));
           })
           .catch((err) => showToast(err.message));
       }
     } else if (f.id === 'formEveryBotRules') {
       e.preventDefault();
       api('/api/settings/update', { everyBotRules: $('txtEveryBotRules')?.value ?? '' })
-        .then(() => showToast('Guidelines saved'))
+        .then(() => showToast(t('toast.guidelinesSaved')))
         .catch((err) => showToast(err.message));
     } else if (f.id === 'formAddSharedMem') {
       e.preventDefault();
@@ -2360,7 +2374,7 @@ function bindEvents() {
         api('/api/shared-memory/upsert', { key: val.slice(0, 32), content: val, category: 'preference' })
           .then(() => {
             if ($('newSharedMemInput')) $('newSharedMemInput').value = '';
-            showToast('Shared note saved');
+            showToast(t('toast.sharedNoteSaved'));
           })
           .catch((err) => showToast(err.message));
       }
@@ -2378,7 +2392,11 @@ function bindEvents() {
         const res = await api('/api/sections/upsert', payload);
         const cb = ui.sectionDlg.onSaved;
         closeDlg('dlgSection');
-        showToast(ui.sectionDlg.id ? `Updated ${res.section.name}` : `Created section ${res.section.name}`);
+        showToast(
+          ui.sectionDlg.id
+            ? t('toast.updatedName', { name: res.section.name })
+            : t('toast.createdSection', { name: res.section.name })
+        );
         if (cb) await cb(res.section);
       } catch (err) {
         showToast(err.message);
@@ -2391,12 +2409,12 @@ function bindEvents() {
         if (ui.subthreadDlg.subthreadId) {
           await api('/api/subthreads/rename', { subthreadId: ui.subthreadDlg.subthreadId, title });
           closeDlg('dlgSubthread');
-          showToast('Topic renamed');
+          showToast(t('toast.topicRenamed'));
         } else {
           const res = await api('/api/subthreads/create', { botId: ui.subthreadDlg.botId, title, kind: 'topic' });
           closeDlg('dlgSubthread');
           selectThread(res.subthread.id);
-          showToast(`Started "${res.subthread.title}"`);
+          showToast(t('toast.topicStarted', { title: res.subthread.title }));
         }
       } catch (err) {
         showToast(err.message);
@@ -2406,7 +2424,7 @@ function bindEvents() {
       const cur = getSelected();
       if (cur?.type === 'group') {
         api('/api/groups/upsert', { id: cur.item.id, instructions: $('drawerGroupBulletin')?.value ?? '' })
-          .then(() => showToast('Group notes saved'))
+          .then(() => showToast(t('toast.groupNotesSaved')))
           .catch((err) => showToast(err.message));
       }
     } else if (f.dataset?.qForm) {
@@ -2420,7 +2438,7 @@ function bindEvents() {
         }
         api('/api/questions/answer', { questionId: f.dataset.qForm, answer: val })
           .then(() => {
-            showToast('Reply sent');
+            showToast(t('toast.replySent'));
             renderTranscript(true);
           })
           .catch((err) => {
@@ -2477,7 +2495,11 @@ function bindEvents() {
         ui.routineEditor = null;
         ui.activeRoutineId = res.routine.id;
         renderRoutineDlg();
-        showToast(ed.id ? `Updated "${res.routine.name}"` : `Scheduled "${res.routine.name}"`);
+        showToast(
+          ed.id
+            ? t('toast.updatedQuoted', { name: res.routine.name })
+            : t('toast.scheduledName', { name: res.routine.name })
+        );
       } catch (err) {
         showToast(err.message);
       }
@@ -2488,7 +2510,7 @@ function bindEvents() {
       api('/api/rules/upsert', { description: desc, action: $('newRuleAction').value })
         .then(() => {
           $('newRuleDesc').value = '';
-          showToast('Safety rule saved');
+          showToast(t('toast.safetyRuleSaved'));
         })
         .catch((err) => showToast(err.message));
     } else if (f.id === 'formCompMountDir') {
@@ -2504,7 +2526,7 @@ function bindEvents() {
           .then(() => {
             if ($('compMountPathInput')) $('compMountPathInput').value = '';
             renderDrawer(true);
-            showToast('Mounted folder');
+            showToast(t('toast.mountedFolder'));
           })
           .catch((err) => showToast(err.message));
       }
@@ -2518,7 +2540,7 @@ function bindEvents() {
         api('/api/computer/configure', { botId: b.id, allowedPaths: nextPaths })
           .then(() => {
             if ($('compHostPathInput')) $('compHostPathInput').value = '';
-            showToast('Approved folder added');
+            showToast(t('toast.approvedFolderAdded'));
           })
           .catch((err) => showToast(err.message));
       }
@@ -2529,7 +2551,9 @@ function bindEvents() {
       const target = $('compContainerInput')?.value.trim() ?? '';
       if (b) {
         api('/api/computer/configure', { botId: b.id, containerTarget: target || null })
-          .then(() => showToast(target ? `Saved container target "${target}"` : 'Cleared container target'))
+          .then(() =>
+            showToast(target ? t('toast.savedContainerTarget', { target }) : t('toast.clearedContainerTarget'))
+          )
           .catch((err) => showToast(err.message));
       }
     } else if (f.id === 'formCompWinUrl' && ui.compWinBotId) {
@@ -2631,7 +2655,7 @@ function bindEvents() {
         api('/api/computer/configure', { botId: b.id, mode: el.value })
           .then((res) => {
             ensureComputerFilesLoaded(b, true);
-            showToast(`Computer: ${friendlyComputerMode(res.computer?.mode)}`);
+            showToast(t('toast.computerMode', { mode: friendlyComputerMode(res.computer?.mode) }));
           })
           .catch((err) => showToast(err.message));
       }
@@ -2649,7 +2673,7 @@ function bindEvents() {
             .then(() => {
               el.value = '';
               ensureComputerFilesLoaded(b, true);
-              showToast(`Uploaded ${file.name}`);
+              showToast(t('toast.uploadedFile', { name: file.name }));
             })
             .catch((err) => showToast(err.message));
         };
@@ -2663,7 +2687,7 @@ function bindEvents() {
           ? Array.from(new Set([...(b.skills || []), slug]))
           : (b.skills || []).filter((s) => s !== slug);
         api('/api/bots/upsert', { id: b.id, skills: nextSkills }).then(() =>
-          showToast(el.checked ? 'Skill enabled' : 'Skill disabled')
+          showToast(el.checked ? t('toast.skillEnabled') : t('toast.skillDisabled'))
         );
       }
     } else if (el.id === 'drawerGroupName') {
@@ -2679,7 +2703,9 @@ function bindEvents() {
     } else if (el.id === 'drawerGroupMode') {
       const cur = getSelected();
       if (cur?.type === 'group')
-        api('/api/groups/upsert', { id: cur.item.id, responderMode: el.value }).then(() => showToast('Updated'));
+        api('/api/groups/upsert', { id: cur.item.id, responderMode: el.value }).then(() =>
+          showToast(t('toast.updated'))
+        );
     } else if (el.id === 'drawerGroupLead') {
       const cur = getSelected();
       if (cur?.type === 'group') api('/api/groups/upsert', { id: cur.item.id, leadBotId: el.value });
@@ -3376,7 +3402,7 @@ $('formAuthUnlock')?.addEventListener('submit', async (ev) => {
   const errEl = $('authGateError');
   const token = String(input?.value || '').trim();
   if (!token) {
-    showAuthGate('Access token is required.');
+    showAuthGate(t('auth.errRequired'));
     return;
   }
   if (errEl) {
@@ -3393,12 +3419,12 @@ $('formAuthUnlock')?.addEventListener('submit', async (ev) => {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || data.error) {
-      showAuthGate(data.error || 'Invalid access token.');
+      showAuthGate(data.error || t('auth.errInvalid'));
       return;
     }
     window.location.reload();
   } catch (err) {
-    showAuthGate(err?.message || 'Could not reach GravityBot Studio.');
+    showAuthGate(err?.message || t('auth.errUnreachable'));
   } finally {
     if (btn) btn.disabled = false;
   }

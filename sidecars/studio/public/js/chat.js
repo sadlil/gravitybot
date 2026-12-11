@@ -1,11 +1,13 @@
 // Centered Floating Header Pill, Soft Message Cards, Inline Approval & Question Cards, Find-in-Chat, Capsule Composer.
 
-const JOB_OPTIONS = [
-  { key: 'A', label: 'Work & projects', prompt: 'Mostly help me with work & projects.' },
-  { key: 'B', label: 'Writing & research', prompt: 'Mostly help me with writing & research.' },
-  { key: 'C', label: 'Coding & reviews', prompt: 'Mostly help me with coding & reviews.' },
-  { key: 'D', label: 'Life admin & follow-ups', prompt: 'Mostly help me with life admin & follow-ups.' }
-];
+function getJobOptions() {
+  return [
+    { key: 'A', label: t('starter.work.label'), prompt: t('starter.work.prompt') },
+    { key: 'B', label: t('starter.writing.label'), prompt: t('starter.writing.prompt') },
+    { key: 'C', label: t('starter.coding.label'), prompt: t('starter.coding.prompt') },
+    { key: 'D', label: t('starter.life.label'), prompt: t('starter.life.prompt') }
+  ];
+}
 
 const MODEL_EFFORT_ORDER = { low: 1, medium: 2, med: 2, high: 3, xhigh: 4, max: 5 };
 const MODEL_EFFORT_SHORT = { low: 'Low', medium: 'Med', high: 'High', xhigh: 'XHigh', max: 'Max' };
@@ -21,7 +23,7 @@ function getDefaultModelLabel() {
 }
 
 function friendlyModelLabel(modelId) {
-  if (!modelId || modelId === 'default' || modelId === 'auto') return 'Default';
+  if (!modelId || modelId === 'default' || modelId === 'auto') return mdT('common.default', 'Default');
   const found = getAvailableModels().find((m) => m.id === modelId);
   return found ? found.label : modelId;
 }
@@ -74,9 +76,9 @@ function renderGroupedModelMenuHtml(activeId) {
     </button>
   `;
 
-  const parts = [renderFlatOpt('default', 'Default', getDefaultModelLabel())];
+  const parts = [renderFlatOpt('default', t('common.default'), getDefaultModelLabel())];
   if (groups.length) {
-    parts.push('<div class="gb-menu-sep"></div><div class="gb-menu-heading">Antigravity models</div>');
+    parts.push(`<div class="gb-menu-sep"></div><div class="gb-menu-heading">${esc(t('model.heading'))}</div>`);
     for (const grp of groups) {
       if (grp.variants.length > 1) {
         const isGroupActive = grp.variants.some((v) => v.id === activeId);
@@ -84,7 +86,7 @@ function renderGroupedModelMenuHtml(activeId) {
         parts.push(`
           <div class="gb-model-group-row ${isGroupActive ? 'active' : ''}">
             <button type="button" class="gb-model-group-name" data-pick-model="${esc(defaultVariant.id)}" title="${esc(defaultVariant.label)}">${esc(grp.base)}</button>
-            <div class="gb-effort-pills" role="group" aria-label="${esc(grp.base)} options">
+            <div class="gb-effort-pills" role="group" aria-label="${esc(t('model.optionsAria', { name: grp.base }))}">
               ${grp.variants
                 .map(
                   (v) =>
@@ -104,7 +106,7 @@ function renderGroupedModelMenuHtml(activeId) {
   }
   if (activeId && activeId !== 'default' && !models.some((m) => m.id === activeId)) {
     parts.push('<div class="gb-menu-sep"></div>');
-    parts.push(renderFlatOpt(activeId, activeId, 'Current setting'));
+    parts.push(renderFlatOpt(activeId, activeId, t('model.currentSetting')));
   }
 
   return parts.join('');
@@ -118,21 +120,16 @@ function getEffectiveModelForThread(cur = getSelected()) {
   return !b?.model || b.model === 'auto' ? 'default' : b.model;
 }
 
-const SIMPLE_COMPUTER_CHOICES = [
-  { id: 'off', label: 'Off' },
-  { id: 'workspace', label: 'Bot Computer' }
-];
-
-const COMPUTER_MODE_NAMES = {
-  off: 'Off',
-  browser: 'Bot Computer',
-  workspace: 'Bot Computer',
-  host: 'Bot Computer',
-  container: 'Bot Computer'
-};
+function getSimpleComputerChoices() {
+  return [
+    { id: 'off', label: mdT('computer.mode.off', 'Off') },
+    { id: 'workspace', label: mdT('computer.mode.botComputer', 'Bot Computer') }
+  ];
+}
 
 function friendlyComputerMode(mode) {
-  return COMPUTER_MODE_NAMES[mode] || 'Bot Computer';
+  if (mode === 'off') return mdT('computer.mode.off', 'Off');
+  return mdT('computer.mode.botComputer', 'Bot Computer');
 }
 
 function renderChatMoreMenu(cur) {
@@ -218,7 +215,7 @@ function renderComposerToolsMenu(cur) {
     parts.push(
       `<button type="button" class="gb-menu-item ${!override ? 'active' : ''}" data-thread-comp="follow"><span class="gb-menu-label"><span>${esc(t('chat.tools.followBot', { name: ownerBot.name, mode: friendlyComputerMode(botMode) }))}</span></span>${!override ? iconSvg('check', 13) : ''}</button>`
     );
-    for (const choice of SIMPLE_COMPUTER_CHOICES) {
+    for (const choice of getSimpleComputerChoices()) {
       if (choice.id === botMode) continue;
       const disabled = botOff && choice.id !== 'off';
       parts.push(
@@ -277,7 +274,7 @@ function renderChatHead() {
     nameEl.textContent = item.name;
     const memberCount = (item.memberIds || []).length;
     if (memberCount > 0) {
-      roleEl.textContent = `· ${memberCount} Bot${memberCount === 1 ? '' : 's'}`;
+      roleEl.textContent = `· ${tPlural('plural.bot', memberCount)}`;
       roleEl.hidden = false;
     } else {
       roleEl.hidden = true;
@@ -297,31 +294,31 @@ function renderChatHead() {
     const compMode = ownerBot.computer?.mode || 'workspace';
     const threadWorking = isThreadWorkingNow(cur);
     if (pendingTko.length) {
-      statusEl.textContent = pendingTko[0].kind === 'payment' ? 'Payment needed' : 'Sign-in needed';
+      statusEl.textContent = pendingTko[0].kind === 'payment' ? t('status.paymentNeeded') : t('status.signInNeeded');
       statusEl.classList.add('attention');
       statusEl.hidden = false;
       if (headWatchBtn && compMode !== 'off') {
         headWatchBtn.dataset.watchComp = ownerBot.id;
-        headWatchBtn.innerHTML = `<span class="gb-comp-attn-dot"></span><span>Sign in</span>${iconSvg('expand', 10)}`;
+        headWatchBtn.innerHTML = `<span class="gb-comp-attn-dot"></span><span>${esc(t('common.signIn'))}</span>${iconSvg('expand', 10)}`;
         headWatchBtn.hidden = false;
       }
     } else if (pending) {
-      statusEl.textContent = 'Needs your OK';
+      statusEl.textContent = t('status.needsOk');
       statusEl.classList.add('attention');
       statusEl.hidden = false;
     } else if (threadWorking) {
-      statusEl.textContent = 'Working…';
+      statusEl.textContent = t('status.working');
       statusEl.classList.add('working');
       statusEl.hidden = false;
     }
   } else if (type === 'group') {
     const groupPendingApr = (snapshot?.approvals || []).some((a) => a.status === 'pending' && a.threadId === item.id);
     if (groupPendingApr) {
-      statusEl.textContent = 'Needs your OK';
+      statusEl.textContent = t('status.needsOk');
       statusEl.classList.add('attention');
       statusEl.hidden = false;
     } else if (isThreadWorkingNow(cur)) {
-      statusEl.textContent = 'Working…';
+      statusEl.textContent = t('status.working');
       statusEl.classList.add('working');
       statusEl.hidden = false;
     }
@@ -333,7 +330,7 @@ function renderChatHead() {
       : type === 'bot' && item.label
         ? `${item.name} · ${item.label}`
         : item.name;
-  $('composerInput').placeholder = `Message ${targetLabel}`;
+  $('composerInput').placeholder = t('chat.messageTarget', { target: targetLabel });
 
   const stopBtn = $('btnStopTurn');
   if (stopBtn) {
@@ -418,19 +415,22 @@ function renderComputerRunChip(bot, { activity = null, overrideMode = null, comp
     }
   }
   const subLine = pendingTko
-    ? cleanHost || pendingTko.title || 'Action needed in browser'
-    : cleanHost || latestStep?.label || bot.statusText || (lastCmd ? `$ ${lastCmd}` : 'Running task…');
+    ? cleanHost || pendingTko.title || mdT('chat.compChip.actionNeeded', 'Action needed in browser')
+    : cleanHost ||
+      latestStep?.label ||
+      bot.statusText ||
+      (lastCmd ? `$ ${lastCmd}` : mdT('chat.compChip.runningTask', 'Running task…'));
   const frameSrc = resolveComputerFrameUrl(bot);
   const isTerminal = !rawUrl && (latestStep?.kind === 'command' || (!frameSrc && Boolean(lastCmd)));
   const modeLabel = friendlyComputerMode(effectiveMode);
-  const ctaLabel = pendingTko ? 'Sign in' : 'Expand';
+  const ctaLabel = pendingTko ? mdT('common.signIn', 'Sign in') : mdT('chat.compChip.expand', 'Expand');
 
   return `
     <button
       type="button"
       class="gb-comp-chip ${compact ? 'is-compact' : ''} ${pendingTko ? 'is-attention' : ''}"
       data-watch-comp="${esc(bot.id)}"
-      aria-label="Expand ${esc(bot.name)}'s Computer (${esc(modeLabel)})"
+      aria-label="${esc(mdT('chat.compChip.expandAria', "Expand {name}'s Computer ({mode})", { name: bot.name, mode: modeLabel }))}"
     >
       <span class="gb-comp-chip-vp" aria-hidden="true">
         <span class="gb-comp-mini-fallback ${frameSrc ? 'has-frame' : ''}">
@@ -472,15 +472,20 @@ function renderActivityRow(m, { allowCompChip = true } = {}) {
   const isGroupAct = cur?.type === 'group' && Boolean(actBot);
   const label = working
     ? isGroupAct
-      ? `${actBot.name} is working…`
-      : 'Working…'
+      ? mdT('status.botWorking', '{name} is working…', { name: actBot.name })
+      : mdT('status.working', 'Working…')
     : failed
       ? isGroupAct
-        ? `${actBot.name} stopped`
-        : 'Stopped'
+        ? mdT('status.botStopped', '{name} stopped', { name: actBot.name })
+        : mdT('status.stopped', 'Stopped')
       : isGroupAct
-        ? `${actBot.name} · Done in ${durationText(act.startedAt || m.timestamp, act.finishedAt)}`
-        : `Done in ${durationText(act.startedAt || m.timestamp, act.finishedAt)}`;
+        ? mdT('status.botDoneIn', '{name} · Done in {duration}', {
+            name: actBot.name,
+            duration: durationText(act.startedAt || m.timestamp, act.finishedAt)
+          })
+        : mdT('status.doneIn', 'Done in {duration}', {
+            duration: durationText(act.startedAt || m.timestamp, act.finishedAt)
+          });
   const latest = steps.length ? steps[steps.length - 1].label : '';
   const showCompViewport = Boolean(
     allowCompChip &&
@@ -515,7 +520,7 @@ function renderActivityRow(m, { allowCompChip = true } = {}) {
                       return `<div class="gb-act-step">${iconSvg(sIcon, sIcon === 'dot' ? 9 : 11)}<span>${esc(s.label)}</span></div>`;
                     })
                     .join('')
-                : `<div class="gb-act-step"><span>${working ? 'Getting started…' : 'No steps recorded.'}</span></div>`
+                : `<div class="gb-act-step"><span>${esc(working ? mdT('status.gettingStarted', 'Getting started…') : mdT('status.noStepsRecorded', 'No steps recorded.'))}</span></div>`
             }</div>`
           : ''
       }
@@ -686,7 +691,7 @@ function renderQuestionCard(m) {
 }
 
 function renderErrorEventCard(m) {
-  const raw = String(m.text || 'Something went wrong.').trim();
+  const raw = String(m.text || t('chat.error.generic')).trim();
   const isRawCmd = /^Command failed:/i.test(raw);
   let summary = raw;
   let hasDetails = false;
@@ -695,8 +700,8 @@ function renderErrorEventCard(m) {
     summary = jsonErr
       ? jsonErr[1]
       : /ANTIGRAVITY_LS_ADDRESS/i.test(raw)
-        ? 'Antigravity connection unavailable — make sure GravityBot Studio is open.'
-        : 'Could not start Bot run.';
+        ? t('chat.error.lsUnavailable')
+        : t('chat.error.couldNotStart');
     hasDetails = true;
   } else if (raw.length > 150 || raw.includes('\n')) {
     const firstLine = raw.split(/\r?\n/).find((l) => l.trim()) || raw;
@@ -712,7 +717,7 @@ function renderErrorEventCard(m) {
       ${
         hasDetails
           ? `<details class="gb-error-details">
-              <summary>Details</summary>
+              <summary>${esc(t('common.details'))}</summary>
               <pre class="gb-error-raw">${esc(raw.slice(0, 1600))}${raw.length > 1600 ? '\n…' : ''}</pre>
             </details>`
           : ''
@@ -721,16 +726,16 @@ function renderErrorEventCard(m) {
   `;
 }
 
-function renderHandoffPeerLink(peerId, fallbackName = 'Teammate') {
+function renderHandoffPeerLink(peerId, fallbackName = t('chat.handoff.teammate')) {
   const peer = peerId ? getBot(peerId) : null;
-  const label = peer?.name || fallbackName || 'Teammate';
+  const label = peer?.name || fallbackName || t('chat.handoff.teammate');
   if (!peer) return `<span class="gb-handoff-bot-pill is-static">${esc(label)}</span>`;
   return `<button type="button" class="gb-handoff-bot-link" data-jump-thread="${esc(peer.id)}">${mascotSvg(peer.mascot, peer.color, 15)}<span>${esc(label)}</span></button>`;
 }
 
 function renderHandoffSummaryLine(direction, items) {
   const outgoing = direction === 'outgoing';
-  const verb = outgoing ? 'Message sent to' : 'Message received from';
+  const verb = outgoing ? t('chat.handoff.sentTo') : t('chat.handoff.receivedFrom');
   const dirIcon = outgoing ? iconSvg('sendOut', 11) : iconSvg('inboxIn', 11);
   const seen = new Set();
   const peers = [];
@@ -739,7 +744,7 @@ function renderHandoffSummaryLine(direction, items) {
     const key = peerId || m.id;
     if (seen.has(key)) continue;
     seen.add(key);
-    peers.push(renderHandoffPeerLink(peerId, peerId || 'Teammate'));
+    peers.push(renderHandoffPeerLink(peerId, peerId || t('chat.handoff.teammate')));
   }
   return `
     <div class="gb-handoff-row ${outgoing ? 'is-outgoing' : 'is-incoming'}">
@@ -769,27 +774,35 @@ function renderHandoffGroup(items) {
 function renderTaskLinkCard(m) {
   const status = m.taskStatus || 'running';
   const pillCls = status === 'completed' ? 'succeeded' : status === 'failed' ? 'failed' : 'running';
+  const statusLabel =
+    status === 'completed'
+      ? t('chat.task.status.completed')
+      : status === 'failed'
+        ? t('chat.task.status.failed')
+        : status === 'running'
+          ? t('chat.task.status.running')
+          : status;
   return `
     <div class="gb-receipt-card">
       <div class="gb-receipt-left">
         <span class="gb-receipt-icon">${iconSvg('layers', 12)}</span>
         <div class="gb-receipt-text">
           <div style="display:flex;align-items:center;gap:6px">
-            <span class="gb-receipt-summary">${esc(m.subthreadTitle || 'Background task')}</span>
-            <span class="gb-run-pill ${pillCls}">${esc(status)}</span>
+            <span class="gb-receipt-summary">${esc(m.subthreadTitle || t('chat.task.background'))}</span>
+            <span class="gb-run-pill ${pillCls}">${esc(statusLabel)}</span>
           </div>
           <span class="gb-receipt-detail">${esc(m.summary || m.text || '')}</span>
         </div>
       </div>
       <div class="gb-receipt-actions">
-        ${m.subthreadId ? `<button type="button" class="gb-btn gb-btn-sm" data-select-thread="${esc(m.subthreadId)}">Open →</button>` : ''}
+        ${m.subthreadId ? `<button type="button" class="gb-btn gb-btn-sm" data-select-thread="${esc(m.subthreadId)}">${esc(t('chat.task.open'))}</button>` : ''}
       </div>
     </div>
   `;
 }
 
 function renderStarterChips() {
-  const options = snapshot?.onboardingOptions?.length ? snapshot.onboardingOptions : JOB_OPTIONS;
+  const options = snapshot?.onboardingOptions?.length ? snapshot.onboardingOptions : getJobOptions();
   return `
     <div class="gb-chat-starter">
       <div class="gb-starter-pills">
@@ -842,13 +855,14 @@ function runFindInChat(step = 0) {
   ui.findMatches = matches;
   if (!matches.length) {
     ui.findIdx = 0;
-    if ($('chatFindCount')) $('chatFindCount').textContent = '0 of 0';
+    if ($('chatFindCount')) $('chatFindCount').textContent = t('chat.findCount', { current: 0, total: 0 });
     renderTranscript();
     return;
   }
   if (step !== 0) ui.findIdx = (ui.findIdx + step + matches.length) % matches.length;
   else if (ui.findIdx >= matches.length) ui.findIdx = 0;
-  if ($('chatFindCount')) $('chatFindCount').textContent = `${ui.findIdx + 1} of ${matches.length}`;
+  if ($('chatFindCount'))
+    $('chatFindCount').textContent = t('chat.findCount', { current: ui.findIdx + 1, total: matches.length });
   renderTranscript();
   const targetId = matches[ui.findIdx];
   $('transcriptInner')
@@ -917,6 +931,7 @@ function renderTranscript(forceScroll = false) {
   const anchor = ui.unreadAnchor?.threadId === item.id ? ui.unreadAnchor : null;
   const relBots = (type === 'group' ? (item.memberIds || []).map(getBot) : [ownerBot]).filter(Boolean);
   const sig = JSON.stringify([
+    typeof getLanguage === 'function' ? getLanguage() : 'en',
     item.id,
     msgs,
     aprSnap.map((a) => [a.id, a.status, a.decision, a.savedRuleId]),
@@ -991,7 +1006,7 @@ function renderTranscript(forceScroll = false) {
   for (let idx = 0; idx < msgs.length; idx++) {
     const m = msgs[idx];
     if (isSilentHandoffDoneActivity(m, idx)) continue;
-    if (idx === dividerIdx) html += `<div class="gb-unread-divider"><span>New messages</span></div>`;
+    if (idx === dividerIdx) html += `<div class="gb-unread-divider"><span>${esc(t('chat.newMessages'))}</span></div>`;
     const dk = m.timestamp ? new Date(m.timestamp).toDateString() : '';
     const newDay = Boolean(dk && dk !== lastDay);
     if (newDay) {
@@ -1078,17 +1093,17 @@ function renderTranscript(forceScroll = false) {
               ? `<div class="gb-reactions">${reactions
                   .map(
                     (em) =>
-                      `<button type="button" class="gb-react-pill" data-react-msg="${esc(m.id)}" data-emoji="${esc(em)}" aria-label="Toggle ${esc(em)} reaction">${esc(em)}</button>`
+                      `<button type="button" class="gb-react-pill" data-react-msg="${esc(m.id)}" data-emoji="${esc(em)}" aria-label="${esc(t('chat.toggleReactionAria', { emoji: em }))}">${esc(em)}</button>`
                   )
                   .join('')}</div>`
               : ''
           }
         </div>
         <div class="gb-msg-actions">
-          <button type="button" class="gb-ma-btn" data-react-msg="${esc(m.id)}" data-emoji="👍" title="React 👍" aria-label="React thumbs up">👍</button>
-          <button type="button" class="gb-ma-btn" data-reply-msg="${esc(m.id)}" title="Reply" aria-label="Reply to message">${iconSvg('reply', 13)}</button>
-          <button type="button" class="gb-ma-btn" data-copy-msg="${esc(m.id)}" title="Copy" aria-label="Copy message">${iconSvg('copy', 13)}</button>
-          <button type="button" class="gb-ma-btn danger" data-del-msg="${esc(m.id)}" title="Delete" aria-label="Delete message">${iconSvg('trash', 13)}</button>
+          <button type="button" class="gb-ma-btn" data-react-msg="${esc(m.id)}" data-emoji="👍" title="${esc(t('chat.reactTitle'))}" aria-label="${esc(t('chat.reactAria'))}">👍</button>
+          <button type="button" class="gb-ma-btn" data-reply-msg="${esc(m.id)}" title="${esc(t('chat.reply'))}" aria-label="${esc(t('chat.replyAria'))}">${iconSvg('reply', 13)}</button>
+          <button type="button" class="gb-ma-btn" data-copy-msg="${esc(m.id)}" title="${esc(t('common.copy'))}" aria-label="${esc(t('chat.copyAria'))}">${iconSvg('copy', 13)}</button>
+          <button type="button" class="gb-ma-btn danger" data-del-msg="${esc(m.id)}" title="${esc(t('common.delete'))}" aria-label="${esc(t('chat.deleteAria'))}">${iconSvg('trash', 13)}</button>
         </div>
       </div>
     `;
@@ -1118,25 +1133,25 @@ function renderComposerChips() {
     const modeName = friendlyComputerMode(cur.item.computerOverride);
     if (cur.item.computerOverride === 'off') {
       chips.push(
-        `<span class="gb-chip">${iconSvg('monitor', 11)}<span class="gb-chip-text">Computer: Off</span><button type="button" class="gb-chip-rm" data-clear-comp-override="1" aria-label="Follow Bot computer setting">${iconSvg('close', 10)}</button></span>`
+        `<span class="gb-chip">${iconSvg('monitor', 11)}<span class="gb-chip-text">${esc(t('chat.chip.computerOff'))}</span><button type="button" class="gb-chip-rm" data-clear-comp-override="1" aria-label="${esc(t('chat.chip.followComputerAria'))}">${iconSvg('close', 10)}</button></span>`
       );
     } else {
       chips.push(
-        `<span class="gb-chip gb-chip-split"><button type="button" class="gb-chip-main" data-watch-comp="${esc(owner.id)}" title="Open ${esc(owner.name)}'s Computer">${iconSvg('monitor', 11)}<span class="gb-chip-text">${esc(modeName)}</span></button><button type="button" class="gb-chip-rm" data-clear-comp-override="1" aria-label="Follow Bot computer setting">${iconSvg('close', 10)}</button></span>`
+        `<span class="gb-chip gb-chip-split"><button type="button" class="gb-chip-main" data-watch-comp="${esc(owner.id)}" title="${esc(t('chat.chip.openComputerTitle', { name: owner.name }))}">${iconSvg('monitor', 11)}<span class="gb-chip-text">${esc(modeName)}</span></button><button type="button" class="gb-chip-rm" data-clear-comp-override="1" aria-label="${esc(t('chat.chip.followComputerAria'))}">${iconSvg('close', 10)}</button></span>`
       );
     }
   }
   if (ui.skillSlug) {
     const sk = (snapshot?.skills || []).find((s) => s.slug === ui.skillSlug);
     chips.push(
-      `<span class="gb-chip">${iconSvg('sparkles', 11)}<span class="gb-chip-text">${esc(sk?.title || ui.skillSlug)}</span><button type="button" class="gb-chip-rm" data-clear-skill="1" aria-label="Remove skill">${iconSvg('close', 10)}</button></span>`
+      `<span class="gb-chip">${iconSvg('sparkles', 11)}<span class="gb-chip-text">${esc(sk?.title || ui.skillSlug)}</span><button type="button" class="gb-chip-rm" data-clear-skill="1" aria-label="${esc(t('chat.chip.removeSkillAria'))}">${iconSvg('close', 10)}</button></span>`
     );
   }
   if (ui.replyToId && cur) {
     const q = (cur.item.messages || []).find((m) => m.id === ui.replyToId);
     if (q) {
       chips.push(
-        `<span class="gb-chip">${iconSvg('reply', 11)}<span class="gb-chip-text">${esc(stripMd(q.text).slice(0, 36))}</span><button type="button" class="gb-chip-rm" data-clear-reply="1" aria-label="Clear reply">${iconSvg('close', 10)}</button></span>`
+        `<span class="gb-chip">${iconSvg('reply', 11)}<span class="gb-chip-text">${esc(stripMd(q.text).slice(0, 36))}</span><button type="button" class="gb-chip-rm" data-clear-reply="1" aria-label="${esc(t('chat.chip.clearReplyAria'))}">${iconSvg('close', 10)}</button></span>`
       );
     }
   }
@@ -1212,10 +1227,10 @@ function renderComposerQueue() {
     .map(
       (q, idx) => `
         <div class="gb-queue-row">
-          <span class="gb-queue-text">Up next: ${esc(q.text)}</span>
+          <span class="gb-queue-text">${esc(t('chat.queue.upNext', { text: q.text }))}</span>
           <div class="gb-queue-actions">
-            <button type="button" class="gb-btn gb-btn-primary gb-btn-sm" data-queue-now="${idx}">Send now</button>
-            <button type="button" class="gb-mini-btn" data-queue-rm="${idx}" aria-label="Remove queued message">${iconSvg('close', 12)}</button>
+            <button type="button" class="gb-btn gb-btn-primary gb-btn-sm" data-queue-now="${idx}">${esc(t('chat.queue.sendNow'))}</button>
+            <button type="button" class="gb-mini-btn" data-queue-rm="${idx}" aria-label="${esc(t('chat.queue.removeAria'))}">${iconSvg('close', 12)}</button>
           </div>
         </div>
       `
@@ -1278,7 +1293,7 @@ function updateMentions() {
   el.innerHTML = items
     .map((entry, i) =>
       entry.kind === 'everyone'
-        ? `<button type="button" class="gb-picker-item ${i === 0 ? 'selected' : ''}" data-mention-i="${i}">${iconSvg('layers', 16)}<span>@everyone</span><span style="color:var(--text-3);font-size:12px">All Bots in group</span></button>`
+        ? `<button type="button" class="gb-picker-item ${i === 0 ? 'selected' : ''}" data-mention-i="${i}">${iconSvg('layers', 16)}<span>@everyone</span><span style="color:var(--text-3);font-size:12px">${esc(t('chat.mention.allInGroup'))}</span></button>`
         : `<button type="button" class="gb-picker-item ${i === 0 ? 'selected' : ''}" data-mention-i="${i}">${mascotSvg(entry.bot.mascot, entry.bot.color, 18)}<span>@${esc(entry.bot.name)}</span></button>`
     )
     .join('');
@@ -1373,7 +1388,7 @@ async function sendText(rawText, { forceNow = false } = {}) {
     ui.chatQueue[targetThreadId] = ui.chatQueue[targetThreadId] || [];
     ui.chatQueue[targetThreadId].push({ text, replyToId, skillSlug, modelOverride });
     renderComposerQueue();
-    showToast('Queued — will send right after this finishes');
+    showToast(t('toast.queued'));
     $('composerInput')?.focus();
     return;
   }

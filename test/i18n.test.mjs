@@ -95,7 +95,7 @@ test('i18n references: every key used in Studio HTML and JS exists in en and ru'
   const missing = [];
   for (const file of files) {
     const src = readFileSync(file, 'utf-8');
-    for (const m of src.matchAll(/\bt\('([a-zA-Z0-9_.]+)'/g)) {
+    for (const m of src.matchAll(/\b(?:t|tr|mdT)\('([a-zA-Z0-9_.]+)'/g)) {
       const key = m[1];
       if (!(key in I18N_MESSAGES.en)) missing.push(`en:${key}`);
       if (!(key in I18N_MESSAGES.ru)) missing.push(`ru:${key}`);

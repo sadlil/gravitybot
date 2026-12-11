@@ -129,15 +129,15 @@ function renderGroupDrawer(g) {
     </div>
 
     <form id="formGroupBulletin" class="gb-panel-section">
-      <label for="drawerGroupBulletin" class="gb-sec-title">Shared group notes</label>
-      <textarea id="drawerGroupBulletin" class="gb-textarea" dir="auto" rows="2" placeholder="Goals or context for everyone in this group…">${esc(g.instructions || '')}</textarea>
+      <label for="drawerGroupBulletin" class="gb-sec-title">${esc(t('drawer.groupNotes'))}</label>
+      <textarea id="drawerGroupBulletin" class="gb-textarea" dir="auto" rows="2" placeholder="${esc(t('drawer.groupNotesPlaceholder'))}">${esc(g.instructions || '')}</textarea>
       <div style="display:flex;justify-content:flex-end">
-        <button type="submit" class="gb-btn gb-btn-sm">Save notes</button>
+        <button type="submit" class="gb-btn gb-btn-sm">${esc(t('drawer.saveNotes'))}</button>
       </div>
     </form>
 
     <div class="gb-panel-foot-links">
-      <button type="button" class="gb-btn-danger-link" id="btnDelGroup">Delete group</button>
+      <button type="button" class="gb-btn-danger-link" id="btnDelGroup">${esc(t('ctx.deleteGroup'))}</button>
     </div>
   `;
 }
@@ -307,20 +307,18 @@ function renderDrawerComputerTab(bot, cur, comp, { isAdvanced }) {
   const normalizedChoice = comp.mode === 'off' ? 'off' : 'workspace';
 
   const radioChoices = [
-    { id: 'off', label: 'Off' },
-    { id: 'workspace', label: 'Bot Computer' }
+    { id: 'off', label: t('computer.mode.off') },
+    { id: 'workspace', label: t('computer.mode.botComputer') }
   ];
 
   const modeHint =
-    normalizedChoice === 'off'
-      ? 'Chat & memory only — browser, files, and commands are off.'
-      : 'Dedicated browser, isolated workspace, and files.';
+    normalizedChoice === 'off' ? t('computer.mode.offHint') : t('computer.mode.workspaceHint');
 
   return `
     ${
       showLiveChip
         ? `<div class="gb-panel-section">
-            <span class="gb-sec-title">Running task</span>
+            <span class="gb-sec-title">${esc(t('drawer.runningTask'))}</span>
             ${renderComputerRunChip(bot)}
           </div>`
         : ''
@@ -329,10 +327,10 @@ function renderDrawerComputerTab(bot, cur, comp, { isAdvanced }) {
     <div class="gb-panel-section">
       <fieldset class="gb-comp-fieldset" id="drawerCompMode" aria-describedby="compModeHint">
         <div class="gb-panel-section-head">
-          <legend class="gb-sec-title">Computer</legend>
+          <legend class="gb-sec-title">${esc(t('drawer.tab.computer'))}</legend>
           ${
             comp.mode !== 'off'
-              ? `<button type="button" class="gb-btn gb-btn-ghost gb-btn-xs" data-watch-comp="${esc(bot.id)}"><span>Open</span>${iconSvg('expand', 10)}</button>`
+              ? `<button type="button" class="gb-btn gb-btn-ghost gb-btn-xs" data-watch-comp="${esc(bot.id)}"><span>${esc(t('common.open'))}</span>${iconSvg('expand', 10)}</button>`
               : ''
           }
         </div>
@@ -355,10 +353,10 @@ function renderDrawerComputerTab(bot, cur, comp, { isAdvanced }) {
             cur.type !== 'group' && cur.item.computerOverride
               ? `<div class="gb-comp-card-row">
                   <div class="gb-nav-row-meta">
-                    <span class="gb-nav-row-title">This chat</span>
+                    <span class="gb-nav-row-title">${esc(t('drawer.thisChat'))}</span>
                     <span class="gb-nav-row-sub">${esc(friendlyComputerMode(cur.item.computerOverride))}</span>
                   </div>
-                  <button type="button" class="gb-btn gb-btn-ghost gb-btn-xs" data-clear-comp-override="1">Reset</button>
+                  <button type="button" class="gb-btn gb-btn-ghost gb-btn-xs" data-clear-comp-override="1">${esc(t('drawer.reset'))}</button>
                 </div>`
               : ''
           }
@@ -370,7 +368,7 @@ function renderDrawerComputerTab(bot, cur, comp, { isAdvanced }) {
       comp.mode !== 'off'
         ? `<div class="gb-panel-section">
             <div class="gb-panel-section-head">
-              <span class="gb-sec-title">Mount directories${mountedDirs.length ? ` (${mountedDirs.length})` : ''}</span>
+              <span class="gb-sec-title">${esc(mountedDirs.length ? t('drawer.mountDirsCount', { count: mountedDirs.length }) : t('drawer.mountDirs'))}</span>
             </div>
             ${
               mountedDirs.length
@@ -389,30 +387,30 @@ function renderDrawerComputerTab(bot, cur, comp, { isAdvanced }) {
                             <div class="gb-mount-item-path gb-mono" title="${esc(m.path)}">${esc(m.path)}</div>
                           </div>
                           <div class="gb-receipt-actions">
-                            <button type="button" class="gb-mount-badge ${isRo ? 'ro' : 'rw'}" data-toggle-mount-access="${esc(m.path)}" title="Switch between Read-write and Read-only">${isRo ? 'RO' : 'RW'}</button>
-                            <button type="button" class="gb-mini-btn danger" data-rm-mount-path="${esc(m.path)}" title="Unmount folder" aria-label="Unmount ${esc(m.path)}">${iconSvg('trash', 12)}</button>
+                            <button type="button" class="gb-mount-badge ${isRo ? 'ro' : 'rw'}" data-toggle-mount-access="${esc(m.path)}" title="${esc(t('drawer.switchMountAccessTitle'))}">${isRo ? 'RO' : 'RW'}</button>
+                            <button type="button" class="gb-mini-btn danger" data-rm-mount-path="${esc(m.path)}" title="${esc(t('drawer.unmountTitle'))}" aria-label="${esc(t('drawer.unmountAria', { path: m.path }))}">${iconSvg('trash', 12)}</button>
                           </div>
                         </div>`;
                       })
                       .join('')}
                   </div>`
-                : `<p class="gb-muted-copy">Mount extra local folders into ${esc(bot.name)}'s sandbox.</p>`
+                : `<p class="gb-muted-copy">${esc(t('drawer.mountEmpty', { name: bot.name }))}</p>`
             }
             <form id="formCompMountDir" class="gb-mount-card">
-              <label for="compMountPathInput" class="visually-hidden">Folder path to mount</label>
-              <input type="text" id="compMountPathInput" class="gb-input gb-mono gb-mount-input" placeholder="/path/to/folder" autocomplete="off" required />
+              <label for="compMountPathInput" class="visually-hidden">${esc(t('drawer.mountPathLabel'))}</label>
+              <input type="text" id="compMountPathInput" class="gb-input gb-mono gb-mount-input" placeholder="${esc(t('drawer.mountPathPlaceholder'))}" autocomplete="off" required />
               <div class="gb-mount-actions-row">
-                <div class="gb-comp-seg-group gb-mount-seg" role="radiogroup" aria-label="Mount access">
+                <div class="gb-comp-seg-group gb-mount-seg" role="radiogroup" aria-label="${esc(t('drawer.mountAccessAria'))}">
                   <label class="gb-comp-seg-opt" for="mountAccessRw">
                     <input type="radio" id="mountAccessRw" name="compMountAccess" value="rw" checked />
-                    <span>Read-write</span>
+                    <span>${esc(t('drawer.readWrite'))}</span>
                   </label>
                   <label class="gb-comp-seg-opt" for="mountAccessRo">
                     <input type="radio" id="mountAccessRo" name="compMountAccess" value="ro" />
-                    <span>Read-only</span>
+                    <span>${esc(t('drawer.readOnly'))}</span>
                   </label>
                 </div>
-                <button type="submit" class="gb-btn gb-btn-primary gb-btn-sm">Mount</button>
+                <button type="submit" class="gb-btn gb-btn-primary gb-btn-sm">${esc(t('drawer.mountBtn'))}</button>
               </div>
             </form>
           </div>`
@@ -423,18 +421,18 @@ function renderDrawerComputerTab(bot, cur, comp, { isAdvanced }) {
       comp.mode !== 'off'
         ? `<div class="gb-panel-section">
             <div class="gb-panel-section-head">
-              <div class="gb-comp-scope-tabs" role="tablist" aria-label="Files">
+              <div class="gb-comp-scope-tabs" role="tablist" aria-label="${esc(t('drawer.files'))}">
                 <button type="button" class="gb-comp-scope-btn ${scope === 'bot' ? 'active' : ''}" data-comp-scope="bot" role="tab" aria-selected="${scope === 'bot'}">${esc(bot.name)}</button>
-                <button type="button" class="gb-comp-scope-btn ${scope === 'shared' ? 'active' : ''}" data-comp-scope="shared" role="tab" aria-selected="${scope === 'shared'}">Shared</button>
+                <button type="button" class="gb-comp-scope-btn ${scope === 'shared' ? 'active' : ''}" data-comp-scope="shared" role="tab" aria-selected="${scope === 'shared'}">${esc(t('drawer.sharedTab'))}</button>
               </div>
-              <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnCompUpload">+ Add</button>
-              <input type="file" id="compFileInput" hidden aria-label="Add file" />
+              <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnCompUpload">${esc(t('drawer.addSchedule'))}</button>
+              <input type="file" id="compFileInput" hidden aria-label="${esc(t('drawer.addFileAria'))}" />
             </div>
 
             ${
               subpath
                 ? `<div class="gb-comp-crumb">
-                    <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-comp-dir="">← Back</button>
+                    <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-comp-dir="">${esc(t('drawer.backBtn'))}</button>
                     <span class="gb-item-sub">${esc(subpath)}</span>
                   </div>`
                 : ''
@@ -463,17 +461,17 @@ function renderDrawerComputerTab(bot, cur, comp, { isAdvanced }) {
                           <div class="gb-receipt-actions">
                             ${
                               scope === 'bot'
-                                ? `<button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-comp-share="${esc(ent.relPath)}" title="Share with all Bots">Share</button>`
+                                ? `<button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-comp-share="${esc(ent.relPath)}" title="${esc(t('drawer.shareWithAllTitle'))}">${esc(t('drawer.share'))}</button>`
                                 : ''
                             }
-                            <a class="gb-mini-btn" href="${esc(dlHref)}" download="${esc(ent.name)}" title="Download" aria-label="Download ${esc(ent.name)}">${iconSvg('download', 12)}</a>
-                            <button type="button" class="gb-mini-btn danger" data-comp-del="${esc(ent.relPath)}" title="Delete" aria-label="Delete ${esc(ent.name)}">${iconSvg('trash', 12)}</button>
+                            <a class="gb-mini-btn" href="${esc(dlHref)}" download="${esc(ent.name)}" title="${esc(t('common.download'))}" aria-label="${esc(t('drawer.downloadItemAria', { name: ent.name }))}">${iconSvg('download', 12)}</a>
+                            <button type="button" class="gb-mini-btn danger" data-comp-del="${esc(ent.relPath)}" title="${esc(t('common.delete'))}" aria-label="${esc(t('drawer.deleteItemAria', { name: ent.name }))}">${iconSvg('trash', 12)}</button>
                           </div>
                         </div>`;
                       })
                       .join('')}
                   </div>`
-                : `<p class="gb-muted-copy">${scope === 'shared' ? 'Shared files are available to every Bot.' : `Files ${esc(bot.name)} saves or downloads appear here.`}</p>`
+                : `<p class="gb-muted-copy">${esc(scope === 'shared' ? t('drawer.sharedFilesEmpty') : t('drawer.botFilesEmpty', { name: bot.name }))}</p>`
             }
 
             ${
@@ -484,8 +482,8 @@ function renderDrawerComputerTab(bot, cur, comp, { isAdvanced }) {
                     <div class="gb-row-top">
                       <span class="gb-item-title">${esc(ui.compPreview.name)}</span>
                       <div class="gb-receipt-actions">
-                        <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-open-file="${esc(ui.compPreview.absPath)}">${isHtmlPreview ? 'Open demo' : 'Open'}</button>
-                        <button type="button" class="gb-mini-btn" id="btnCloseCompPreview" aria-label="Close preview">${iconSvg('close', 12)}</button>
+                        <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-open-file="${esc(ui.compPreview.absPath)}">${esc(isHtmlPreview ? t('drawer.openDemo') : t('common.open'))}</button>
+                        <button type="button" class="gb-mini-btn" id="btnCloseCompPreview" aria-label="${esc(t('preview.closeAria'))}">${iconSvg('close', 12)}</button>
                       </div>
                     </div>
                     ${
@@ -495,7 +493,7 @@ function renderDrawerComputerTab(bot, cur, comp, { isAdvanced }) {
                           ? `<iframe class="gb-comp-preview-frame" src="${esc(buildArtifactEmbedUrl(ui.compPreview.absPath, 'comp_preview'))}" sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox" title="${esc(ui.compPreview.name)}"></iframe>`
                           : ui.compPreview.content !== null
                             ? `<pre class="gb-comp-preview-pre" tabindex="0"><code>${esc(ui.compPreview.content.slice(0, 4000))}${ui.compPreview.truncated || ui.compPreview.content.length > 4000 ? '\n…' : ''}</code></pre>`
-                            : `<div class="gb-item-sub">${esc(formatFileSize(ui.compPreview.size))} — click Download to open.</div>`
+                            : `<div class="gb-item-sub">${esc(t('drawer.clickDownloadHint', { size: formatFileSize(ui.compPreview.size) }))}</div>`
                     }
                   </div>`;
                   })()
@@ -508,7 +506,7 @@ function renderDrawerComputerTab(bot, cur, comp, { isAdvanced }) {
     ${
       isAdvanced && (recentCmds.length || visitedUrls.length)
         ? `<details class="gb-details">
-            <summary>Recent activity (${recentCmds.length + visitedUrls.length})</summary>
+            <summary>${esc(t('drawer.recentActivity', { count: recentCmds.length + visitedUrls.length }))}</summary>
             <div class="gb-list-stack" style="margin-top:8px">
               ${visitedUrls
                 .map(
@@ -538,15 +536,15 @@ function renderDrawerMemoryTab(bot, { section, unreviewedMems, confirmedMems }) 
     ${
       unreviewedMems.length
         ? `<div class="gb-panel-section">
-            <span class="gb-sec-title">${esc(bot.name)} noticed (${unreviewedMems.length})</span>
+            <span class="gb-sec-title">${esc(t('drawer.noticed', { name: bot.name, count: unreviewedMems.length }))}</span>
             <div class="gb-list-stack">
               ${unreviewedMems
                 .map(
                   (m) => `<div class="gb-idea-card">
                     <div class="gb-item-sub" style="white-space:normal;color:var(--text-1)" dir="auto">${esc(m.content)}</div>
                     <div class="gb-receipt-actions">
-                      <button type="button" class="gb-btn gb-btn-primary gb-btn-sm" data-confirm-mem="${esc(m.id)}">Remember</button>
-                      <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-del-mem="${esc(m.id)}">Skip</button>
+                      <button type="button" class="gb-btn gb-btn-primary gb-btn-sm" data-confirm-mem="${esc(m.id)}">${esc(t('drawer.rememberBtn'))}</button>
+                      <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-del-mem="${esc(m.id)}">${esc(t('drawer.skipBtn'))}</button>
                     </div>
                   </div>`
                 )
@@ -557,7 +555,7 @@ function renderDrawerMemoryTab(bot, { section, unreviewedMems, confirmedMems }) 
     }
 
     <div class="gb-panel-section">
-      <span class="gb-sec-title">Remembered (${confirmedMems.length})</span>
+      <span class="gb-sec-title">${esc(t('drawer.remembered', { count: confirmedMems.length }))}</span>
       ${
         shownMem.length
           ? `<div class="gb-list-stack">
@@ -568,54 +566,54 @@ function renderDrawerMemoryTab(bot, { section, unreviewedMems, confirmedMems }) 
                       <div class="gb-item-sub" style="white-space:normal;color:var(--text-1)" dir="auto">${esc(m.content)}</div>
                     </div>
                     <div class="gb-receipt-actions">
-                      <button type="button" class="gb-mini-btn ${m.pinned ? 'active' : ''}" data-pin-mem="${esc(m.id)}" data-pinned="${m.pinned ? '1' : '0'}" title="${m.pinned ? 'Unpin' : 'Pin'}" aria-label="${m.pinned ? 'Unpin' : 'Pin'} note">${iconSvg(m.pinned ? 'pinFilled' : 'pin', 12)}</button>
-                      <button type="button" class="gb-mini-btn danger" data-del-mem="${esc(m.id)}" title="Forget" aria-label="Forget note">${iconSvg('trash', 12)}</button>
+                      <button type="button" class="gb-mini-btn ${m.pinned ? 'active' : ''}" data-pin-mem="${esc(m.id)}" data-pinned="${m.pinned ? '1' : '0'}" title="${esc(m.pinned ? t('common.unpin') : t('common.pin'))}" aria-label="${esc(m.pinned ? t('drawer.unpinNoteAria') : t('drawer.pinNoteAria'))}">${iconSvg(m.pinned ? 'pinFilled' : 'pin', 12)}</button>
+                      <button type="button" class="gb-mini-btn danger" data-del-mem="${esc(m.id)}" title="${esc(t('drawer.forget'))}" aria-label="${esc(t('drawer.forgetNoteAria'))}">${iconSvg('trash', 12)}</button>
                     </div>
                   </div>`
                 )
                 .join('')}
             </div>`
-          : `<p class="gb-muted-copy">Tell ${esc(bot.name)} your preferences in chat, or add a note below.</p>`
+          : `<p class="gb-muted-copy">${esc(t('drawer.memoryEmpty', { name: bot.name }))}</p>`
       }
-      ${confirmedMems.length > 8 ? `<button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnToggleAllMem">${ui.showAllMem ? 'Show less' : `Show all (${confirmedMems.length})`}</button>` : ''}
+      ${confirmedMems.length > 8 ? `<button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnToggleAllMem">${esc(ui.showAllMem ? t('drawer.showLess') : t('drawer.showAll', { count: confirmedMems.length }))}</button>` : ''}
       <form id="formAddBotMem" class="gb-select-row" style="margin-top:4px">
-        <label for="newBotMemInput" class="visually-hidden">Add note for ${esc(bot.name)}</label>
-        <input type="text" id="newBotMemInput" class="gb-input" dir="auto" placeholder="Add something to remember…" />
-        <button type="submit" class="gb-btn gb-btn-sm">Save</button>
+        <label for="newBotMemInput" class="visually-hidden">${esc(t('drawer.addNoteForAria', { name: bot.name }))}</label>
+        <input type="text" id="newBotMemInput" class="gb-input" dir="auto" placeholder="${esc(t('drawer.addNotePlaceholder'))}" />
+        <button type="submit" class="gb-btn gb-btn-sm">${esc(t('common.save'))}</button>
       </form>
     </div>
 
     ${
       section
         ? `<div class="gb-panel-section">
-            <span class="gb-sec-title">Shared in ${esc(section.name)}</span>
+            <span class="gb-sec-title">${esc(t('drawer.sharedInSection', { name: section.name }))}</span>
             ${
               secMems.length
                 ? `<div class="gb-list-stack">${secMems
                     .map(
                       (sm) => `<div class="gb-item-row">
                         <span class="gb-item-sub" style="white-space:normal;color:var(--text-1);flex:1" dir="auto">${esc(sm.content)}</span>
-                        <button type="button" class="gb-mini-btn danger" data-del-secmem="${esc(sm.id)}" data-sec-id="${esc(section.id)}" aria-label="Remove section note">${iconSvg('trash', 12)}</button>
+                        <button type="button" class="gb-mini-btn danger" data-del-secmem="${esc(sm.id)}" data-sec-id="${esc(section.id)}" aria-label="${esc(t('drawer.removeSecNoteAria'))}">${iconSvg('trash', 12)}</button>
                       </div>`
                     )
                     .join('')}</div>`
-                : `<p class="gb-muted-copy">Shared across every Bot in ${esc(section.name)}.</p>`
+                : `<p class="gb-muted-copy">${esc(t('drawer.sharedInSectionEmpty', { name: section.name }))}</p>`
             }
             <form id="formAddSecMem" class="gb-select-row" data-sec-id="${esc(section.id)}" style="margin-top:4px">
-              <label for="newSecMemInput" class="visually-hidden">Add ${esc(section.name)} note</label>
-              <input type="text" id="newSecMemInput" class="gb-input" dir="auto" placeholder="Add a note for ${esc(section.name)}…" />
-              <button type="submit" class="gb-btn gb-btn-sm">Add</button>
+              <label for="newSecMemInput" class="visually-hidden">${esc(t('drawer.addSecNoteAria', { name: section.name }))}</label>
+              <input type="text" id="newSecMemInput" class="gb-input" dir="auto" placeholder="${esc(t('drawer.addSecNotePlaceholder', { name: section.name }))}" />
+              <button type="submit" class="gb-btn gb-btn-sm">${esc(t('common.add'))}</button>
             </form>
           </div>`
         : ''
     }
 
     <details class="gb-details">
-      <summary>Organize memory</summary>
+      <summary>${esc(t('drawer.organizeMemory'))}</summary>
       <div class="gb-stack" style="margin-top:10px">
         <div style="display:flex;flex-wrap:wrap;gap:6px">
-          <button type="button" class="gb-btn gb-btn-sm" id="btnRunDream">${iconSvg('sparkles', 12)}<span>Find preferences</span></button>
-          <button type="button" class="gb-btn gb-btn-sm" id="btnTidyMem">Clean up</button>
+          <button type="button" class="gb-btn gb-btn-sm" id="btnRunDream">${iconSvg('sparkles', 12)}<span>${esc(t('drawer.findPreferences'))}</span></button>
+          <button type="button" class="gb-btn gb-btn-sm" id="btnTidyMem">${esc(t('drawer.cleanUp'))}</button>
         </div>
         ${
           journalItems.length
@@ -623,7 +621,7 @@ function renderDrawerMemoryTab(bot, { section, unreviewedMems, confirmedMems }) 
                 .slice(0, 5)
                 .map(
                   (j) =>
-                    `<div class="gb-item-row"><span class="gb-item-sub" style="flex:1">${esc(j.summary)}</span><button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-revert-mj="${esc(j.id)}">Undo</button></div>`
+                    `<div class="gb-item-row"><span class="gb-item-sub" style="flex:1">${esc(j.summary)}</span><button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-revert-mj="${esc(j.id)}">${esc(t('card.receipt.undo'))}</button></div>`
                 )
                 .join('')}</div>`
             : ''
@@ -640,25 +638,25 @@ function renderDrawerLibraryTab(bot, { sortedLib, shownLib, allSkills, assignedS
   return `
     <div class="gb-panel-section">
       <div class="gb-panel-section-head">
-        <span class="gb-sec-title">Files</span>
-        ${sortedLib.length > 8 ? `<button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnToggleAllLib">${ui.showAllLib ? 'Less' : 'All'}</button>` : ''}
+        <span class="gb-sec-title">${esc(t('drawer.files'))}</span>
+        ${sortedLib.length > 8 ? `<button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnToggleAllLib">${esc(ui.showAllLib ? t('common.less') : t('common.all'))}</button>` : ''}
       </div>
       ${
         shownLib.length
           ? `<div class="gb-list-stack">${shownLib
               .map(
                 (it) =>
-                  `<div class="gb-item-row"><button type="button" class="gb-btn-ghost gb-lib-file-btn" data-open-file="${esc(it.path || '')}" title="${esc(it.path || '')}">${iconSvg('file', 13)}<span class="gb-item-title">${esc(it.title)}</span></button><button type="button" class="gb-mini-btn ${it.pinned ? 'active' : ''}" data-pin-lib="${esc(it.id)}" data-pinned="${it.pinned ? '1' : '0'}" aria-label="${it.pinned ? 'Unpin' : 'Pin'} ${esc(it.title)}">${iconSvg(it.pinned ? 'pinFilled' : 'pin', 12)}</button></div>`
+                  `<div class="gb-item-row"><button type="button" class="gb-btn-ghost gb-lib-file-btn" data-open-file="${esc(it.path || '')}" title="${esc(it.path || '')}">${iconSvg('file', 13)}<span class="gb-item-title">${esc(it.title)}</span></button><button type="button" class="gb-mini-btn ${it.pinned ? 'active' : ''}" data-pin-lib="${esc(it.id)}" data-pinned="${it.pinned ? '1' : '0'}" aria-label="${esc(it.pinned ? t('common.unpin') : t('common.pin'))} ${esc(it.title)}">${iconSvg(it.pinned ? 'pinFilled' : 'pin', 12)}</button></div>`
               )
               .join('')}</div>`
-          : `<p class="gb-muted-copy">Files ${esc(bot.name)} creates or edits appear here.</p>`
+          : `<p class="gb-muted-copy">${esc(t('drawer.libraryFilesEmpty', { name: bot.name }))}</p>`
       }
     </div>
 
     ${
       allSkills.length
         ? `<div class="gb-panel-section">
-            <span class="gb-sec-title">Skills</span>
+            <span class="gb-sec-title">${esc(t('drawer.skills'))}</span>
             <div class="gb-nav-group">${allSkills
               .map((sk) => {
                 const assigned = assignedSlugs.has(sk.slug);
@@ -666,10 +664,10 @@ function renderDrawerLibraryTab(bot, { sortedLib, shownLib, allSkills, assignedS
                   <span class="gb-nav-row-title">${esc(sk.title)}</span>
                   <div class="gb-receipt-actions">
                     <label class="gb-switch">
-                      <input type="checkbox" ${assigned ? 'checked' : ''} data-toggle-bot-skill="${esc(sk.slug)}" aria-label="Enable ${esc(sk.title)}" />
+                      <input type="checkbox" ${assigned ? 'checked' : ''} data-toggle-bot-skill="${esc(sk.slug)}" aria-label="${esc(t('drawer.enableItemAria', { name: sk.title }))}" />
                       <span class="gb-switch-track"></span>
                     </label>
-                    <button type="button" class="gb-btn gb-btn-sm" data-use-skill="${esc(sk.slug)}">Run</button>
+                    <button type="button" class="gb-btn gb-btn-sm" data-use-skill="${esc(sk.slug)}">${esc(t('common.run'))}</button>
                   </div>
                 </div>`;
               })
@@ -682,8 +680,8 @@ function renderDrawerLibraryTab(bot, { sortedLib, shownLib, allSkills, assignedS
       isAdvanced && pp
         ? `<div class="gb-gauge-wrap">
             <div class="gb-row-top">
-              <span class="gb-item-title">Prompt size</span>
-              <span class="gb-mono gb-item-sub">${(pp.totalBytes / 1024).toFixed(1)} KB · ~${pp.estimatedTokens} tok</span>
+              <span class="gb-item-title">${esc(t('drawer.promptSize'))}</span>
+              <span class="gb-mono gb-item-sub">${esc(t('drawer.promptStats', { kb: (pp.totalBytes / 1024).toFixed(1), tokens: pp.estimatedTokens }))}</span>
             </div>
             <div class="gb-gauge-bar">
               <div class="gb-gauge-seg-stable" style="width:${stablePct}%"></div>
@@ -696,12 +694,12 @@ function renderDrawerLibraryTab(bot, { sortedLib, shownLib, allSkills, assignedS
     ${
       isAdvanced && bot.revisions?.length
         ? `<details class="gb-details">
-            <summary>Previous versions (${bot.revisions.length})</summary>
+            <summary>${esc(t('drawer.previousVersions', { count: bot.revisions.length }))}</summary>
             <div class="gb-list-stack" style="margin-top:8px">${bot.revisions
               .slice(0, 5)
               .map(
                 (rev) =>
-                  `<div class="gb-item-row"><div><div class="gb-item-title">${esc(rev.summary || 'Saved version')}</div><div class="gb-item-sub">${esc(relTime(rev.timestamp))}</div></div><button type="button" class="gb-btn gb-btn-sm" data-restore-rev="${esc(rev.id)}">Restore</button></div>`
+                  `<div class="gb-item-row"><div><div class="gb-item-title">${esc(rev.summary || t('drawer.savedVersion'))}</div><div class="gb-item-sub">${esc(relTime(rev.timestamp))}</div></div><button type="button" class="gb-btn gb-btn-sm" data-restore-rev="${esc(rev.id)}">${esc(t('common.restore'))}</button></div>`
               )
               .join('')}</div>
           </details>`

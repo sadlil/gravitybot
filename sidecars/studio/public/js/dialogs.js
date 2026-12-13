@@ -700,6 +700,206 @@ function openSettingsDlg({ tab = null, expandRules = false } = {}) {
   openDlg('dlgSettings');
 }
 
+function formatRuntimeUptime(sec) {
+  const s = Math.max(0, Math.floor(Number(sec) || 0));
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  const remS = s % 60;
+  if (m < 60) return remS ? `${m}m ${remS}s` : `${m}m`;
+  const h = Math.floor(m / 60);
+  const remM = m % 60;
+  return remM ? `${h}h ${remM}m` : `${h}h`;
+}
+
+function renderRuntimeSettingsSection(rt) {
+  if (!rt) return '';
+  const cliPath = rt.agyPath || rt.agyBinary || '';
+  const workers = rt.cliWorkers || {};
+  const activeWorkers = Number(workers.activeWorkers) || 0;
+  const busyWorkers = Number(workers.busyWorkers) || 0;
+  const idleWorkers = Number(workers.idleWorkers) || 0;
+  const maxWorkers = Number(workers.maxWorkers) || 0;
+  const authSignedOut =
+    rt.agyAuthState === 'signed_out' ||
+    /not signed in|authentication required|please log in/i.test(String(rt.agyError || ''));
+  const authLabel =
+    rt.agyAuthState === 'signed_in' ? 'Signed in' : rt.agyAuthState === 'signed_out' ? 'Not signed in' : '';
+  const isReady =
+    rt.mode === 'sidecar'
+      ? snapshot?.runtime?.hostAppAvailable !== false
+      : rt.mode === 'cli'
+        ? !authSignedOut
+        : rt.mode === 'dry_run';
+
+  const modeLabel =
+    rt.mode === 'sidecar'
+      ? 'Antigravity App (Sidecar)'
+      : rt.mode === 'cli'
+        ? `Server Mode (Antigravity CLI${rt.agyVersion ? ` ${rt.agyVersion}` : ''})`
+        : rt.mode === 'dry_run'
+          ? 'Dry Run (Simulated)'
+          : 'Unavailable';
+
+  const statusPill =
+    rt.mode === 'sidecar'
+      ? { cls: 'succeeded', label: 'Connected' }
+      : rt.mode === 'cli'
+        ? authSignedOut
+          ? { cls: 'attention', label: 'Sign-in needed' }
+          : !rt.pluginInstalled
+            ? { cls: 'attention', label: 'Plugin missing' }
+            : { cls: 'succeeded', label: 'Ready' }
+        : rt.mode === 'dry_run'
+          ? { cls: 'running', label: 'Simulated' }
+          : { cls: 'failed', label: 'Action needed' };
+
+  const liveLabel =
+    ui.liveStatus === 'connected'
+      ? 'Connected (SSE)'
+      : ui.liveStatus === 'reconnecting'
+        ? 'Reconnecting…'
+        : ui.liveStatus === 'offline'
+          ? 'Offline'
+          : 'Connecting…';
+
+  const workerSummary =
+    rt.mode === 'cli'
+      ? `${activeWorkers} active${activeWorkers > 0 ? ` (${busyWorkers} busy, ${idleWorkers} idle)` : ''}${maxWorkers ? ` · max ${maxWorkers}` : ''}`
+      : '';
+
+  const backendSteps = Array.isArray(rt.recoverySteps) ? rt.recoverySteps : [];
+  const recoverySteps = backendSteps.length
+    ? backendSteps.map((s) => ({
+        title: s.title || 'Action needed',
+        desc: s.detail || s.desc || '',
+        cmd: s.command || s.cmd || ''
+      }))
+    : [];
+  if (!recoverySteps.length) {
+    if (rt.mode === 'unavailable' && !rt.agyAvailable) {
+      recoverySteps.push({
+        title: 'Install or locate the Antigravity CLI',
+        desc: rt.agyError || "Studio could not find 'agy' on PATH and is not running inside Antigravity App.",
+        cmd: 'gravitybot doctor'
+      });
+    } else if (authSignedOut) {
+      recoverySteps.push({
+        title: 'Sign in to Antigravity CLI',
+        desc: "Run 'agy' once in your terminal to complete sign-in, or export GEMINI_API_KEY before starting the server.",
+        cmd: 'agy'
+      });
+    }
+    if (rt.mode === 'cli' && !rt.pluginInstalled) {
+      recoverySteps.push({
+        title: 'Install GravityBot plugin into Antigravity',
+        desc: 'Lets Antigravity CLI workers load GravityBot MCP tools and Auto-Review safety hooks.',
+        cmd: 'gravitybot install'
+      });
+    }
+  }
+  const hints = Array.isArray(rt.hints) ? rt.hints.filter(Boolean) : [];
+
+  return `
+    <div class="gb-panel-section" id="settingsRuntimeSection">
+      <div class="gb-panel-section-head">
+        <span class="gb-sec-title">Runtime</span>
+        <button type="button" class="gb-btn gb-btn-ghost gb-btn-xs ${ui.runtimeRefreshing ? 'is-spinning' : ''}" id="btnRefreshRuntime" ${ui.runtimeRefreshing ? 'disabled' : ''}>
+          ${iconSvg('refresh', 11)}
+          <span>${ui.runtimeRefreshing ? 'Checking…' : 'Recheck'}</span>
+        </button>
+      </div>
+      <div class="gb-nav-group">
+        <div class="gb-nav-row">
+          <div class="gb-nav-row-meta">
+            <span class="gb-nav-row-title">${esc(modeLabel)}</span>
+            <span class="gb-nav-row-sub">${esc(
+              rt.mode === 'cli'
+                ? 'Standalone Node server using agy CLI workers'
+                : rt.mode === 'sidecar'
+                  ? 'Running inside Antigravity Desktop App'
+                  : rt.mode === 'dry_run'
+                    ? 'Dry-run test runtime'
+                    : rt.agyError || 'No active execution backend'
+            )}</span>
+          </div>
+          <span class="gb-run-pill ${esc(statusPill.cls)}">${esc(statusPill.label)}</span>
+        </div>
+        ${
+          rt.mode === 'cli' || !rt.agyAvailable
+            ? `<div class="gb-nav-row">
+                <span class="gb-nav-row-title">Antigravity CLI</span>
+                <span class="gb-nav-val gb-mono" title="${esc(cliPath || rt.agyError || '')}">${esc(
+                  rt.agyAvailable ? `${rt.agyVersion || 'available'}${cliPath ? ` · ${cliPath}` : ''}` : 'Not found'
+                )}</span>
+              </div>`
+            : ''
+        }
+        ${
+          rt.mode === 'cli' && authLabel
+            ? `<div class="gb-nav-row">
+                <span class="gb-nav-row-title">CLI sign-in</span>
+                <span class="gb-nav-val" title="${esc(rt.agyAuthDetail || '')}">${esc(
+                  rt.agyAuthDetail ? `${authLabel} · ${rt.agyAuthDetail}` : authLabel
+                )}</span>
+              </div>`
+            : ''
+        }
+        ${
+          rt.mode === 'cli'
+            ? `<div class="gb-nav-row">
+                <span class="gb-nav-row-title">CLI workers</span>
+                <span class="gb-nav-val">${esc(workerSummary)}</span>
+              </div>`
+            : ''
+        }
+        <div class="gb-nav-row">
+          <span class="gb-nav-row-title">GravityBot plugin</span>
+          <span class="gb-nav-val">${rt.pluginInstalled ? 'Installed' : 'Not installed'}</span>
+        </div>
+        <div class="gb-nav-row">
+          <span class="gb-nav-row-title">Live sync</span>
+          <span class="gb-nav-val">${esc(liveLabel)}</span>
+        </div>
+        ${
+          typeof rt.uptimeSeconds === 'number'
+            ? `<div class="gb-nav-row">
+                <span class="gb-nav-row-title">Server uptime</span>
+                <span class="gb-nav-val gb-mono">${esc(formatRuntimeUptime(rt.uptimeSeconds))}</span>
+              </div>`
+            : ''
+        }
+      </div>
+      ${
+        recoverySteps.length || hints.length
+          ? `<div class="gb-runtime-recovery ${isReady ? 'is-tip' : 'is-warn'}">
+              ${recoverySteps
+                .map(
+                  (step) => `<div class="gb-runtime-step">
+                    <div class="gb-runtime-step-title">${esc(step.title)}</div>
+                    ${step.desc ? `<div class="gb-runtime-step-desc">${esc(step.desc)}</div>` : ''}
+                    ${
+                      step.cmd
+                        ? `<div class="gb-runtime-cmd-row">
+                            <code class="gb-mono">${esc(step.cmd)}</code>
+                            <button type="button" class="gb-btn gb-btn-ghost gb-btn-xs" data-copy-cmd="${esc(step.cmd)}">${iconSvg('copy', 11)}<span>Copy</span></button>
+                          </div>`
+                        : ''
+                    }
+                  </div>`
+                )
+                .join('')}
+              ${
+                !recoverySteps.length && hints.length
+                  ? hints.map((h) => `<div class="gb-runtime-step-desc">${esc(h)}</div>`).join('')
+                  : ''
+              }
+            </div>`
+          : ''
+      }
+    </div>
+  `;
+}
+
 function renderSettingsDlg() {
   const s = snapshot?.settings || {};
   const rules = s.customRules || [];
@@ -792,37 +992,7 @@ function renderSettingsDlg() {
           </button>
         </div>
       </div>
-      ${(() => {
-        const rt = snapshot?.runtime;
-        if (!rt) return '';
-        const modeLabel =
-          rt.mode === 'sidecar'
-            ? 'Antigravity App (Sidecar)'
-            : rt.mode === 'cli'
-              ? `Server Mode (Antigravity CLI${rt.agyVersion ? ` ${rt.agyVersion}` : ''})`
-              : rt.mode === 'dry_run'
-                ? 'Dry Run (Simulated)'
-                : 'Not connected';
-        const subNote =
-          rt.mode === 'cli' && !rt.pluginInstalled
-            ? "Tip: run 'gravitybot install' so Antigravity CLI loads GravityBot MCP tools & Auto-Review hooks."
-            : rt.mode === 'unavailable'
-              ? rt.agyError || "Open GravityBot inside Antigravity App or install the 'agy' CLI."
-              : rt.mode === 'cli'
-                ? `${rt.cliWorkers?.activeWorkers || 0} active CLI worker${rt.cliWorkers?.activeWorkers === 1 ? '' : 's'}`
-                : 'Running inside Antigravity';
-        return `<div class="gb-panel-section">
-              <span class="gb-sec-title">Runtime</span>
-              <div class="gb-nav-group">
-                <div class="gb-nav-row">
-                  <div class="gb-nav-row-meta">
-                    <span class="gb-nav-row-title">${esc(modeLabel)}</span>
-                    <span class="gb-nav-row-sub">${esc(subNote)}</span>
-                  </div>
-                </div>
-              </div>
-            </div>`;
-      })()}
+      ${renderRuntimeSettingsSection(snapshot?.runtime)}
       ${
         window.__STUDIO_COOKIE_AUTH__
           ? `<div class="gb-panel-section">
@@ -1008,7 +1178,10 @@ function connectorBadgeLetter(c) {
 
 function connectorKindLabel(c) {
   if (c?.account) return c.account;
-  if (c?.kind === 'oauth_cli') return c.connected ? 'Connected · CLI' : 'Sign in via Antigravity';
+  if (c?.kind === 'oauth_cli') {
+    if (c.connected) return 'Connected · CLI';
+    return isEmbeddedInAntigravityApp() ? 'Sign in via Antigravity' : 'Sign in via Antigravity App or agy';
+  }
   if (c?.kind === 'mcp' || c?.kind === 'plugin_mcp') return c.connected ? 'Connected · MCP' : 'Disabled · MCP';
   return c?.connected ? 'Connected' : 'Disabled';
 }
@@ -1037,6 +1210,7 @@ function renderConnectorsMenu() {
   const connected = list.filter((c) => c.connected);
   const needsAuth = list.filter((c) => !c.connected && c.status === 'needs_auth');
   const disabled = list.filter((c) => c.status === 'disabled');
+  const standalone = !isEmbeddedInAntigravityApp();
 
   const renderRow = (c) => {
     const sub = connectorKindLabel(c);
@@ -1045,7 +1219,7 @@ function renderConnectorsMenu() {
     if (c.connected) {
       rightHtml = `<span class="gb-conn-pill is-connected"><span class="gb-conn-status-dot"></span>Connected</span>`;
     } else if (c.status === 'needs_auth') {
-      rightHtml = `<button type="button" class="gb-btn gb-btn-sm gb-conn-act-btn" data-plugin-auth="${esc(c.name)}">Sign in</button>`;
+      rightHtml = `<button type="button" class="gb-btn gb-btn-sm gb-conn-act-btn" data-plugin-auth="${esc(c.name)}">${standalone ? 'How to sign in' : 'Sign in'}</button>`;
     } else if (c.canToggle) {
       rightHtml = `<button type="button" class="gb-btn gb-btn-sm gb-conn-act-btn" data-conn-enable="${esc(c.name)}" data-conn-id="${esc(c.id)}" data-conn-kind="${esc(c.kind)}">Enable</button>`;
     }
@@ -1071,12 +1245,32 @@ function renderConnectorsMenu() {
         ${iconSvg('refresh', 12)}
       </button>
     </div>
-    <div class="gb-conn-note">Antigravity connectors work for every Bot, including Chat only.</div>
+    <div class="gb-conn-note">${
+      standalone
+        ? 'Antigravity connectors work for every Bot. In Server Mode, OAuth sign-in happens via Antigravity App or the agy CLI.'
+        : 'Antigravity connectors work for every Bot, including Chat only.'
+    }</div>
+    ${
+      standalone && ui.connectorAuthHint
+        ? `<div class="gb-conn-auth-hint">
+            <div class="gb-conn-auth-hint-title">Sign in for ${esc(ui.connectorAuthHint)}</div>
+            <p class="gb-conn-auth-hint-copy">OAuth sign-in is managed outside the browser. Open <strong>Plugins Manager</strong> in Antigravity App or run <code>agy</code> in your terminal, then click Refresh.</p>
+            <div class="gb-conn-auth-hint-actions">
+              <button type="button" class="gb-btn gb-btn-ghost gb-btn-xs" data-copy-cmd="agy">${iconSvg('copy', 11)}<span>Copy agy</span></button>
+              <button type="button" class="gb-btn gb-btn-ghost gb-btn-xs" id="btnDismissConnHint">Dismiss</button>
+            </div>
+          </div>`
+        : ''
+    }
     <div class="gb-conn-list">
       ${
         connected.length
           ? `<div class="gb-menu-heading">Connected</div>${connected.map(renderRow).join('')}`
-          : `<div class="gb-conn-empty">No Antigravity connectors connected yet. Connect Gmail, Calendar, or MCP servers in Antigravity and they appear here automatically.</div>`
+          : `<div class="gb-conn-empty">${
+              standalone
+                ? 'No Antigravity connectors connected yet. Connect Gmail, Calendar, or MCP servers in Antigravity App (or via agy CLI), then refresh.'
+                : 'No Antigravity connectors connected yet. Connect Gmail, Calendar, or MCP servers in Antigravity and they appear here automatically.'
+            }</div>`
       }
       ${
         needsAuth.length

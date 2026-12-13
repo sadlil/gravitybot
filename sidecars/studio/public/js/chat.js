@@ -683,6 +683,10 @@ function renderQuestionCard(m) {
 function renderErrorEventCard(m) {
   const raw = String(m.text || 'Something went wrong.').trim();
   const isRawCmd = /^Command failed:/i.test(raw);
+  const isRuntimeOrAuthErr =
+    /ANTIGRAVITY_LS_ADDRESS|authentication required|not signed in|sign in|GEMINI_API_KEY|Could not find.*Antigravity CLI|'agy'/i.test(
+      raw
+    );
   let summary = raw;
   let hasDetails = false;
   if (isRawCmd) {
@@ -706,6 +710,14 @@ function renderErrorEventCard(m) {
         <span class="gb-error-icon" aria-hidden="true">${iconSvg('alert', 14)}</span>
         <span class="gb-error-summary" dir="auto">${esc(summary)}</span>
       </div>
+      ${
+        isRuntimeOrAuthErr
+          ? `<div class="gb-error-actions">
+              <button type="button" class="gb-btn gb-btn-ghost gb-btn-xs" data-open-runtime-settings="1">${iconSvg('refresh', 11)}<span>Check runtime</span></button>
+              <button type="button" class="gb-btn gb-btn-ghost gb-btn-xs" data-copy-cmd="${esc(raw.slice(0, 1000))}">${iconSvg('copy', 11)}<span>Copy error</span></button>
+            </div>`
+          : ''
+      }
       ${
         hasDetails
           ? `<details class="gb-error-details">
@@ -781,6 +793,42 @@ function renderTaskLinkCard(m) {
       <div class="gb-receipt-actions">
         ${m.subthreadId ? `<button type="button" class="gb-btn gb-btn-sm" data-select-thread="${esc(m.subthreadId)}">Open →</button>` : ''}
       </div>
+    </div>
+  `;
+}
+
+function renderEmptyThreadHero(cur) {
+  if (!cur) return '';
+  const { type, item } = cur;
+  const ownerBot = cur.bot || (type === 'bot' ? item : null);
+  if (type === 'group') {
+    const members = (item.memberIds || []).map(getBot).filter(Boolean);
+    return `
+      <div class="gb-empty-thread">
+        <div class="gb-empty-thread-avatars">
+          ${members
+            .slice(0, 4)
+            .map((b) => renderAvatar(b, 'bot', 34))
+            .join('')}
+        </div>
+        <div class="gb-empty-thread-title" dir="auto">${esc(item.name)}</div>
+        <div class="gb-empty-thread-sub">Mention <code>@everyone</code> or a teammate by name to kick off a discussion.</div>
+      </div>
+    `;
+  }
+  if (!ownerBot) return '';
+  const title = type === 'subthread' ? item.title : ownerBot.name;
+  const sub =
+    type === 'subthread'
+      ? `Focused topic with ${ownerBot.name}. Send a message below to start.`
+      : ownerBot.label
+        ? `${ownerBot.label} · Ready when you are.`
+        : 'Ready when you are — send a message or pick a starter below.';
+  return `
+    <div class="gb-empty-thread">
+      ${renderAvatar(ownerBot, 'bot', 46)}
+      <div class="gb-empty-thread-title" dir="auto">${esc(title)}</div>
+      <div class="gb-empty-thread-sub" dir="auto">${esc(sub)}</div>
     </div>
   `;
 }
@@ -1095,6 +1143,10 @@ function renderTranscript(forceScroll = false) {
     if (isBotActivelyUsingComputer(ownerBot, { overrideMode: item.computerOverride })) {
       html += renderComputerRunChip(ownerBot, { overrideMode: item.computerOverride, compact: true });
     }
+  }
+
+  if (!msgs.length) {
+    html += renderEmptyThreadHero(cur);
   }
 
   if (type === 'bot' && !item.onboardingDismissed && !item.instructions && !msgs.some((m) => m.role === 'user')) {

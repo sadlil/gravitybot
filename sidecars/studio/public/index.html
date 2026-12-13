@@ -112,11 +112,22 @@
                 <div class="gb-popover gb-popover-up gb-connectors-menu" id="connectorsMenu" popover="auto"></div>
               </div>
             </div>
+
+            <button type="button" class="gb-runtime-pill" id="btnRuntimeStatus" title="View runtime &amp; connection status" hidden>
+              <span class="gb-runtime-dot" id="runtimeStatusDot" aria-hidden="true"></span>
+              <span class="gb-runtime-label" id="runtimeStatusLabel">Checking runtime…</span>
+              <span class="gb-runtime-meta" id="runtimeStatusMeta" hidden></span>
+            </button>
           </footer>
         </aside>
 
         <!-- CENTER: WELCOME CANVAS OR ACTIVE CONVERSATION -->
         <main class="gb-main" id="gbMain" tabindex="-1">
+          <div class="gb-status-banner" id="gbStatusBanner" role="status" aria-live="polite" hidden>
+            <span class="gb-status-banner-dot" id="statusBannerDot" aria-hidden="true"></span>
+            <span class="gb-status-banner-text" id="statusBannerText"></span>
+            <div class="gb-status-banner-actions" id="statusBannerActions"></div>
+          </div>
           <section class="gb-empty-screen" id="emptyScreen" hidden>
             <div class="gb-empty-wrap">
               <div class="gb-empty-header">
@@ -538,27 +549,67 @@
 
     <!-- STANDALONE UNLOCK / SIGN-IN OVERLAY -->
     <div class="gb-auth-gate" id="gbAuthGate" hidden>
-      <div class="gb-auth-card" role="dialog" aria-modal="true" aria-labelledby="gbAuthTitle">
+      <button type="button" class="gb-auth-theme-btn" id="btnAuthThemeToggle" title="Switch light / dark theme" aria-label="Switch theme">
+        <span id="authThemeIcon" aria-hidden="true"></span>
+        <span id="authThemeLabel">Theme</span>
+      </button>
+      <div class="gb-auth-card" role="dialog" aria-modal="true" aria-labelledby="gbAuthTitle" aria-describedby="gbAuthSub">
         <div class="gb-auth-head">
-          <img src="/logo.svg" alt="" class="gb-auth-logo" width="32" height="32" />
-          <div>
-            <h1 class="gb-auth-title" id="gbAuthTitle">Unlock GravityBot Studio</h1>
-            <p class="gb-auth-sub">Enter your Studio access token to unlock this browser.</p>
+          <img src="/logo.svg" alt="" class="gb-auth-logo" width="38" height="38" />
+          <div class="gb-auth-head-text">
+            <div class="gb-auth-title-row">
+              <h1 class="gb-auth-title" id="gbAuthTitle">Unlock GravityBot Studio</h1>
+              <span class="gb-auth-mode-badge">Server Mode</span>
+            </div>
+            <p class="gb-auth-sub" id="gbAuthSub">Paste your Studio access token or tokenized URL to unlock this browser.</p>
           </div>
         </div>
-        <form id="formAuthUnlock" class="gb-auth-form">
-          <label for="authTokenInput" class="visually-hidden">Access token</label>
-          <input
-            type="password"
-            id="authTokenInput"
-            class="gb-input"
-            autocomplete="current-password"
-            placeholder="Access token…"
-            required
-          />
-          <p class="gb-auth-error" id="authGateError" hidden></p>
-          <button type="submit" class="gb-btn gb-btn-primary" id="btnAuthUnlock">Unlock</button>
+        <form id="formAuthUnlock" class="gb-auth-form" novalidate>
+          <div class="gb-auth-field">
+            <label for="authTokenInput" class="gb-auth-label">Access token</label>
+            <div class="gb-auth-input-wrap">
+              <input
+                type="password"
+                id="authTokenInput"
+                class="gb-input gb-auth-input"
+                autocomplete="current-password"
+                spellcheck="false"
+                autocapitalize="off"
+                autocorrect="off"
+                placeholder="Paste access token or ?token=… URL"
+                required
+              />
+              <div class="gb-auth-input-actions">
+                <button type="button" class="gb-mini-btn gb-auth-paste-btn" id="btnAuthPaste" title="Paste from clipboard" aria-label="Paste access token from clipboard" hidden>
+                  Paste
+                </button>
+                <button
+                  type="button"
+                  class="gb-mini-btn gb-auth-vis-btn"
+                  id="btnAuthToggleVis"
+                  title="Show access token"
+                  aria-label="Show access token"
+                  aria-pressed="false"
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
+                    <circle cx="12" cy="12" r="3" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+          </div>
+          <p class="gb-auth-error" id="authGateError" role="alert" aria-live="assertive" hidden></p>
+          <button type="submit" class="gb-btn gb-btn-primary gb-auth-submit" id="btnAuthUnlock">
+            <span id="authUnlockLabel">Unlock Studio</span>
+          </button>
         </form>
+        <div class="gb-auth-help">
+          <div class="gb-auth-help-title">How to get your token</div>
+          <p class="gb-auth-help-copy">
+            Check the terminal running <code>gravitybot serve</code> and copy the access token or full <code>?token=…</code> URL. You can also set a fixed token with <code>gravitybot serve --token &lt;token&gt;</code>.
+          </p>
+        </div>
       </div>
     </div>
 

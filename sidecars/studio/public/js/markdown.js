@@ -128,7 +128,8 @@ function stripMd(t) {
     .replace(/`([^`]+)`/g, '$1')
     .replace(/!\[([^\]]*)\]\([^)]+\)/g, '$1')
     .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-    .replace(/[*_~#>]+/g, '')
+    .replace(/[*~#>]+/g, '')
+    .replace(/(^|[^\w])_+|_+(?=[^\w]|$)/g, '$1')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -143,11 +144,12 @@ function renderPluginCardHtml(catalogId) {
     ? esc(match.description)
     : `${esc(info.publisher)} ${info.kind === 'skill' ? 'Skill' : 'Plugin'} · ${esc(info.catalogId)}`;
 
+  const standalone = typeof isEmbeddedInAntigravityApp === 'function' && !isEmbeddedInAntigravityApp();
   let actionHtml = '';
   if (isInstalled && isEnabled) {
     actionHtml = `
       <span class="gb-plugin-status installed">${iconSvg('check', 12)}<span>Installed</span></span>
-      <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-plugin-auth="1" title="Manage or sign in">Sign in</button>
+      <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-plugin-auth="${esc(info.name)}" title="${standalone ? 'View sign-in steps for Server Mode' : 'Manage or sign in'}">${standalone ? 'Auth help' : 'Sign in'}</button>
     `;
   } else if (isInstalled && !isEnabled) {
     actionHtml = `<button type="button" class="gb-btn gb-btn-primary gb-btn-sm" data-plugin-enable="${esc(match.name)}">Enable</button>`;

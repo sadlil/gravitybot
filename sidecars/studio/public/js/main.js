@@ -69,7 +69,13 @@ const ui = {
   paletteItems: [],
   paletteIdx: 0,
   sidebarOrder: [],
-  connectorsLoading: false
+  connectorsLoading: false,
+  liveStatus: 'connecting',
+  runtimeRefreshing: false,
+  runtimeBannerDismissed: false,
+  connectorAuthHint: '',
+  compFilesError: '',
+  showAllCompFiles: false
 };
 
 const mediaDark = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
@@ -331,12 +337,143 @@ function selectThread(id) {
   $('composerInput')?.focus();
 }
 
+function scrubTokenFromLocation() {
+  try {
+    if (window.location.search.includes('token=') && window.history?.replaceState) {
+      const u = new URL(window.location.href);
+      if (u.searchParams.has('token')) {
+        u.searchParams.delete('token');
+        window.history.replaceState(null, '', u.pathname + u.search + u.hash);
+      }
+    }
+  } catch {
+    // ignore history errors
+  }
+}
+
+function renderRuntimeStatusIndicator() {
+  const pill = $('btnRuntimeStatus');
+  const dot = $('runtimeStatusDot');
+  const label = $('runtimeStatusLabel');
+  const meta = $('runtimeStatusMeta');
+  const banner = $('gbStatusBanner');
+  const bannerDot = $('statusBannerDot');
+  const bannerText = $('statusBannerText');
+  const bannerActions = $('statusBannerActions');
+
+  const rt = snapshot?.runtime;
+  const authSignedOut =
+    rt?.agyAuthState === 'signed_out' ||
+    /not signed in|authentication required|please log in/i.test(String(rt?.agyError || ''));
+  const activeWorkers = Number(rt?.cliWorkers?.activeWorkers) || 0;
+  const isOffline = ui.liveStatus === 'offline' || pollFailures >= 3;
+  const isReconnecting = !isOffline && ui.liveStatus === 'reconnecting';
+
+  if (pill && dot && label && meta) {
+    if (!rt) {
+      pill.hidden = true;
+    } else {
+      pill.hidden = false;
+      const modeText =
+        rt.mode === 'cli'
+          ? 'Server Mode · agy CLI'
+          : rt.mode === 'sidecar'
+            ? 'Antigravity App'
+            : rt.mode === 'dry_run'
+              ? 'Dry Run'
+              : 'Runtime unavailable';
+      label.textContent = modeText;
+
+      let dotCls = 'gb-runtime-dot is-ok';
+      let metaText = '';
+      if (isOffline) {
+        dotCls = 'gb-runtime-dot is-err';
+        metaText = 'Offline';
+      } else if (isReconnecting) {
+        dotCls = 'gb-runtime-dot is-warn is-pulse';
+        metaText = 'Reconnecting…';
+      } else if (rt.mode === 'unavailable' || authSignedOut) {
+        dotCls = 'gb-runtime-dot is-err';
+        metaText = authSignedOut ? 'Sign-in needed' : 'Action needed';
+      } else if (rt.mode === 'cli' && !rt.pluginInstalled) {
+        dotCls = 'gb-runtime-dot is-warn';
+        metaText = 'Plugin missing';
+      } else if (rt.mode === 'cli' && activeWorkers > 0) {
+        dotCls = 'gb-runtime-dot is-ok is-pulse';
+        metaText = `${activeWorkers} worker${activeWorkers === 1 ? '' : 's'}`;
+      }
+
+      dot.className = dotCls;
+      meta.textContent = metaText;
+      meta.hidden = !metaText;
+      pill.title = `${modeText}${metaText ? ` — ${metaText}` : ''} (Click for Runtime details)`;
+    }
+  }
+
+  if (banner && bannerDot && bannerText && bannerActions) {
+    if (isOffline || isReconnecting) {
+      banner.hidden = false;
+      banner.className = `gb-status-banner ${isOffline ? 'is-err' : 'is-warn'}`;
+      bannerDot.className = `gb-status-banner-dot ${isOffline ? 'is-err' : 'is-warn is-pulse'}`;
+      bannerText.textContent = isOffline
+        ? 'Connection lost — waiting to reconnect to GravityBot Studio…'
+        : 'Live connection interrupted — reconnecting…';
+      bannerActions.innerHTML =
+        '<button type="button" class="gb-btn gb-btn-ghost gb-btn-xs" id="btnReconnectLive">Reconnect</button>';
+    } else if (rt && !ui.runtimeBannerDismissed && (rt.mode === 'unavailable' || authSignedOut)) {
+      banner.hidden = false;
+      banner.className = 'gb-status-banner is-warn';
+      bannerDot.className = 'gb-status-banner-dot is-warn';
+      bannerText.textContent = authSignedOut
+        ? "Antigravity CLI needs sign-in — run 'agy' in your terminal or set GEMINI_API_KEY."
+        : rt.agyError || "No runtime connected — install 'agy' CLI or open inside Antigravity App.";
+      bannerActions.innerHTML =
+        '<button type="button" class="gb-btn gb-btn-ghost gb-btn-xs" data-open-runtime-settings="1">Runtime settings</button>' +
+        '<button type="button" class="gb-mini-btn" id="btnDismissStatusBanner" aria-label="Dismiss notice">✕</button>';
+    } else {
+      banner.hidden = true;
+      bannerActions.innerHTML = '';
+    }
+  }
+}
+
+async function refreshRuntimeStatus({ showErrors = true } = {}) {
+  if (ui.runtimeRefreshing) return;
+  ui.runtimeRefreshing = true;
+  if ($('dlgSettings')?.open && ui.settingsTab === 'general') renderSettingsDlg();
+  try {
+    let data;
+    try {
+      data = await api('/api/runtime?refresh=1');
+    } catch (err) {
+      if (err?.status === 404) {
+        data = await api('/api/version');
+      } else {
+        throw err;
+      }
+    }
+    if (snapshot && data?.runtime) {
+      snapshot.runtime = data.runtime;
+    }
+    ui.runtimeBannerDismissed = false;
+    renderRuntimeStatusIndicator();
+  } catch (err) {
+    if (showErrors) showToast(err?.message || 'Could not refresh runtime status');
+  } finally {
+    ui.runtimeRefreshing = false;
+    if ($('dlgSettings')?.open && ui.settingsTab === 'general' && !hasActiveInputInside($('dlgSettings'))) {
+      renderSettingsDlg();
+    }
+  }
+}
+
 function renderAll(forceScroll = false) {
   if (!snapshot) return;
   applyTheme();
   syncShell();
   renderSidebar(forceScroll);
   renderConnectorsBadge();
+  renderRuntimeStatusIndicator();
   const connMenu = $('connectorsMenu');
   if (connMenu && (connMenu.matches?.(':popover-open') || connMenu.classList.contains('is-open'))) {
     renderConnectorsMenu();
@@ -440,10 +577,23 @@ async function poll({ force = false } = {}) {
   pollQueued = false;
   try {
     const v = await api('/api/version');
-    const wasDisconnected = pollFailures >= 3;
+    const wasDisconnected = pollFailures >= 3 || ui.liveStatus === 'offline' || ui.liveStatus === 'reconnecting';
     pollFailures = 0;
+    if (v?.runtime && snapshot) {
+      const prevRtSig = JSON.stringify(snapshot.runtime || null);
+      const nextRtSig = JSON.stringify(v.runtime);
+      if (prevRtSig !== nextRtSig) {
+        snapshot.runtime = v.runtime;
+        renderRuntimeStatusIndicator();
+        if ($('dlgSettings')?.open && ui.settingsTab === 'general' && !hasActiveInputInside($('dlgSettings'))) {
+          renderSettingsDlg();
+        }
+      }
+    }
     if (wasDisconnected) {
-      showToast('Reconnected to GravityBot Studio');
+      ui.liveStatus = liveEventSource && liveEventSource.readyState === 1 ? 'connected' : 'reconnecting';
+      renderRuntimeStatusIndicator();
+      if (pollFailures === 0) showToast('Reconnected to GravityBot Studio');
       connectLiveEvents(true);
     }
     if (v?.agentApiHealth && v.agentApiHealth.ok === false && !lsDegradedNotified) {
@@ -461,6 +611,7 @@ async function poll({ force = false } = {}) {
     pollFailures += 1;
     if (err?.status === 401) {
       // Sidecar restarted with a rotated auth token — reload once to acquire fresh token
+      let reloadedRecently = false;
       try {
         const lastReload = Number(sessionStorage.getItem('gb4:lastAuthReload') || 0);
         if (Date.now() - lastReload > 10_000) {
@@ -468,14 +619,21 @@ async function poll({ force = false } = {}) {
           window.location.reload();
           return;
         }
+        reloadedRecently = true;
       } catch {
         // ignore storage errors
       }
-      if (pollFailures === 1 || pollFailures % 6 === 0) {
+      if (!isEmbeddedInAntigravityApp() && reloadedRecently) {
+        showAuthGate('Your Studio session expired. Enter your access token to unlock.');
+      } else if (pollFailures === 1 || pollFailures % 6 === 0) {
         showToast('Studio session refreshed — reload pane to reconnect');
       }
-    } else if (pollFailures === 3) {
-      showToast('Reconnecting to GravityBot Studio…');
+    } else {
+      ui.liveStatus = navigator.onLine === false ? 'offline' : pollFailures >= 3 ? 'offline' : 'reconnecting';
+      renderRuntimeStatusIndicator();
+      if (pollFailures === 3) {
+        showToast('Reconnecting to GravityBot Studio…');
+      }
     }
   } finally {
     pollBusy = false;
@@ -1129,13 +1287,62 @@ function bindEvents() {
         });
       return;
     }
-    if (t.closest('[data-plugin-auth]')) {
+    const pluginAuth = t.closest('[data-plugin-auth]');
+    if (pluginAuth) {
       if (isEmbeddedInAntigravityApp() && window.sidecar?.auth?.requestCredentialRefresh) {
         window.sidecar.auth.requestCredentialRefresh();
         showToast('Opened Plugins sign-in');
       } else {
-        showToast("Run 'agy' in your terminal (or open Plugins Manager in Antigravity) to sign in");
+        const targetName = pluginAuth.dataset.pluginAuth;
+        if ($('connectorsMenu')?.contains(pluginAuth)) {
+          ui.connectorAuthHint = targetName && targetName !== '1' ? targetName : 'connector';
+          renderConnectorsMenu();
+        } else {
+          showToast("Run 'agy' in your terminal (or open Plugins Manager in Antigravity App) to sign in");
+        }
       }
+      return;
+    }
+    if (t.closest('#btnDismissConnHint')) {
+      ui.connectorAuthHint = '';
+      renderConnectorsMenu();
+      return;
+    }
+    const copyCmdBtn = t.closest('[data-copy-cmd]');
+    if (copyCmdBtn?.dataset.copyCmd) {
+      copyText(copyCmdBtn.dataset.copyCmd, 'Command copied');
+      return;
+    }
+    if (t.closest('#btnRefreshRuntime')) {
+      refreshRuntimeStatus({ showErrors: true });
+      return;
+    }
+    if (t.closest('#btnReconnectLive')) {
+      liveReconnectDelayMs = 1500;
+      ui.liveStatus = 'reconnecting';
+      renderRuntimeStatusIndicator();
+      connectLiveEvents(true);
+      poll({ force: true });
+      return;
+    }
+    if (t.closest('#btnDismissStatusBanner')) {
+      ui.runtimeBannerDismissed = true;
+      renderRuntimeStatusIndicator();
+      return;
+    }
+    if (t.closest('[data-open-runtime-settings]')) {
+      openSettingsDlg({ tab: 'general' });
+      setTimeout(() => $('settingsRuntimeSection')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 30);
+      return;
+    }
+    if (t.closest('#btnRefreshCompFiles') || t.closest('#btnRetryCompFiles')) {
+      const b = activeBot();
+      if (b) ensureComputerFilesLoaded(b, true);
+      return;
+    }
+    if (t.closest('#btnShowAllCompFiles')) {
+      ui.showAllCompFiles = !ui.showAllCompFiles;
+      renderDrawer(true);
       return;
     }
     const openSidecar = t.closest('[data-open-sidecar]');
@@ -2007,16 +2214,25 @@ function bindEvents() {
   $('btnPlus').addEventListener('click', () => openCreateBotDlg());
   $('btnOpenTemplates').addEventListener('click', () => openTemplatesDlg());
   $('btnOpenSettings').addEventListener('click', () => openSettingsDlg());
+  $('btnRuntimeStatus')?.addEventListener('click', () => {
+    openSettingsDlg({ tab: 'general' });
+    setTimeout(() => $('settingsRuntimeSection')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 30);
+  });
   $('btnToggleHidden').addEventListener('click', () => {
     ui.hiddenOpen = !ui.hiddenOpen;
     renderSidebar();
   });
   $('btnStopTurn')?.addEventListener('click', () => {
     const cur = getSelected();
+    const stopBtn = $('btnStopTurn');
     if (!cur) return;
+    if (stopBtn) stopBtn.disabled = true;
     api('/api/chat/stop', { threadId: cur.item.id })
       .then(() => showToast('Stopped'))
-      .catch((err) => showToast(err.message));
+      .catch((err) => showToast(err.message))
+      .finally(() => {
+        if (stopBtn) stopBtn.disabled = false;
+      });
   });
   $('btnMobileBack').addEventListener('click', () => {
     ui.mobileView = 'list';
@@ -3018,9 +3234,13 @@ function connectLiveEvents(forceReconnect = false) {
     liveEventSource = es;
     es.addEventListener('open', () => {
       liveReconnectDelayMs = 1500;
+      ui.liveStatus = 'connected';
+      renderRuntimeStatusIndicator();
       poll();
     });
     es.addEventListener('version', (ev) => {
+      ui.liveStatus = 'connected';
+      renderRuntimeStatusIndicator();
       try {
         const d = JSON.parse(ev.data || '{}');
         if (!snapshot || d.version !== snapshot.version || d.bootId !== snapshot.bootId) poll();
@@ -3030,12 +3250,16 @@ function connectLiveEvents(forceReconnect = false) {
     });
     es.addEventListener('error', () => {
       if (liveEventSource !== es) return;
+      ui.liveStatus = navigator.onLine === false ? 'offline' : 'reconnecting';
+      renderRuntimeStatusIndicator();
       if (es.readyState === 2) {
         liveEventSource = null;
         scheduleLiveReconnect();
       }
     });
   } catch {
+    ui.liveStatus = navigator.onLine === false ? 'offline' : 'reconnecting';
+    renderRuntimeStatusIndicator();
     scheduleLiveReconnect();
   }
 }
@@ -3052,8 +3276,14 @@ window.addEventListener('focus', () => {
   connectLiveEvents(false);
   poll();
 });
+window.addEventListener('offline', () => {
+  ui.liveStatus = 'offline';
+  renderRuntimeStatusIndicator();
+});
 window.addEventListener('online', () => {
   liveReconnectDelayMs = 1500;
+  ui.liveStatus = 'reconnecting';
+  renderRuntimeStatusIndicator();
   connectLiveEvents(true);
   poll({ force: true });
 });
@@ -3349,34 +3579,167 @@ function startLiveSync() {
   setInterval(() => syncMiniComputerViewports({ fresh: true }), 1800);
 }
 
+function extractAuthToken(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  if (/^https?:\/\//i.test(s) || s.startsWith('/?') || s.includes('token=')) {
+    try {
+      const u = s.startsWith('http') ? new URL(s) : new URL(s, window.location.origin);
+      const tok = u.searchParams.get('token');
+      if (tok) return tok.trim();
+    } catch {
+      const m = /[?&#]token=([^&#\s]+)/i.exec(s);
+      if (m?.[1]) {
+        try {
+          return decodeURIComponent(m[1]).trim();
+        } catch {
+          return m[1].trim();
+        }
+      }
+    }
+  }
+  return s;
+}
+
+function getEffectiveThemeName() {
+  const cur = document.documentElement.dataset.theme;
+  if (cur === 'light' || cur === 'dark') return cur;
+  return mediaDark?.matches ? 'dark' : 'light';
+}
+
+function syncAuthThemeToggle() {
+  const iconEl = $('authThemeIcon');
+  const labelEl = $('authThemeLabel');
+  const btn = $('btnAuthThemeToggle');
+  if (!btn || !iconEl || !labelEl) return;
+  const eff = getEffectiveThemeName();
+  const nextLabel = eff === 'dark' ? 'Light' : 'Dark';
+  iconEl.innerHTML = iconSvg(eff === 'dark' ? 'sun' : 'moon', 13);
+  labelEl.textContent = nextLabel;
+  btn.title = `Switch to ${nextLabel.toLowerCase()} theme`;
+  btn.setAttribute('aria-label', `Switch to ${nextLabel.toLowerCase()} theme`);
+}
+
 function showAuthGate(errMsg = '') {
   const gate = $('gbAuthGate');
   const errEl = $('authGateError');
   const input = $('authTokenInput');
+  const pasteBtn = $('btnAuthPaste');
+  const vp = $('gbViewport');
   if (!gate) return;
   gate.hidden = false;
+  if (vp) vp.inert = true;
+  if (pasteBtn) pasteBtn.hidden = !navigator.clipboard?.readText;
+  syncAuthThemeToggle();
   if (errEl) {
     errEl.textContent = String(errMsg || '');
     errEl.hidden = !errMsg;
   }
-  setTimeout(() => input?.focus(), 0);
+  if (input) {
+    input.setAttribute('aria-invalid', errMsg ? 'true' : 'false');
+    if (errMsg) input.setAttribute('aria-describedby', 'authGateError');
+    else input.removeAttribute('aria-describedby');
+  }
+  setTimeout(() => {
+    input?.focus();
+    if (errMsg && input?.value) input.select();
+  }, 0);
 }
+
+$('btnAuthThemeToggle')?.addEventListener('click', () => {
+  const next = getEffectiveThemeName() === 'dark' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = next;
+  const meta = document.querySelector('meta[name="color-scheme"]');
+  if (meta) meta.content = next;
+  savePref('theme', next);
+  syncAuthThemeToggle();
+});
+
+$('btnAuthToggleVis')?.addEventListener('click', () => {
+  const input = $('authTokenInput');
+  const btn = $('btnAuthToggleVis');
+  if (!input || !btn) return;
+  const show = input.type === 'password';
+  input.type = show ? 'text' : 'password';
+  btn.setAttribute('aria-pressed', String(show));
+  btn.setAttribute('aria-label', show ? 'Hide access token' : 'Show access token');
+  btn.title = show ? 'Hide access token' : 'Show access token';
+  btn.innerHTML = iconSvg(show ? 'eyeOff' : 'eye', 14);
+  input.focus();
+});
+
+$('btnAuthPaste')?.addEventListener('click', async () => {
+  const input = $('authTokenInput');
+  if (!input || !navigator.clipboard?.readText) return;
+  try {
+    const raw = await navigator.clipboard.readText();
+    const extracted = extractAuthToken(raw);
+    if (!extracted) {
+      showToast('Clipboard is empty');
+      input.focus();
+      return;
+    }
+    input.value = extracted;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.focus();
+  } catch {
+    showToast('Clipboard access denied — paste with ⌘V');
+    input.focus();
+  }
+});
+
+$('authTokenInput')?.addEventListener('paste', (ev) => {
+  const pasted = ev.clipboardData?.getData('text') || '';
+  const extracted = extractAuthToken(pasted);
+  if (extracted && extracted !== pasted.trim()) {
+    ev.preventDefault();
+    ev.target.value = extracted;
+    ev.target.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+});
+
+$('authTokenInput')?.addEventListener('input', () => {
+  const errEl = $('authGateError');
+  const input = $('authTokenInput');
+  if (errEl && !errEl.hidden) {
+    errEl.textContent = '';
+    errEl.hidden = true;
+  }
+  if (input) {
+    input.setAttribute('aria-invalid', 'false');
+    input.removeAttribute('aria-describedby');
+  }
+});
 
 $('formAuthUnlock')?.addEventListener('submit', async (ev) => {
   ev.preventDefault();
   const input = $('authTokenInput');
   const btn = $('btnAuthUnlock');
+  const btnLabel = $('authUnlockLabel');
+  const visBtn = $('btnAuthToggleVis');
+  const pasteBtn = $('btnAuthPaste');
   const errEl = $('authGateError');
-  const token = String(input?.value || '').trim();
+  const token = extractAuthToken(input?.value || '');
   if (!token) {
     showAuthGate('Access token is required.');
     return;
   }
+  if (input && input.value !== token) input.value = token;
   if (errEl) {
     errEl.textContent = '';
     errEl.hidden = true;
   }
-  if (btn) btn.disabled = true;
+  if (input) {
+    input.setAttribute('aria-invalid', 'false');
+    input.readOnly = true;
+  }
+  if (visBtn) visBtn.disabled = true;
+  if (pasteBtn) pasteBtn.disabled = true;
+  if (btn) {
+    btn.disabled = true;
+    btn.setAttribute('aria-busy', 'true');
+  }
+  if (btnLabel) btnLabel.innerHTML = '<span class="gb-spinner"></span><span>Unlocking…</span>';
   try {
     const res = await fetch('/api/auth/login', {
       method: 'POST',
@@ -3393,11 +3756,19 @@ $('formAuthUnlock')?.addEventListener('submit', async (ev) => {
   } catch (err) {
     showAuthGate(err?.message || 'Could not reach GravityBot Studio.');
   } finally {
-    if (btn) btn.disabled = false;
+    if (input) input.readOnly = false;
+    if (visBtn) visBtn.disabled = false;
+    if (pasteBtn) pasteBtn.disabled = false;
+    if (btn) {
+      btn.disabled = false;
+      btn.removeAttribute('aria-busy');
+    }
+    if (btnLabel) btnLabel.textContent = 'Unlock Studio';
   }
 });
 
 bindEvents();
+if (window.__STUDIO_COOKIE_AUTH__) scrubTokenFromLocation();
 if (snapshot) {
   renderAll(true);
   maybeOpenStandaloneComputer();
@@ -3405,6 +3776,7 @@ if (snapshot) {
 } else {
   api('/api/bootstrap')
     .then((s) => {
+      if (window.__STUDIO_COOKIE_AUTH__) scrubTokenFromLocation();
       applySnapshot(s);
       maybeOpenStandaloneComputer();
       startLiveSync();

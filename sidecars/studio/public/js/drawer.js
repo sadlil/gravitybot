@@ -14,15 +14,20 @@ function ensureComputerFilesLoaded(bot, forceReload = false) {
   const cacheKey = `${bot.id}:${scope}:${subpath}:${snapshot?.version || 0}`;
   if (!forceReload && (ui.compFilesKey === cacheKey || ui.compFilesFetching === cacheKey)) return;
   ui.compFilesFetching = cacheKey;
+  ui.compFilesError = '';
   api(
     `/api/computer/files?botId=${encodeURIComponent(bot.id)}&scope=${encodeURIComponent(scope)}&subpath=${encodeURIComponent(subpath)}`
   )
     .then((res) => {
       ui.compFiles = res;
       ui.compFilesKey = cacheKey;
+      ui.compFilesError = '';
       renderDrawer(true);
     })
-    .catch(() => {})
+    .catch((err) => {
+      ui.compFilesError = err?.message || 'Could not load files.';
+      renderDrawer(true);
+    })
     .finally(() => {
       if (ui.compFilesFetching === cacheKey) ui.compFilesFetching = '';
     });
@@ -427,7 +432,10 @@ function renderDrawerComputerTab(bot, cur, comp, { isAdvanced }) {
                 <button type="button" class="gb-comp-scope-btn ${scope === 'bot' ? 'active' : ''}" data-comp-scope="bot" role="tab" aria-selected="${scope === 'bot'}">${esc(bot.name)}</button>
                 <button type="button" class="gb-comp-scope-btn ${scope === 'shared' ? 'active' : ''}" data-comp-scope="shared" role="tab" aria-selected="${scope === 'shared'}">Shared</button>
               </div>
-              <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnCompUpload">+ Add</button>
+              <div class="gb-receipt-actions">
+                <button type="button" class="gb-mini-btn ${ui.compFilesFetching ? 'is-spinning' : ''}" id="btnRefreshCompFiles" title="Refresh files" aria-label="Refresh files">${iconSvg('refresh', 12)}</button>
+                <button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnCompUpload">+ Add</button>
+              </div>
               <input type="file" id="compFileInput" hidden aria-label="Add file" />
             </div>
 
@@ -441,39 +449,50 @@ function renderDrawerComputerTab(bot, cur, comp, { isAdvanced }) {
             }
 
             ${
-              entries.length
-                ? `<div class="gb-list-stack">
-                    ${entries
-                      .slice(0, 20)
-                      .map((ent) => {
-                        if (ent.kind === 'dir') {
-                          return `<div class="gb-item-row click" data-comp-dir="${esc(ent.relPath)}">
-                            <span class="gb-menu-label">${iconSvg('folder', 14)}<span class="gb-item-title">${esc(ent.name)}</span></span>
-                            <span class="gb-item-sub">${iconSvg('chevronRight', 12)}</span>
-                          </div>`;
-                        }
-                        const dlHref = withTokenUrl(
-                          `/api/computer/download?botId=${encodeURIComponent(bot.id)}&scope=${encodeURIComponent(scope)}&path=${encodeURIComponent(ent.relPath)}`
-                        );
-                        return `<div class="gb-item-row">
-                          <button type="button" class="gb-btn-ghost" style="border:none;padding:0;text-align:start;flex:1;min-width:0;display:flex;align-items:center;gap:7px" data-comp-preview="${esc(ent.relPath)}">
-                            ${iconSvg('file', 13)}
-                            <span class="gb-item-title">${esc(ent.name)}</span>
-                          </button>
-                          <div class="gb-receipt-actions">
-                            ${
-                              scope === 'bot'
-                                ? `<button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-comp-share="${esc(ent.relPath)}" title="Share with all Bots">Share</button>`
-                                : ''
-                            }
-                            <a class="gb-mini-btn" href="${esc(dlHref)}" download="${esc(ent.name)}" title="Download" aria-label="Download ${esc(ent.name)}">${iconSvg('download', 12)}</a>
-                            <button type="button" class="gb-mini-btn danger" data-comp-del="${esc(ent.relPath)}" title="Delete" aria-label="Delete ${esc(ent.name)}">${iconSvg('trash', 12)}</button>
-                          </div>
-                        </div>`;
-                      })
-                      .join('')}
+              ui.compFilesError
+                ? `<div class="gb-comp-files-err">
+                    <span>${esc(ui.compFilesError)}</span>
+                    <button type="button" class="gb-btn gb-btn-ghost gb-btn-xs" id="btnRetryCompFiles">Retry</button>
                   </div>`
-                : `<p class="gb-muted-copy">${scope === 'shared' ? 'Shared files are available to every Bot.' : `Files ${esc(bot.name)} saves or downloads appear here.`}</p>`
+                : !fileList && ui.compFilesFetching
+                  ? `<p class="gb-muted-copy">Loading files…</p>`
+                  : entries.length
+                    ? `<div class="gb-list-stack">
+                        ${(ui.showAllCompFiles ? entries : entries.slice(0, 20))
+                          .map((ent) => {
+                            if (ent.kind === 'dir') {
+                              return `<div class="gb-item-row click" data-comp-dir="${esc(ent.relPath)}">
+                                <span class="gb-menu-label">${iconSvg('folder', 14)}<span class="gb-item-title">${esc(ent.name)}</span></span>
+                                <span class="gb-item-sub">${iconSvg('chevronRight', 12)}</span>
+                              </div>`;
+                            }
+                            const dlHref = withTokenUrl(
+                              `/api/computer/download?botId=${encodeURIComponent(bot.id)}&scope=${encodeURIComponent(scope)}&path=${encodeURIComponent(ent.relPath)}`
+                            );
+                            return `<div class="gb-item-row">
+                              <button type="button" class="gb-btn-ghost" style="border:none;padding:0;text-align:start;flex:1;min-width:0;display:flex;align-items:center;gap:7px" data-comp-preview="${esc(ent.relPath)}">
+                                ${iconSvg('file', 13)}
+                                <span class="gb-item-title">${esc(ent.name)}</span>
+                              </button>
+                              <div class="gb-receipt-actions">
+                                ${
+                                  scope === 'bot'
+                                    ? `<button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" data-comp-share="${esc(ent.relPath)}" title="Share with all Bots">Share</button>`
+                                    : ''
+                                }
+                                <a class="gb-mini-btn" href="${esc(dlHref)}" download="${esc(ent.name)}" title="Download" aria-label="Download ${esc(ent.name)}">${iconSvg('download', 12)}</a>
+                                <button type="button" class="gb-mini-btn danger" data-comp-del="${esc(ent.relPath)}" title="Delete" aria-label="Delete ${esc(ent.name)}">${iconSvg('trash', 12)}</button>
+                              </div>
+                            </div>`;
+                          })
+                          .join('')}
+                      </div>
+                      ${
+                        entries.length > 20
+                          ? `<button type="button" class="gb-btn gb-btn-ghost gb-btn-sm" id="btnShowAllCompFiles">${ui.showAllCompFiles ? 'Show fewer' : `Show all (${entries.length})`}</button>`
+                          : ''
+                      }`
+                    : `<p class="gb-muted-copy">${scope === 'shared' ? 'Shared files are available to every Bot.' : `Files ${esc(bot.name)} saves or downloads appear here.`}</p>`
             }
 
             ${

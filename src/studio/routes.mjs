@@ -81,7 +81,9 @@ import {
   delegateTaskToSubthread,
   execAgentApi,
   getAgentApiHealth,
+  getRuntimeStatus,
   handoffBetweenBots,
+  resolveRuntimeMode,
   runRoutineNow,
   sendChatMessage
 } from '../runtime/executor.mjs';
@@ -99,7 +101,12 @@ export function createStudioRoutes({ bootId, buildSnapshot, syncPending }) {
       'GET:/api/version',
       async () => {
         if (typeof syncPending === 'function') syncPending(750);
-        return { version: readStateVersion(), bootId, agentApiHealth: getAgentApiHealth() };
+        return {
+          version: readStateVersion(),
+          bootId,
+          agentApiHealth: getAgentApiHealth(),
+          runtime: getRuntimeStatus()
+        };
       }
     ],
     ['GET:/api/bootstrap', async ({ query }) => buildSnapshot({ forceSync: query?.sync === '1' })],
@@ -732,6 +739,11 @@ export function createStudioRoutes({ bootId, buildSnapshot, syncPending }) {
     [
       'POST:/_sidecar/send-message',
       async ({ body }) => {
+        if (resolveRuntimeMode() === 'cli') {
+          throw new Error(
+            'Sidecar SDK routes require Antigravity Desktop App mode; use /api/chat/send in Server mode.'
+          );
+        }
         const convId = String(body.conversationId || '').trim();
         if (!convId || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(convId)) throw new Error('Invalid conversationId.');
         const state = loadState();
@@ -754,6 +766,11 @@ export function createStudioRoutes({ bootId, buildSnapshot, syncPending }) {
     [
       'POST:/_sidecar/new-conversation',
       async ({ body }) => {
+        if (resolveRuntimeMode() === 'cli') {
+          throw new Error(
+            'Sidecar SDK routes require Antigravity Desktop App mode; use /api/chat/send in Server mode.'
+          );
+        }
         const rawModel = String(body.model || DEFAULT_BOT_MODEL).trim();
         const safeModel =
           rawModel === 'default' || rawModel === 'auto'
@@ -779,6 +796,11 @@ export function createStudioRoutes({ bootId, buildSnapshot, syncPending }) {
     [
       'POST:/_sidecar/get-conversation-metadata',
       async ({ body }) => {
+        if (resolveRuntimeMode() === 'cli') {
+          throw new Error(
+            'Sidecar SDK routes require Antigravity Desktop App mode; use /api/chat/send in Server mode.'
+          );
+        }
         const convId = String(body.conversationId || '').trim();
         if (!convId || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(convId)) throw new Error('Invalid conversationId.');
         const state = loadState();

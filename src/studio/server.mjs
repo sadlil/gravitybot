@@ -38,7 +38,15 @@ import { getBotBrowserSession, getStudioBridgeRuntimePath, stopAllBotBrowsers } 
 import { syncAllBotAgents } from '../runtime/agent_sync.mjs';
 import { decorateRoutine } from '../routines/service.mjs';
 import { RoutineScheduler } from '../routines/scheduler.mjs';
-import { getAgentApiHealth, runRoutineNow, syncPendingTurns } from '../runtime/executor.mjs';
+import {
+  configureRuntime,
+  getAgentApiHealth,
+  getRuntimeStatus,
+  normalizeRuntimeMode,
+  runRoutineNow,
+  stopAllCliWorkers,
+  syncPendingTurns
+} from '../runtime/executor.mjs';
 import { handleArtifactEmbedRequest, handleArtifactInfoRequest } from './artifacts.mjs';
 import { bundleStudioJs, loadPreloadJs, readStudioCss, renderStudioHtml } from './assets.mjs';
 import loadStudioConfig from '../../studio.config.mjs';
@@ -221,7 +229,8 @@ export function buildBootstrapSnapshot({ forceSync = false, redactSecretsForLan 
     mascots: BOT_MASCOTS,
     colors: BOT_COLORS,
     dryRun: isDryRun(),
-    agentApiHealth: getAgentApiHealth()
+    agentApiHealth: getAgentApiHealth(),
+    runtime: getRuntimeStatus()
   };
 }
 
@@ -257,6 +266,10 @@ export function createStudioServer({
   port,
   token,
   host,
+  runtime,
+  tlsCert,
+  tlsKey,
+  serverMode = false,
   lanPort,
   lanHost,
   lanToken,
@@ -266,10 +279,22 @@ export function createStudioServer({
   allowedOrigins
 } = {}) {
   const studioConfig = loadStudioConfig();
+  const resolvedRuntime = normalizeRuntimeMode(runtime ?? studioConfig.runtime);
+  const isStandaloneServer = Boolean(
+    serverMode ||
+      resolvedRuntime === 'cli' ||
+      (!process.env.ANTIGRAVITY_LS_ADDRESS?.trim() && !process.env.ANTIGRAVITY_SIDECAR_WEB_PORT?.trim())
+  );
+  configureRuntime({
+    mode: resolvedRuntime,
+    allowCliInProcess: Boolean(serverMode || resolvedRuntime === 'cli' || !process.env.ANTIGRAVITY_LS_ADDRESS?.trim())
+  });
   const resolvedPort = port ?? studioConfig.port;
   const resolvedHost = String(host ?? studioConfig.host).trim() || '127.0.0.1';
   const explicitToken = String(token ?? studioConfig.token ?? '').trim();
   const resolvedToken = explicitToken || randomBytes(24).toString('hex');
+  const resolvedTlsCert = String(tlsCert ?? studioConfig.tlsCert ?? '').trim();
+  const resolvedTlsKey = String(tlsKey ?? studioConfig.tlsKey ?? '').trim();
   const resolvedLanPort = lanPort ?? studioConfig.lanPort;
   const resolvedLanHost = String(lanHost ?? studioConfig.lanHost ?? '').trim() || '0.0.0.0';
   const resolvedLanToken = String(lanToken ?? studioConfig.lanToken ?? '').trim();
@@ -279,6 +304,18 @@ export function createStudioServer({
   const configuredOrigins = allowedOrigins ?? studioConfig.allowedOrigins;
   let activeHost = resolvedHost;
   let lanServer = null;
+  let internalBridgeServer = null;
+  let usePrimaryTls = false;
+  let primaryTlsOpts = null;
+  if (resolvedTlsCert && resolvedTlsKey) {
+    primaryTlsOpts = {
+      cert: readFileSync(resolvedTlsCert),
+      key: readFileSync(resolvedTlsKey)
+    };
+    usePrimaryTls = true;
+  } else if (resolvedTlsCert || resolvedTlsKey) {
+    throw new Error('Both tlsCert and tlsKey must be provided together to enable HTTPS.');
+  }
   const internalBridgeToken = randomBytes(18).toString('hex');
   const embedReadToken = randomBytes(18).toString('hex');
   const sessionCookieKey = randomBytes(32);
@@ -372,7 +409,7 @@ export function createStudioServer({
 
   const scheduler = new RoutineScheduler({ onRun: () => broadcastVersion() });
   scheduler.start();
-  const preloadContent = loadPreloadJs();
+  const preloadContent = loadPreloadJs({ standalone: isStandaloneServer });
   const routes = createStudioRoutes({
     bootId: SERVER_BOOT_ID,
     buildSnapshot: buildBootstrapSnapshot,
@@ -605,6 +642,15 @@ export function createStudioServer({
         return;
       }
 
+      if (method === 'GET' && urlObj.pathname === '/healthz') {
+        const runtimeStatus = getRuntimeStatus();
+        return sendJson(res, 200, {
+          ok: true,
+          mode: runtimeStatus.mode,
+          bootId: SERVER_BOOT_ID
+        });
+      }
+
       if (method === 'POST' && urlObj.pathname.startsWith('/api/webhook/')) {
         if (isLanListener && !resolvedAllowLanWebhooks) {
           return sendJson(res, 403, { error: 'Webhooks are disabled on the LAN listener.' });
@@ -704,7 +750,7 @@ export function createStudioServer({
           const html = renderStudioHtml({
             activeToken: verifiedToken,
             embedToken: isAuthed ? embedReadToken : '',
-            cookieAuth: Boolean(isAuthed && isLanListener),
+            cookieAuth: Boolean(isAuthed && (isLanListener || serverMode || authRes.viaCookie)),
             initialSnapshot: isAuthed ? buildBootstrapSnapshot({ redactSecretsForLan: isLanListener }) : null,
             preloadContent
           });
@@ -920,14 +966,15 @@ export function createStudioServer({
     }
   }
 
-  const server = createServer((req, res) =>
+  const onPrimaryReq = (req, res) =>
     handleRequest(req, res, {
       fallbackPort: resolvedPort,
       boundHost: activeHost,
       validTokens: resolvedToken ? [resolvedToken] : [],
-      requireToken: Boolean(resolvedToken)
-    })
-  );
+      requireToken: Boolean(resolvedToken),
+      isTls: usePrimaryTls
+    });
+  const server = usePrimaryTls ? createHttpsServer(primaryTlsOpts, onPrimaryReq) : createServer(onPrimaryReq);
 
   return {
     server,
@@ -937,69 +984,109 @@ export function createStudioServer({
       if (!isLoopbackHost(targetHost) && !explicitToken) {
         return Promise.reject(
           new Error(
-            `Refusing to bind GravityBot Studio to non-loopback host "${targetHost}" without an auth token. Set ANTIGRAVITY_SIDECAR_UI_TOKEN.`
+            `Refusing to bind GravityBot Studio to non-loopback host "${targetHost}" without an auth token. Set GRAVITYBOT_TOKEN (or ANTIGRAVITY_SIDECAR_UI_TOKEN).`
+          )
+        );
+      }
+      if (!isLoopbackHost(targetHost) && explicitToken.length < MIN_LAN_TOKEN_LENGTH) {
+        return Promise.reject(
+          new Error(
+            `Refusing to bind GravityBot Studio to non-loopback host "${targetHost}" with a short auth token (minimum ${MIN_LAN_TOKEN_LENGTH} characters).`
           )
         );
       }
       activeHost = targetHost;
       return new Promise((resolvePromise, rejectPromise) => {
         server.once('error', rejectPromise);
-        server.listen(listenPort, targetHost, () => {
+        server.listen(listenPort, targetHost, async () => {
           const actualPort = server.address()?.port || listenPort;
+          let bridgePort = actualPort;
+          if (usePrimaryTls) {
+            try {
+              internalBridgeServer = createServer(async (bReq, bRes) => {
+                try {
+                  const tok =
+                    typeof bReq.headers['x-sidecar-token'] === 'string' ? bReq.headers['x-sidecar-token'].trim() : '';
+                  if (!safeTokenCompare(tok, internalBridgeToken)) {
+                    return sendJson(bRes, 401, { error: 'unauthorized' });
+                  }
+                  const bUrl = new URL(bReq.url || '/', 'http://127.0.0.1');
+                  if ((bReq.method || 'GET').toUpperCase() !== 'POST' || bUrl.pathname !== '/api/computer/browser') {
+                    return sendJson(bRes, 404, { error: 'Not Found' });
+                  }
+                  const body = await readJsonBody(bReq);
+                  const browserHandler = routes.get('POST:/api/computer/browser');
+                  const out = await browserHandler({ query: {}, body, req: bReq, res: bRes });
+                  return sendJson(bRes, 200, out);
+                } catch (err) {
+                  return sendJson(bRes, 500, { error: err instanceof Error ? err.message : String(err) });
+                }
+              });
+              bridgePort = await new Promise((resBridge, rejBridge) => {
+                internalBridgeServer.once('error', rejBridge);
+                internalBridgeServer.listen(0, '127.0.0.1', () => {
+                  resBridge(internalBridgeServer.address()?.port || actualPort);
+                });
+              });
+            } catch {
+              internalBridgeServer = null;
+            }
+          }
           try {
             writeJsonAtomic(getStudioBridgeRuntimePath(), {
               pid: process.pid,
-              port: actualPort,
+              port: bridgePort,
               token: internalBridgeToken,
               startedAt: nowIso()
             });
           } catch {
             // ignore best-effort runtime file write
           }
+          const runtimeStatus = getRuntimeStatus();
+          const proto = usePrimaryTls ? 'https' : 'http';
           const urlHint = !explicitToken
-            ? `http://${targetHost}:${actualPort}/?token=${resolvedToken}`
-            : `http://${targetHost}:${actualPort}`;
-          console.log(`[gravitybot studio] listening on ${urlHint}${isDryRun() ? ' (DRY RUN)' : ''}`);
+            ? `${proto}://${targetHost}:${actualPort}/?token=${resolvedToken}`
+            : `${proto}://${targetHost}:${actualPort}`;
+          const modeLabel = isDryRun()
+            ? ' (DRY RUN)'
+            : runtimeStatus.mode === 'cli'
+              ? ' (Server mode · Antigravity CLI)'
+              : runtimeStatus.mode === 'sidecar'
+                ? ' (Antigravity App)'
+                : ' (Antigravity connection unavailable)';
+          console.log(`[gravitybot studio] listening on ${urlHint}${modeLabel}`);
+
+          const buildStartResult = (extra = {}) => ({
+            server,
+            port: actualPort,
+            host: targetHost,
+            token: resolvedToken,
+            tls: usePrimaryTls,
+            bridgePort,
+            mode: runtimeStatus.mode,
+            lanServer: null,
+            lanPort: 0,
+            ...extra
+          });
 
           const shouldStartLan =
             resolvedLanPort > 0 && !(targetHost === resolvedLanHost && actualPort === resolvedLanPort);
           if (!shouldStartLan) {
-            resolvePromise({
-              server,
-              port: actualPort,
-              host: targetHost,
-              token: resolvedToken,
-              lanServer: null,
-              lanPort: 0
-            });
+            resolvePromise(buildStartResult());
             return;
           }
           if (!resolvedLanToken) {
             console.warn(
               `[gravitybot studio] skipping LAN listener on ${resolvedLanHost}:${resolvedLanPort} without lanToken.`
             );
-            resolvePromise({
-              server,
-              port: actualPort,
-              host: targetHost,
-              token: resolvedToken,
-              lanServer: null,
-              lanPort: 0
-            });
+            resolvePromise(buildStartResult());
             return;
           }
           if (resolvedLanToken.length < MIN_LAN_TOKEN_LENGTH) {
             console.warn(
               `[gravitybot studio] skipping LAN listener on ${resolvedLanHost}:${resolvedLanPort}: lanToken must be at least ${MIN_LAN_TOKEN_LENGTH} characters.`
             );
-            resolvePromise({
-              server,
-              port: actualPort,
-              host: targetHost,
-              token: resolvedToken,
-              lanServer: null,
-              lanPort: 0
-            });
+            resolvePromise(buildStartResult());
             return;
           }
 
@@ -1017,14 +1104,7 @@ export function createStudioServer({
                 `[gravitybot studio] skipping LAN listener on ${resolvedLanHost}:${resolvedLanPort}: failed to read TLS cert/key:`,
                 tlsErr?.message || tlsErr
               );
-              resolvePromise({
-                server,
-                port: actualPort,
-                host: targetHost,
-                token: resolvedToken,
-                lanServer: null,
-                lanPort: 0
-              });
+              resolvePromise(buildStartResult());
               return;
             }
           }
@@ -1048,14 +1128,7 @@ export function createStudioServer({
               err?.message || err
             );
             lanServer = null;
-            resolvePromise({
-              server,
-              port: actualPort,
-              host: targetHost,
-              token: resolvedToken,
-              lanServer: null,
-              lanPort: 0
-            });
+            resolvePromise(buildStartResult());
           };
           lanServer.once('error', onLanBindError);
           try {
@@ -1070,19 +1143,17 @@ export function createStudioServer({
                 );
               });
               const actualLanPort = lanServer.address()?.port || resolvedLanPort;
-              const proto = useLanTls ? 'https' : 'http';
+              const lanProto = useLanTls ? 'https' : 'http';
               console.log(
-                `[gravitybot studio] LAN listener active on ${proto}://${resolvedLanHost}:${actualLanPort}${isDryRun() ? ' (DRY RUN)' : ''}`
+                `[gravitybot studio] LAN listener active on ${lanProto}://${resolvedLanHost}:${actualLanPort}${isDryRun() ? ' (DRY RUN)' : ''}`
               );
-              resolvePromise({
-                server,
-                port: actualPort,
-                host: targetHost,
-                token: resolvedToken,
-                lanServer,
-                lanPort: actualLanPort,
-                lanTls: useLanTls
-              });
+              resolvePromise(
+                buildStartResult({
+                  lanServer,
+                  lanPort: actualLanPort,
+                  lanTls: useLanTls
+                })
+              );
             });
           } catch (err) {
             onLanBindError(err);
@@ -1090,7 +1161,7 @@ export function createStudioServer({
         });
       });
     },
-    stop() {
+    async stop() {
       unsubscribeState();
       clearInterval(externalStateWatcher);
       clearInterval(sseHeartbeat);
@@ -1104,6 +1175,7 @@ export function createStudioServer({
         // ignore runtime file cleanup errors
       }
       stopAllBotBrowsers().catch(() => {});
+      await stopAllCliWorkers().catch(() => {});
       for (const client of sseClients) {
         try {
           client.end();
@@ -1121,6 +1193,12 @@ export function createStudioServer({
         lanServer = null;
         ls.closeAllConnections?.();
         closes.push(new Promise((resolvePromise) => ls.close(() => resolvePromise())));
+      }
+      if (internalBridgeServer) {
+        const bs = internalBridgeServer;
+        internalBridgeServer = null;
+        bs.closeAllConnections?.();
+        closes.push(new Promise((resolvePromise) => bs.close(() => resolvePromise())));
       }
       return Promise.all(closes);
     }

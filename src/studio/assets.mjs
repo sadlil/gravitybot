@@ -21,17 +21,19 @@ export function getStudioPublicDir() {
   return join(getPluginRoot(), 'sidecars', 'studio', 'public');
 }
 
-export function loadPreloadJs() {
-  const candidates = [
-    join(homedir(), '.gemini', 'config', 'node_modules', 'sidecar_sdk', 'preload.js'),
-    join(homedir(), '.gemini', 'antigravity', 'lib', 'node_modules', 'sidecar_sdk', 'preload.js')
-  ];
-  for (const p of candidates) {
-    if (existsSync(p)) {
-      try {
-        return readFileSync(p, 'utf-8');
-      } catch {
-        // try next fallback
+export function loadPreloadJs({ standalone = false } = {}) {
+  if (!standalone) {
+    const candidates = [
+      join(homedir(), '.gemini', 'config', 'node_modules', 'sidecar_sdk', 'preload.js'),
+      join(homedir(), '.gemini', 'antigravity', 'lib', 'node_modules', 'sidecar_sdk', 'preload.js')
+    ];
+    for (const p of candidates) {
+      if (existsSync(p)) {
+        try {
+          return readFileSync(p, 'utf-8');
+        } catch {
+          // try next fallback
+        }
       }
     }
   }
@@ -50,6 +52,7 @@ export function loadPreloadJs() {
     return fetch(method === 'GET' ? withTokenUrl(url) : url, { credentials: 'same-origin', ...options, headers });
   }
   window.sidecar = {
+    standalone: ${Boolean(standalone)},
     fetch: secureFetch,
     ui: {
       toggleConversation: (conversationId, opts) => window.parent?.postMessage({ type: 'toggle-conversation', payload: { conversationId, ...(opts || {}) } }, '*')

@@ -168,6 +168,7 @@ const {
   const store = await import('../src/store/index.mjs');
   return { ...rt, ...store };
 });
+const { createStudioServer } = await import('../src/studio/server.mjs');
 
 function readSpawnEvents() {
   try {
@@ -443,4 +444,66 @@ test('transcript parser maps agy CLI tool names (view_file, write_to_file, repla
     turns[0].libraryItems.map((i) => i.path),
     ['/tmp/out.md', '/tmp/patch.mjs']
   );
+});
+
+test('Server mode HTTP end-to-end: /healthz, /api/bootstrap runtime status, chat turn via CLI driver, and clean stop', async () => {
+  const studio = createStudioServer({
+    serverMode: true,
+    runtime: 'cli',
+    host: '127.0.0.1',
+    port: 0,
+    token: 'server-mode-test-token-0123456789abcdef',
+    lanPort: 0
+  });
+  try {
+    const info = await studio.start();
+    assert.equal(info.mode, 'cli');
+    assert.ok(info.port > 0);
+
+    // /healthz works without auth token
+    const healthRes = await fetch(`http://127.0.0.1:${info.port}/healthz`);
+    assert.equal(healthRes.status, 200);
+    const healthJson = await healthRes.json();
+    assert.equal(healthJson.ok, true);
+    assert.equal(healthJson.mode, 'cli');
+
+    // /api/bootstrap includes runtime metadata
+    const bootRes = await fetch(`http://127.0.0.1:${info.port}/api/bootstrap`, {
+      headers: { 'X-Sidecar-Token': info.token }
+    });
+    assert.equal(bootRes.status, 200);
+    const bootJson = await bootRes.json();
+    assert.equal(bootJson.runtime?.mode, 'cli');
+    assert.equal(bootJson.runtime?.agyVersion, '1.5.23-mock');
+
+    const bot = bootJson.bots[0];
+    assert.ok(bot?.id);
+
+    // Send chat message via HTTP API and verify mock agy replies
+    const sendRes = await fetch(`http://127.0.0.1:${info.port}/api/chat/send`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Sidecar-Token': info.token },
+      body: JSON.stringify({ threadId: bot.id, text: 'Hello over HTTP Server mode' })
+    });
+    assert.equal(sendRes.status, 200);
+    const sendJson = await sendRes.json();
+    assert.equal(sendJson.launch.runtime, 'cli');
+
+    await waitFor(() => {
+      const b = findBot(loadState(), bot.id);
+      return b?.status === 'idle' && b.messages.some((m) => m.role === 'bot' && /Mock reply/.test(m.text)) ? b : null;
+    });
+
+    // Sidecar bridge routes reject cleanly in CLI server mode
+    const sidecarBridgeRes = await fetch(`http://127.0.0.1:${info.port}/_sidecar/new-conversation`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Sidecar-Token': info.token },
+      body: JSON.stringify({ message: 'hi' })
+    });
+    assert.equal(sidecarBridgeRes.status, 500);
+    const sidecarErr = await sidecarBridgeRes.json();
+    assert.match(sidecarErr.error, /Desktop App mode/);
+  } finally {
+    await studio.stop();
+  }
 });

@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, request as httpRequest } from 'node:http';
+import { request as httpsRequest } from 'node:https';
 import { join } from 'node:path';
 import { setupTestEnv } from './helpers.mjs';
 
@@ -36,26 +38,35 @@ function rawHttpGet({ port, path, headers = {} }) {
 
 test('studio.config.mjs provides safe defaults, reads env overrides, and loads studio.local.json', () => {
   const defaults = loadStudioConfig({ GRAVITYBOT_DRY_RUN: '1' });
+  assert.equal(defaults.runtime, 'auto');
   assert.equal(defaults.host, '127.0.0.1');
   assert.equal(defaults.port, 0);
   assert.equal(defaults.token, '');
+  assert.equal(defaults.tlsCert, '');
+  assert.equal(defaults.tlsKey, '');
   assert.equal(defaults.lanPort, 0);
   assert.equal(defaults.lanToken, '');
   assert.deepEqual(defaults.allowedOrigins, []);
 
   const fromEnv = loadStudioConfig({
     GRAVITYBOT_DRY_RUN: '1',
+    GRAVITYBOT_RUNTIME: 'headless',
     GRAVITYBOT_HOST: '0.0.0.0',
     ANTIGRAVITY_SIDECAR_WEB_PORT: '4517',
     ANTIGRAVITY_SIDECAR_UI_TOKEN: 'env-secret',
+    GRAVITYBOT_TLS_CERT: '/tmp/cert.pem',
+    GRAVITYBOT_TLS_KEY: '/tmp/key.pem',
     GRAVITYBOT_LAN_HOST: '0.0.0.0',
     GRAVITYBOT_LAN_PORT: '4518',
     GRAVITYBOT_LAN_TOKEN: 'lan-secret',
     GRAVITYBOT_ALLOWED_ORIGINS: 'http://192.168.1.50:4517, https://studio.example.com'
   });
+  assert.equal(fromEnv.runtime, 'cli');
   assert.equal(fromEnv.host, '0.0.0.0');
   assert.equal(fromEnv.port, 4517);
   assert.equal(fromEnv.token, 'env-secret');
+  assert.equal(fromEnv.tlsCert, '/tmp/cert.pem');
+  assert.equal(fromEnv.tlsKey, '/tmp/key.pem');
   assert.equal(fromEnv.lanHost, '0.0.0.0');
   assert.equal(fromEnv.lanPort, 4518);
   assert.equal(fromEnv.lanToken, 'lan-secret');
@@ -104,10 +115,105 @@ test('studio.config.mjs provides safe defaults, reads env overrides, and loads s
   rmSync(dataDirCfg, { force: true });
 });
 
-test('createStudioServer refuses non-loopback host without auth token', async () => {
+test('createStudioServer refuses non-loopback host without auth token or with short token', async () => {
   const studio = createStudioServer({ host: '0.0.0.0', port: 0, token: '', lanPort: 0 });
   try {
     await assert.rejects(() => studio.start(), /Refusing to bind GravityBot Studio to non-loopback host/);
+  } finally {
+    await studio.stop();
+  }
+
+  const weakStudio = createStudioServer({ host: '0.0.0.0', port: 0, token: 'too-short-token', lanPort: 0 });
+  try {
+    await assert.rejects(() => weakStudio.start(), /minimum 32 characters/);
+  } finally {
+    await weakStudio.stop();
+  }
+});
+
+test('createStudioServer serves HTTPS with ; Secure cookies and loopback browser bridge when tlsCert/tlsKey are set', async (t) => {
+  const certPath = join(env.root, 'server-cert.pem');
+  const keyPath = join(env.root, 'server-key.pem');
+  try {
+    execFileSync(
+      'openssl',
+      [
+        'req',
+        '-x509',
+        '-newkey',
+        'rsa:2048',
+        '-nodes',
+        '-keyout',
+        keyPath,
+        '-out',
+        certPath,
+        '-days',
+        '1',
+        '-subj',
+        '/CN=127.0.0.1'
+      ],
+      { stdio: ['ignore', 'pipe', 'pipe'] }
+    );
+  } catch {
+    t.skip('openssl not available in PATH');
+    return;
+  }
+
+  const studio = createStudioServer({
+    serverMode: true,
+    host: '127.0.0.1',
+    port: 0,
+    token: STRONG_LAN_TOK,
+    tlsCert: certPath,
+    tlsKey: keyPath,
+    lanPort: 0
+  });
+  try {
+    const info = await studio.start();
+    assert.equal(info.tls, true);
+    assert.ok(info.bridgePort > 0 && info.bridgePort !== info.port);
+
+    const httpsGet = (path) =>
+      new Promise((resolve, reject) => {
+        const req = httpsRequest(
+          { hostname: '127.0.0.1', port: info.port, path, method: 'GET', rejectUnauthorized: false },
+          (res) => {
+            const chunks = [];
+            res.on('data', (c) => chunks.push(c));
+            res.on('end', () =>
+              resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks).toString('utf-8') })
+            );
+          }
+        );
+        req.on('error', reject);
+        req.end();
+      });
+
+    const health = await httpsGet('/healthz');
+    assert.equal(health.status, 200);
+    assert.equal(JSON.parse(health.body).ok, true);
+
+    const htmlRes = await httpsGet(`/?token=${STRONG_LAN_TOK}`);
+    assert.equal(htmlRes.status, 200);
+    assert.match(htmlRes.headers['set-cookie']?.[0] || '', /;\s*Secure\b/i);
+
+    const bridgeRuntime = JSON.parse(readFileSync(join(env.dataDir, 'studio_runtime.json'), 'utf-8'));
+    assert.equal(bridgeRuntime.port, info.bridgePort);
+
+    // Loopback HTTP bridge rejects bad token and non-browser routes
+    const unauthBridge = await fetch(`http://127.0.0.1:${info.bridgePort}/api/computer/browser`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Sidecar-Token': 'wrong-token' },
+      body: JSON.stringify({ botId: 'bot-atlas', action: 'status' })
+    });
+    assert.equal(unauthBridge.status, 401);
+
+    const otherRouteBridge = await fetch(`http://127.0.0.1:${info.bridgePort}/api/bootstrap`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Sidecar-Token': bridgeRuntime.token },
+      body: '{}'
+    });
+    assert.equal(otherRouteBridge.status, 404);
   } finally {
     await studio.stop();
   }
@@ -118,6 +224,10 @@ test('createStudioServer auto-generates an ephemeral token on loopback when no t
   try {
     const info = await studio.start();
     assert.ok(info.token && info.token.length >= 32);
+    const health = await fetch(`http://127.0.0.1:${info.port}/healthz`);
+    assert.equal(health.status, 200);
+    const healthJson = await health.json();
+    assert.equal(healthJson.ok, true);
     const unauth = await fetch(`http://127.0.0.1:${info.port}/api/version`);
     assert.equal(unauth.status, 401);
     const authed = await fetch(`http://127.0.0.1:${info.port}/api/version`, {

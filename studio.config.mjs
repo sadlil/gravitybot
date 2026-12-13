@@ -61,9 +61,19 @@ function readLocalConfig(env, localConfigPath = '') {
   }
 }
 
+export function normalizeConfigRuntimeMode(raw) {
+  const val = String(raw || '')
+    .trim()
+    .toLowerCase();
+  if (val === 'app' || val === 'sidecar') return 'sidecar';
+  if (val === 'server' || val === 'headless' || val === 'cli') return 'cli';
+  return 'auto';
+}
+
 export default function loadStudioConfig(env = process.env, { localConfigPath = '' } = {}) {
   const local = readLocalConfig(env, localConfigPath);
   return {
+    runtime: normalizeConfigRuntimeMode(env.GRAVITYBOT_RUNTIME || env.GRAVITYBOT_MODE || local.runtime || 'auto'),
     host: String(env.GRAVITYBOT_HOST || local.host || '127.0.0.1').trim() || '127.0.0.1',
     port:
       Number.parseInt(String(env.ANTIGRAVITY_SIDECAR_WEB_PORT || env.GRAVITYBOT_PORT || local.port || '0'), 10) || 0,
@@ -75,6 +85,8 @@ export default function loadStudioConfig(env = process.env, { localConfigPath = 
         local.token ||
         ''
     ).trim(),
+    tlsCert: String(env.GRAVITYBOT_TLS_CERT || local.tlsCert || '').trim(),
+    tlsKey: String(env.GRAVITYBOT_TLS_KEY || local.tlsKey || '').trim(),
     lanHost: String(env.GRAVITYBOT_LAN_HOST || local.lanHost || '').trim(),
     lanPort: Number.parseInt(String(env.GRAVITYBOT_LAN_PORT || local.lanPort || '0'), 10) || 0,
     lanToken: String(env.GRAVITYBOT_LAN_TOKEN || local.lanToken || '').trim(),

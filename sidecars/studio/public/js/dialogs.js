@@ -792,6 +792,37 @@ function renderSettingsDlg() {
           </button>
         </div>
       </div>
+      ${(() => {
+        const rt = snapshot?.runtime;
+        if (!rt) return '';
+        const modeLabel =
+          rt.mode === 'sidecar'
+            ? 'Antigravity App (Sidecar)'
+            : rt.mode === 'cli'
+              ? `Server Mode (Antigravity CLI${rt.agyVersion ? ` ${rt.agyVersion}` : ''})`
+              : rt.mode === 'dry_run'
+                ? 'Dry Run (Simulated)'
+                : 'Not connected';
+        const subNote =
+          rt.mode === 'cli' && !rt.pluginInstalled
+            ? "Tip: run 'gravitybot install' so Antigravity CLI loads GravityBot MCP tools & Auto-Review hooks."
+            : rt.mode === 'unavailable'
+              ? rt.agyError || "Open GravityBot inside Antigravity App or install the 'agy' CLI."
+              : rt.mode === 'cli'
+                ? `${rt.cliWorkers?.activeWorkers || 0} active CLI worker${rt.cliWorkers?.activeWorkers === 1 ? '' : 's'}`
+                : 'Running inside Antigravity';
+        return `<div class="gb-panel-section">
+              <span class="gb-sec-title">Runtime</span>
+              <div class="gb-nav-group">
+                <div class="gb-nav-row">
+                  <div class="gb-nav-row-meta">
+                    <span class="gb-nav-row-title">${esc(modeLabel)}</span>
+                    <span class="gb-nav-row-sub">${esc(subNote)}</span>
+                  </div>
+                </div>
+              </div>
+            </div>`;
+      })()}
       ${
         window.__STUDIO_COOKIE_AUTH__
           ? `<div class="gb-panel-section">

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import vm from 'node:vm';
 import { setupTestEnv, waitFor } from './helpers.mjs';
 
 const env = setupTestEnv('gb-cli-driver-');
@@ -172,6 +173,7 @@ const {
   return { ...rt, ...store, ...routines };
 });
 const { createStudioServer } = await import('../src/studio/server.mjs');
+const { bundleStudioJs, loadPreloadJs } = await import('../src/studio/assets.mjs');
 
 function readSpawnEvents() {
   try {
@@ -599,4 +601,15 @@ test('gravitybot serve subprocess starts in Server mode, handles chat, and exits
   const finishedBot = findBot(loadState(), rtBot.id);
   assert.equal(finishedBot.status, 'idle');
   assert.ok(finishedBot.messages.some((m) => m.role === 'bot' && /Delayed reply/.test(m.text)));
+});
+
+test('Studio UI bundle compiles cleanly with standalone Server Mode runtime card and preload shim', () => {
+  const bundle = bundleStudioJs();
+  assert.doesNotThrow(() => new vm.Script(bundle, { filename: 'studio-bundle.js' }));
+  assert.match(bundle, /function isEmbeddedInAntigravityApp/);
+  assert.match(bundle, /Server Mode \(Antigravity CLI/);
+
+  const standalonePreload = loadPreloadJs({ standalone: true });
+  assert.doesNotThrow(() => new vm.Script(standalonePreload, { filename: 'preload-standalone.js' }));
+  assert.match(standalonePreload, /standalone:\s*true/);
 });

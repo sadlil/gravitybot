@@ -121,6 +121,12 @@ function resolveThreadById(id) {
   return null;
 }
 
+function isEmbeddedInAntigravityApp() {
+  return Boolean(
+    window.parent && window.parent !== window && !window.sidecar?.standalone && snapshot?.runtime?.mode === 'sidecar'
+  );
+}
+
 function getDefaultBot(bots = getBots()) {
   const visible = bots.filter((x) => !x.hidden);
   const byOrder = (a, b) => {
@@ -1124,11 +1130,11 @@ function bindEvents() {
       return;
     }
     if (t.closest('[data-plugin-auth]')) {
-      if (window.sidecar?.auth?.requestCredentialRefresh) {
+      if (isEmbeddedInAntigravityApp() && window.sidecar?.auth?.requestCredentialRefresh) {
         window.sidecar.auth.requestCredentialRefresh();
         showToast('Opened Plugins sign-in');
       } else {
-        showToast('Open Plugins Manager in Antigravity to sign in');
+        showToast("Run 'agy' in your terminal (or open Plugins Manager in Antigravity) to sign in");
       }
       return;
     }
@@ -1139,7 +1145,7 @@ function bindEvents() {
       const parts = bodyPart.split('/');
       const sidecarId = parts.length >= 2 && parts[1] && !parts[1].includes('.') ? `${parts[0]}/${parts[1]}` : parts[0];
       const pathPart = bodyPart.slice(sidecarId.length) || '/';
-      if (window.sidecar?.ui?.toggleAuxPane) {
+      if (isEmbeddedInAntigravityApp() && window.sidecar?.ui?.toggleAuxPane) {
         window.sidecar.ui.toggleAuxPane({ tabType: 'sidecar', sidecarId, path: pathPart, uri });
       } else {
         copyText(uri, 'Plugin link copied');
@@ -1149,7 +1155,7 @@ function bindEvents() {
     const openConv = t.closest('[data-open-conv]');
     if (openConv?.dataset.openConv) {
       const convId = openConv.dataset.openConv;
-      if (window.sidecar?.ui?.toggleConversation) {
+      if (isEmbeddedInAntigravityApp() && window.sidecar?.ui?.toggleConversation) {
         window.sidecar.ui.toggleConversation(convId);
       } else {
         copyText(`conversation://${convId}`, 'Conversation link copied');
@@ -1327,7 +1333,7 @@ function bindEvents() {
         openFilePreview(rawPath);
       } else {
         const fileUri = rawPath.startsWith('file://') ? rawPath : rawPath.startsWith('/') ? `file://${rawPath}` : '';
-        if (fileUri && window.sidecar?.ui?.toggleAuxPane)
+        if (fileUri && isEmbeddedInAntigravityApp() && window.sidecar?.ui?.toggleAuxPane)
           window.sidecar.ui.toggleAuxPane({ tabType: 'fileView', uri: fileUri });
         else copyText(rawPath, 'Path copied');
       }

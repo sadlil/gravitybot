@@ -690,8 +690,10 @@ function renderErrorEventCard(m) {
     summary = jsonErr
       ? jsonErr[1]
       : /ANTIGRAVITY_LS_ADDRESS/i.test(raw)
-        ? 'Antigravity connection unavailable — make sure GravityBot Studio is open.'
-        : 'Could not start Bot run.';
+        ? 'Antigravity connection unavailable — open GravityBot inside Antigravity App or run in Server mode.'
+        : /authentication required/i.test(raw)
+          ? "Antigravity CLI is not signed in — run 'agy' once or set GEMINI_API_KEY."
+          : 'Could not start Bot run.';
     hasDetails = true;
   } else if (raw.length > 150 || raw.includes('\n')) {
     const firstLine = raw.split(/\r?\n/).find((l) => l.trim()) || raw;

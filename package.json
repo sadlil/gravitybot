@@ -2,6 +2,35 @@
   "name": "gravitybot",
   "version": "0.1.0",
   "description": "GravityBot — Persistent, conversational AI teammates for Antigravity with sections, pinned highlights, auto-review approvals, routines, and Studio UI.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.4.0"
+  },
+  "homepage": "https://github.com/sadlil/gravitybot#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sadlil/gravitybot.git"
+  },
+  "bugs": {
+    "url": "https://github.com/sadlil/gravitybot/issues"
+  },
+  "keywords": [
+    "antigravity",
+    "antigravity-plugin",
+    "ai-agents",
+    "ai-teammates",
+    "multi-agent",
+    "local-first",
+    "mcp",
+    "mcp-server",
+    "sandbox",
+    "browser-automation",
+    "auto-review",
+    "routines",
+    "memory",
+    "group-chat",
+    "zero-dependencies"
+  ],
   "author": "Sadlil Rhythom Kazi",
   "contributors": [
     "Raihat Neloy"

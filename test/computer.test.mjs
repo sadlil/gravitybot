@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { setupTestEnv, wait } from './helpers.mjs';
+import { setupTestEnv, waitFor } from './helpers.mjs';
 
 const env = setupTestEnv('gb-computer-');
 test.after(async () => {
@@ -619,12 +619,10 @@ test('Studio Computer HTTP routes, dry-run Sign-in Takeover flow, and MCP comput
       body: JSON.stringify({ threadId: bot.id, text: '[DRY_SIGNIN_NEEDED: https://accounts.google.com]' })
     });
 
-    let openTko = null;
-    for (let i = 0; i < 20; i++) {
-      await wait(40);
-      openTko = loadState().takeovers.find((tk) => tk.botId === bot.id && tk.status === 'pending');
-      if (openTko) break;
-    }
+    const openTko = await waitFor(
+      () => loadState().takeovers.find((tk) => tk.botId === bot.id && tk.status === 'pending'),
+      { timeoutMs: 4000, intervalMs: 25, message: 'Dry-run did not create a pending Sign-in Takeover card' }
+    );
     assert.ok(openTko, 'Dry-run created a pending Sign-in Takeover card');
 
     const resolvedRes = await fetch(`${base}/api/takeovers/resolve`, {
@@ -942,7 +940,11 @@ test('Hub-first browser subagent fallback stays in one turn and post-task cleanu
   writeFileSync(join(env.dataDir, 'gravitybot_state.json'), JSON.stringify(state, null, 2));
 
   syncConversationTranscript(convId);
-  await wait(40);
+  await waitFor(() => !existsSync(tempShotPath) && loadState().bots.find((b) => b.id === bot.id)?.status === 'idle', {
+    timeoutMs: 4000,
+    intervalMs: 20,
+    message: 'Hub fallback browser cleanup did not finish'
+  });
 
   const after = loadState();
   assert.equal(after.conversationBindings[convId].hubBrowserUnavailable, true);

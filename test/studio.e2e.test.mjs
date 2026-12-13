@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
-import { setupTestEnv, wait } from './helpers.mjs';
+import { setupTestEnv, wait, waitFor } from './helpers.mjs';
 
 const env = setupTestEnv('gb-e2e-');
 test.after(() => env.cleanup());
@@ -146,31 +146,39 @@ test('Studio HTTP API E2E: sections, pinned highlights, editing, chat onboarding
 
     // 3. First chat message self-configures Maya's role & instructions
     await post('/api/chat/send', { threadId: created.bot.id, text: 'Coding & reviews' });
-    await wait(240);
-    const { data: snap1 } = await get('/api/bootstrap');
-    const maya1 = snap1.bots.find((b) => b.id === created.bot.id);
+    const maya1 = await waitFor(async () => {
+      const { data: s } = await get('/api/bootstrap');
+      const b = s.bots.find((x) => x.id === created.bot.id);
+      return b?.label === 'Coding & reviews' && b?.status === 'idle' ? b : null;
+    });
     assert.equal(maya1.label, 'Coding & reviews');
     assert.ok(maya1.instructions.includes('Coding & reviews'));
 
     // 4. Plain-English routine creation
     await post('/api/chat/send', { threadId: created.bot.id, text: 'Every weekday at 9am check open PRs' });
-    await wait(240);
-    const { data: snap2 } = await get('/api/bootstrap');
-    const mayaRoutines = snap2.routines.filter((r) => r.botId === created.bot.id);
+    const mayaRoutines = await waitFor(async () => {
+      const { data: s } = await get('/api/bootstrap');
+      const b = s.bots.find((x) => x.id === created.bot.id);
+      const rts = s.routines.filter((r) => r.botId === created.bot.id);
+      return rts.length === 1 && b?.status === 'idle' ? rts : null;
+    });
     assert.equal(mayaRoutines.length, 1);
 
     // 5. Risky command triggers inline approval card -> Allow once
     await post('/api/chat/send', { threadId: created.bot.id, text: 'Deploy to production now' });
-    let apr = null;
-    for (let i = 0; i < 30; i++) {
-      const { data: s } = await get('/api/bootstrap');
-      apr = s.approvals.find((a) => a.botId === created.bot.id && a.status === 'pending');
-      if (apr) break;
-      await wait(50);
-    }
+    const apr = await waitFor(
+      async () => {
+        const { data: s } = await get('/api/bootstrap');
+        return s.approvals.find((a) => a.botId === created.bot.id && a.status === 'pending');
+      },
+      { timeoutMs: 5000, intervalMs: 30, message: 'Approval card was not posted' }
+    );
     assert.ok(apr, 'Approval card posted');
     await post('/api/approvals/decide', { approvalId: apr.id, decision: 'once' });
-    await wait(220);
+    await waitFor(async () => {
+      const { data: s } = await get('/api/bootstrap');
+      return s.bots.find((x) => x.id === created.bot.id)?.status === 'idle';
+    });
 
     // 6. Webhook rejects bad key, hides routine existence (uniform 401), caps payload size, and rate-limits brute force
     const rt = mayaRoutines[0];
@@ -328,7 +336,10 @@ test('Studio HTTP API E2E: sections, pinned highlights, editing, chat onboarding
       modelOverride: 'claude-opus-5-5-high'
     });
     assert.equal(modelChat.launch.model, 'claude-opus-5-5-high');
-    await wait(120);
+    await waitFor(async () => {
+      const { data: s } = await get('/api/bootstrap');
+      return s.bots.find((x) => x.id === created.bot.id)?.status === 'idle';
+    });
 
     // 7d. Sub-threads, QuestionCards, Group section & responderMode, 7-day timeline, and authenticated SSE live stream
     const unauthSse = await fetch(`${base}/api/events`);
@@ -365,7 +376,10 @@ test('Studio HTTP API E2E: sections, pinned highlights, editing, chat onboarding
       answer: 'Opaque session cookies'
     });
     assert.equal(qAns.question.status, 'answered');
-    await wait(120);
+    await waitFor(async () => {
+      const { data: s } = await get('/api/bootstrap');
+      return s.bots.find((x) => x.id === created.bot.id)?.status === 'idle';
+    });
 
     const { data: smartGrp } = await post('/api/groups/upsert', {
       name: 'Core Platform',

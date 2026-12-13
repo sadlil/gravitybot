@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { setupTestEnv, wait } from './helpers.mjs';
+import { setupTestEnv, waitFor } from './helpers.mjs';
 
 const env = setupTestEnv('gb-runtime-');
 test.after(() => env.cleanup());
@@ -136,8 +136,10 @@ test('worklog transitions to completed, group approvals surface in group thread,
   const { result: grp } = upsertGroup({ name: 'Squad', memberIds: [b1.id, b2.id] });
 
   await sendChatMessage({ threadId: b1.id, text: 'Draft release checklist' });
-  await wait(140);
-  const alphaAfter = findBot(loadState(), b1.id);
+  const alphaAfter = await waitFor(() => {
+    const b = findBot(loadState(), b1.id);
+    return b?.worklog?.[0]?.status === 'completed' ? b : null;
+  });
   assert.equal(alphaAfter.worklog[0].status, 'completed');
 
   // Group approval card appears in both the group transcript and the Bot's direct transcript
@@ -152,7 +154,7 @@ test('worklog transitions to completed, group approvals surface in group thread,
 
   // Cancel running turn on Beta
   await sendChatMessage({ threadId: b2.id, text: 'Deploy to production now' });
-  await wait(50);
+  await waitFor(() => findBot(loadState(), b2.id)?.status !== 'idle');
   const cancelled = cancelThreadTurns(b2.id);
   assert.ok(cancelled.stoppedCount >= 1);
   assert.equal(findBot(loadState(), b2.id).status, 'idle');
@@ -183,9 +185,10 @@ test('sub-thread delegation posts linked task card, smart group room routes by e
     prompt: 'Inspect pg_stat_statements for slow joins',
     originThreadId: sqlBot.id
   });
-  await wait(120);
-  const sAfterDel = loadState();
-  const originLink = findBot(sAfterDel, sqlBot.id).messages.find((m) => m.id === delRes.linkMessage.id);
+  const originLink = await waitFor(() => {
+    const msg = findBot(loadState(), sqlBot.id)?.messages.find((m) => m.id === delRes.linkMessage.id);
+    return msg?.taskStatus === 'completed' ? msg : null;
+  });
   assert.equal(originLink.role, 'task_link');
   assert.equal(originLink.taskStatus, 'completed');
   assert.ok(originLink.summary.length > 0);
@@ -200,17 +203,17 @@ test('sub-thread delegation posts linked task card, smart group room routes by e
 
   const uiTurn = await sendChatMessage({ threadId: room.id, text: 'Check CSS contrast and dialog accessibility' });
   assert.deepEqual(uiTurn.responders, [uiBot.id], 'Smart mode wakes CSS specialist for accessibility message');
-  await wait(120);
+  await waitFor(() => findBot(loadState(), uiBot.id)?.status === 'idle');
 
   // Put uiBot on RoomHold -> unmentioned CSS message falls back to active member (sqlBot), but explicit @DesignKit still wakes uiBot
   upsertGroup({ id: room.id, pausedBotIds: [uiBot.id] });
   const heldTurn = await sendChatMessage({ threadId: room.id, text: 'Another CSS layout question' });
   assert.deepEqual(heldTurn.responders, [sqlBot.id]);
-  await wait(120);
+  await waitFor(() => findBot(loadState(), sqlBot.id)?.status === 'idle');
 
   const explicitHeld = await sendChatMessage({ threadId: room.id, text: '@DesignKit please chime in' });
   assert.deepEqual(explicitHeld.responders, [uiBot.id]);
-  await wait(120);
+  await waitFor(() => findBot(loadState(), uiBot.id)?.status === 'idle');
 
   // Mentions-only mode stays quiet when nobody is @mentioned
   upsertGroup({ id: room.id, responderMode: 'mentions', pausedBotIds: [] });
@@ -468,8 +471,10 @@ test('MCP bot-to-bot handoff queues cleanly when LS env is absent, drains in sid
   assert.equal(drained.length, 1);
   assert.equal(drained[0].ok, true);
   assert.equal(loadState().pendingDispatches.length, 0);
-  await wait(140);
-  const recvAfter = findBot(loadState(), receiver.id);
+  const recvAfter = await waitFor(() => {
+    const b = findBot(loadState(), receiver.id);
+    return b?.status === 'idle' ? b : null;
+  });
   assert.equal(recvAfter.status, 'idle');
   assert.equal(
     recvAfter.messages.some((m) => m.kind === 'error'),
@@ -1377,7 +1382,19 @@ test('bot-to-bot handoffs and delegated tasks propagate replies back to the call
     expectReply: true
   });
   assert.equal(handoff.ok, true);
-  await wait(240);
+  await waitFor(() => {
+    const s = loadState();
+    const a = findBot(s, atlas.id);
+    const p = findBot(s, pixel.id);
+    return (
+      a?.status === 'idle' &&
+      p?.status === 'idle' &&
+      a.messages.some(
+        (m) =>
+          m.role === 'bot' && m.fromBotId === atlas.id && /Teammate reply from PixelWorker|PixelWorker/i.test(m.text)
+      )
+    );
+  });
 
   let s1 = loadState();
   let atlasAfterHandoff = findBot(s1, atlas.id);
@@ -1408,7 +1425,12 @@ test('bot-to-bot handoffs and delegated tasks propagate replies back to the call
     prompt: 'Return exact UTC timestamp.'
   });
   assert.equal(delegated.ok, true);
-  await wait(240);
+  await waitFor(() => {
+    const s = loadState();
+    const a = findBot(s, atlas.id);
+    const tc = a?.messages.find((m) => m.id === delegated.linkMessage.id);
+    return tc?.taskStatus === 'completed' && a.messages.filter((m) => m.role === 'bot').length > beforeBotMsgCount;
+  });
 
   let s2 = loadState();
   let atlasAfterDelegate = findBot(s2, atlas.id);
@@ -1509,7 +1531,10 @@ test('group chat hooks never hijack bound conversations on @mentions, parallel @
   const defaultAllRes = await sendChatMessage({ threadId: grp.id, text: 'Hello group, introduce yourselves' });
   assert.equal(defaultAllRes.mode, 'group');
   assert.deepEqual(defaultAllRes.responders.sort(), [drBot.id, atlasBot.id].sort());
-  await wait(160);
+  await waitFor(() => {
+    const s = loadState();
+    return findBot(s, drBot.id)?.status === 'idle' && findBot(s, atlasBot.id)?.status === 'idle';
+  });
 
   // 1. Short slug mention (@dr-eggbot) resolves to bot-dr-eggbot
   const shortSlugMatches = findMentionedBots([drBot, atlasBot], 'Hey @dr-eggbot please audit this');
@@ -1555,7 +1580,16 @@ test('group chat hooks never hijack bound conversations on @mentions, parallel @
   assert.equal(allRes.mode, 'group');
   assert.deepEqual(allRes.responders.sort(), [drBot.id, atlasBot.id].sort());
   assert.equal(allRes.launches.length, 2);
-  await wait(160);
+  await waitFor(() => {
+    const s = loadState();
+    const g = findGroup(s, grp.id);
+    return (
+      findBot(s, drBot.id)?.status === 'idle' &&
+      findBot(s, atlasBot.id)?.status === 'idle' &&
+      g?.messages.some((m) => m.role === 'bot' && m.fromBotId === drBot.id) &&
+      g?.messages.some((m) => m.role === 'bot' && m.fromBotId === atlasBot.id)
+    );
+  });
 
   const grpAfterEveryone = findGroup(loadState(), grp.id);
   assert.ok(grpAfterEveryone.messages.some((m) => m.role === 'bot' && m.fromBotId === drBot.id));
@@ -1606,7 +1640,11 @@ test('group chat hooks never hijack bound conversations on @mentions, parallel @
   assert.deepEqual(postRes.wokenBots, [drBot.id]);
   assert.equal(postRes.launches.length, 1);
   await flushPendingTurnLaunches(1000);
-  await wait(160);
+  await waitFor(() => {
+    const s = loadState();
+    const g = findGroup(s, grp.id);
+    return findBot(s, drBot.id)?.status === 'idle' && g?.lastSeenAtByBot?.[atlasBot.id];
+  });
   const grpAfterPost = findGroup(loadState(), grp.id);
   assert.ok(grpAfterPost.lastSeenAtByBot?.[atlasBot.id]);
 });

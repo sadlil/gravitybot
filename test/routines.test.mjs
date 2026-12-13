@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { setupTestEnv } from './helpers.mjs';
+import { setupTestEnv, waitFor } from './helpers.mjs';
 
 const env = setupTestEnv('gb-routines-');
 test.after(() => env.cleanup());
@@ -97,7 +97,9 @@ test('interval & once triggers, 7-day timeline projection, quiet check-ins, need
   // Quiet check-in produces succeeded_quiet, increments skippedSilentCount, and leaves chat clean
   const msgCountBefore = findBot(loadState(), bot.id).messages.length;
   await runRoutineNow(iv.id, { trigger: 'test' });
-  await new Promise((r) => setTimeout(r, 120));
+  await waitFor(() => loadState().routines.find((r) => r.id === iv.id && r.lastRunStatus === 'succeeded_quiet'), {
+    message: 'Quiet routine did not complete'
+  });
   const afterQuiet = loadState();
   const freshIv = afterQuiet.routines.find((r) => r.id === iv.id);
   assert.equal(freshIv.lastRunStatus, 'succeeded_quiet');
@@ -114,7 +116,9 @@ test('interval & once triggers, 7-day timeline projection, quiet check-ins, need
     cronExpression: '0 9 * * 1-5'
   });
   await runRoutineNow(askRt.id, { trigger: 'test' });
-  await new Promise((r) => setTimeout(r, 120));
+  await waitFor(() => loadState().routines.find((r) => r.id === askRt.id && r.health === 'needs_input'), {
+    message: 'Routine did not enter needs_input state'
+  });
   const freshAsk = loadState().routines.find((r) => r.id === askRt.id);
   assert.equal(freshAsk.health, 'needs_input');
   assert.equal(freshAsk.needsInputQuestion, 'Should I target staging or canary?');

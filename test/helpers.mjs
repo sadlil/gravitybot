@@ -32,3 +32,15 @@ export function setupTestEnv(prefix = 'gravitybot-test-') {
 }
 
 export const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export async function waitFor(fn, { timeoutMs = 4000, intervalMs = 20, message = 'Condition timed out' } = {}) {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    const val = await fn();
+    if (val) return val;
+    await wait(intervalMs);
+  }
+  const finalVal = await fn();
+  if (finalVal) return finalVal;
+  throw new Error(`${message} after ${timeoutMs}ms`);
+}

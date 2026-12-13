@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { join } from 'node:path';
-import { setupTestEnv, wait } from './helpers.mjs';
+import { setupTestEnv, waitFor } from './helpers.mjs';
 
 const env = setupTestEnv('gb-approvals-');
 test.after(() => env.cleanup());
@@ -294,7 +294,7 @@ test('fail-safe hook runner allows unbound conversations and pauses bound backgr
   bindConversationToBot('conv-bg-hook', bot.id, { title: '[Bot] HookBot', trigger: 'chat', background: true });
 
   const child = spawn(process.execPath, [hookRunner, 'PreToolUse'], {
-    env: { ...process.env, GRAVITYBOT_APPROVAL_WAIT_MS: '5000' }
+    env: { ...process.env, GRAVITYBOT_APPROVAL_WAIT_MS: '10000' }
   });
   let out = '';
   child.stdout.on('data', (d) => (out += d.toString()));
@@ -305,12 +305,10 @@ test('fail-safe hook runner allows unbound conversations and pauses bound backgr
     })
   );
 
-  let pending = null;
-  for (let i = 0; i < 30; i++) {
-    await wait(60);
-    pending = loadState().approvals.find((a) => a.conversationId === 'conv-bg-hook' && a.status === 'pending');
-    if (pending) break;
-  }
+  const pending = await waitFor(
+    () => loadState().approvals.find((a) => a.conversationId === 'conv-bg-hook' && a.status === 'pending'),
+    { timeoutMs: 8000, intervalMs: 30, message: 'Hook did not create a pending approval card' }
+  );
   assert.ok(pending, 'Hook created a pending Studio approval card');
   decideApproval(pending.id, 'once');
 

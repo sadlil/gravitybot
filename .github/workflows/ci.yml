@@ -1,0 +1,130 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Lint & Format
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run format:check
+
+  test:
+    name: Test (${{ matrix.os }}, Node ${{ matrix.node }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Install bubblewrap sandbox on Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - name: Run zero-dependency test suite
+        run: npm test
+
+  bundle-and-manifest:
+    name: Zero-Dep Bundle, Manifest & Docs Links
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify zero runtime dependencies and consistent manifests
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            if (pkg.dependencies && Object.keys(pkg.dependencies).length > 0) {
+              throw new Error("GravityBot must have zero runtime dependencies");
+            }
+            const plugin = JSON.parse(fs.readFileSync("plugin.json", "utf8"));
+            if (plugin.name !== "gravitybot") throw new Error("Unexpected plugin.json name");
+            if (plugin.version !== pkg.version) {
+              throw new Error(`Version mismatch: plugin.json (${plugin.version}) != package.json (${pkg.version})`);
+            }
+            JSON.parse(fs.readFileSync("hooks.json", "utf8"));
+            JSON.parse(fs.readFileSync("mcp_config.json", "utf8"));
+            console.log("Manifests verified for v" + plugin.version);
+          '
+      - name: Verify standalone copy install without node_modules
+        run: |
+          node bin/gravitybot.mjs install --copy --config-dir /tmp/gb-ci-config
+          TARGET="/tmp/gb-ci-config/plugins/gravitybot"
+          test -f "$TARGET/plugin.json"
+          test -f "$TARGET/bin/gravitybot.mjs"
+          test -f "$TARGET/mcp/server.mjs"
+          test -f "$TARGET/sidecars/studio/server.mjs"
+          test ! -e "$TARGET/node_modules"
+          test ! -e "$TARGET/.git"
+          test ! -e "$TARGET/test"
+          test ! -e "$TARGET/docs"
+          node "$TARGET/bin/gravitybot.mjs" status --config-dir /tmp/gb-ci-config
+      - name: Verify relative Markdown links and image paths
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const mdFiles = ["README.md"];
+            for (const f of fs.readdirSync("docs")) {
+              if (f.endsWith(".md")) mdFiles.push(path.join("docs", f));
+            }
+            for (const extra of ["CONTRIBUTING.md", "SECURITY.md", "CHANGELOG.md"]) {
+              if (fs.existsSync(extra)) mdFiles.push(extra);
+            }
+            const missing = [];
+            for (const file of mdFiles) {
+              let raw = fs.readFileSync(file, "utf8");
+              raw = raw.replace(/```[\s\S]*?```/g, "");
+              raw = raw.replace(/`[^`\n]+`/g, "");
+              const dir = path.dirname(file);
+              const mdRegex = /!?\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
+              const srcRegex = /\b(?:src|srcset)="([^"]+)"/g;
+              for (const regex of [mdRegex, srcRegex]) {
+                let match;
+                while ((match = regex.exec(raw)) !== null) {
+                  const target = match[1].trim();
+                  if (!target || target.startsWith("#")) continue;
+                  if (/^(https?:|mailto:|sidecar:|data:)/i.test(target)) continue;
+                  const clean = target.split("#")[0].split("?")[0];
+                  if (!clean) continue;
+                  const resolved = path.resolve(dir, clean);
+                  if (!fs.existsSync(resolved)) {
+                    missing.push(`${file} -> ${target}`);
+                  }
+                }
+              }
+            }
+            if (missing.length > 0) {
+              throw new Error("Broken relative links:\n" + missing.join("\n"));
+            }
+            console.log(`Checked ${mdFiles.length} Markdown files: all relative links resolved.`);
+          '

@@ -16,7 +16,7 @@
 [![Runtime Dependencies: 0](https://img.shields.io/badge/Runtime%20Deps-0-brightgreen)](package.json)
 [![GitHub Stars](https://img.shields.io/github/stars/sadlil/gravitybot?style=social)](https://github.com/sadlil/gravitybot/stargazers)
 
-[Why GravityBot](#why-gravitybot) · [Install](#install) · [Walkthrough](#see-studio-in-action) · [Features](#what-gravitybot-can-do) · [Use Cases](#popular-use-cases) · [Comparison](#how-gravitybot-compares) · [FAQ](#faq) · [User Guide](docs/user_guide.md)
+[Why GravityBot](#why-gravitybot) · [Install](#install) · [Server Mode](docs/server_mode.md) · [Walkthrough](#see-studio-in-action) · [Features](#what-gravitybot-can-do) · [Use Cases](#popular-use-cases) · [Comparison](#how-gravitybot-compares) · [FAQ](#faq) · [User Guide](docs/user_guide.md)
 
 ---
 
@@ -47,7 +47,7 @@ GravityBot turns the [Antigravity 2.0 Desktop App](https://antigravity.google/pr
 
 ## Install
 
-> - **Antigravity 2.0 Plugin Only:** GravityBot is built as an **[Antigravity 2.0](https://antigravity.google/product/antigravity-2/) [Plugin](https://antigravity.google/docs/plugins/)** (Desktop App). It is **not** compatible with [Antigravity IDE](https://antigravity.google/product/antigravity-ide/).
+> - **Antigravity 2.0 App or Headless Server Mode:** GravityBot runs natively as an **[Antigravity 2.0](https://antigravity.google/product/antigravity-2/) [Plugin](https://antigravity.google/docs/plugins/)** inside the Desktop App **or** standalone in **[Server Mode](docs/server_mode.md)** via the `agy` CLI (`gravitybot serve`) on any headless host or VM. (It is **not** compatible with [Antigravity IDE](https://antigravity.google/product/antigravity-ide/).)
 > - **Node.js Required at Runtime:** You must have **[Node.js](https://nodejs.org/)** installed with `node` available on your `PATH`.
 > - GravityBot has **zero external npm dependencies**, so `npm` is not needed to install or run the plugin.
 
@@ -93,6 +93,18 @@ $ git clone https://github.com/sadlil/gravitybot.git
 $ cd gravitybot
 $ node bin/gravitybot.mjs install
 ```
+
+### Option 4: Headless Server Mode (No Desktop App / VM)
+
+Want to run GravityBot on a Linux VM or headless machine without the Antigravity Desktop App? Start **Server Mode** on any port backed directly by the `agy` CLI:
+
+```bash
+$ node bin/gravitybot.mjs serve --install --port=3456
+# or:
+$ npm run serve
+```
+
+When the Antigravity Desktop App is running, GravityBot uses App Mode (`sidecar`) as usual; when running standalone without the Desktop App, it runs in Server Mode (`cli`) with the full Studio UI, routines, webhooks, Auto-Review approvals, sandboxes, and Chrome CDP browser. See the **[Server Mode Guide](docs/server_mode.md)** for remote binding, TLS, `systemd`, and VM setup.
 
 ### Verify, Update & Uninstall
 
@@ -364,6 +376,7 @@ Yes. Exporting a Bot, Section, or full roster from **Settings → Advanced → S
 ## Learn More & Community
 
 - **[User Guide](docs/user_guide.md)** — Step-by-step guide to installing, Connectors, training Bots, Group Rooms, Bot Computers, `/skills`, safety rules, backups, and LAN access.
+- **[Server Mode (Headless / VM)](docs/server_mode.md)** — Running GravityBot standalone via `agy` CLI on a server port or Linux VM without the Desktop App.
 - **[Starter Team Playbooks](docs/playbooks/README.md)** — Ready-to-import `.md` squads (*PR & Security*, *Daily Chief of Staff*, *Indie SaaS Launch Crew*).
 - **[How GravityBot Compares](docs/comparison.md)** — Detailed comparison with OpenMausBot, OpenClaw, cloud multi-agent platforms, and standard chat.
 - **[Architecture](docs/architecture.md)** — How storage, prompt compilation, connectors, sandboxes, Auto-Review, and the Studio sidecar work under the hood.

@@ -24,13 +24,14 @@ _Files: `src/core/paths.mjs`, `src/core/installer.mjs`, `src/store/persistence.m
 
 _Files: `src/core/models.mjs`, `src/store/prompts.mjs`, `src/runtime/`_
 
-- **Project Isolation:** `execAgentApi` resolves the `gravitybot/studio` project ID and sets `ANTIGRAVITY_PROJECT_ID` on every `agentapi` call, validating model and profile flags against injection.
+- **Project Isolation & Dual Runtime (`sidecar` + `cli`):** `resolveRuntimeMode()` automatically uses **App Mode (`sidecar`)** via `execAgentApi` (locked to `gravitybot/studio` via `ANTIGRAVITY_PROJECT_ID`) when running inside the Antigravity Desktop App (`ANTIGRAVITY_LS_ADDRESS` set), and switches to **Server Mode (`cli`)** via `src/runtime/cli_driver.mjs` (`agy --input-format stream-json --output-format stream-json`) when running standalone via `gravitybot serve`. The CLI driver pools warm streaming workers up to `GRAVITYBOT_CLI_MAX_WORKERS`, serializes concurrent per-conversation turns FIFO, throttles streaming transcript syncs, non-blockingly refreshes `agy --version` probes, strips Studio auth tokens from worker environments, and mirrors `bot-*.md` profiles into the installed plugin directory. Both modes share the same prompt compiler, `gravitybot_state.json`, `gravitybot_mcp`, and `PreToolUse` / `Stop` Auto-Review hooks.
 - **Model Catalog:** `src/core/models.mjs` serves the grouped Antigravity model catalog (**Gemini 4 Neon / Carbon / Hydrogen**, **Orchestrator**, **Claude Opus 5.5**, **Claude Sonnet 5.5**) via `GET /api/models`, with optional overrides from `GRAVITYBOT_DEFAULT_MODEL` and `GRAVITYBOT_AVAILABLE_MODELS`.
 - **XML Prompt Compiler:** `buildBotRunPrompt` and `composeFollowUpPrompt` separate stable persona/boundary XML blocks from dynamic session context (using day-granularity timestamps to keep prompt caches warm). It includes cross-thread `recent_work`, redacted `active_routines`, connected Antigravity services, and a compact memory index. `previewBotPrompt` feeds the **Prompt size** gauge in Library.
 - **Three-Tier Memory & Consolidation:** Stores Private Bot memory (`preference`, `rule`, `fact`, optional `topic` and `expiresAt`), Section memory (`person`, `decision`, `convention`, `resource`, `term`), and Workspace Shared memory (`about-you`, `convention`, `architecture`, `preference`, `resource`). Secrets are redacted before saving, BM25 scores memory search results, and Dream consolidation holds unreviewed candidates in **Noticed** until approved.
 - **Thread Reuse & Recovery:** Direct chats reuse `bot.activeConversationId` until reset. A SHA-1 `personaDigest` detects edits to instructions, boundaries, skills, or memory and injects `[GravityBot Context Refresh]` on the next turn. The runtime adjusts idle timers (`transcriptIdleMs`), recovers stalled turns, reconciles stopped routines, deduplicates telemetry, and routes subagent results back to the Bot's thread.
 - **Group Rooms (2–6 Bots):** Supports `everyone`, `smart` (Best match), `lead`, and `mentions` modes, per-member `pausedBotIds`, per-group Bot conversations in `group.conversations[botId]`, `lastSeenAtByBot` deltas, and `@Bot` handoffs up to `MAX_GROUP_HOPS = 4`.
 - **Transcript Hydration:** `parseTranscriptTurns` reads compact `transcript.jsonl`, loads truncated steps from `transcript_full.jsonl` only when needed, records non-secret `list_plugin_accounts` observations, saves host-verified `[BROWSER_HOST_FACTS]` screenshots and visited/blocked origins into a 12-frame `computer.screenHistory`, and triggers **Sign-in / Takeover** cards when human help is needed.
+- **CLI Tool Parity:** `src/runtime/transcript.mjs` and `src/approvals/policy.mjs` normalize both Antigravity App tool names (`read_file`, `write_file`, `edit_file`, `invoke_subagent`) and Antigravity CLI tool names (`view_file`, `write_to_file`, `replace_file_content`, `multi_replace_file_content`, `sed_file`, `notebook_edit`, `list_dir`, `find_by_name`, `grep_search`, `browser_subagent`, `open_browser_url`) so read-only confinement, sensitive-file blocks, sandbox boundaries, and `bot_browser` redirects behave identically across both modes.
 
 ---
 
@@ -82,7 +83,7 @@ In Studio turns, `ask` posts an Approval Card (to both the Bot chat and active G
 
 _Files: `studio.config.mjs`, `src/studio/`, `sidecars/studio/public/`_
 
-- **Dual-Listener Server & Security:** Loaded via `studio.config.mjs` (defaulting to loopback `127.0.0.1`), Studio binds Antigravity's primary sidecar listener plus an optional secondary `lanServer` (`lanHost`, `lanPort`, `lanToken` >= 32 chars, optional `lanTlsCert`/`lanTlsKey`).
+- **Dual-Listener Server, TLS Bridge & Security:** Loaded via `studio.config.mjs` (defaulting to loopback `127.0.0.1`), Studio binds a primary HTTP(S) listener (requiring a >= 32-char token on non-loopback hosts, plus an internal `127.0.0.1` HTTP browser bridge when primary TLS is enabled) alongside an optional secondary `lanServer` (`lanHost`, `lanPort`, `lanToken` >= 32 chars, optional `lanTlsCert`/`lanTlsKey`), and exposes an unauthenticated `GET /healthz` probe.
   - Validates `X-Sidecar-Token`, `GET`-only `?token=`, or listener-scoped `HttpOnly; SameSite=Strict` session cookies using `timingSafeEqual` over SHA-256 digests.
   - Enforces Host header checks, CORS origin checks, `Sec-Fetch-Site` CSRF checks, strict `application/json` content types on `POST`, and per-IP rate limiting (collapsing IPv6 to `/64`).
   - On the LAN listener, redacts `webhookKey` values, blocks `/_sidecar/*` and plugin installs, blocks LAN webhooks unless `allowLanWebhooks` is true, and restricts host/container mode switches, folder mounting, Auto-Review disabling, `allow` rules, and host/mount approval grants to local Studio only.
@@ -91,4 +92,4 @@ _Files: `studio.config.mjs`, `src/studio/`, `sidecars/studio/public/`_
 
 ---
 
-**More Docs:** [README](../README.md) · [User Guide](user_guide.md) · [MCP, HTTP API & Webhooks](api_and_webhooks.md)
+**More Docs:** [README](../README.md) · [Server Mode](server_mode.md) · [User Guide](user_guide.md) · [MCP, HTTP API & Webhooks](api_and_webhooks.md)

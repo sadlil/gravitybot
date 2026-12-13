@@ -6,8 +6,8 @@ A simple, practical guide to installing and using GravityBot Studio—from creat
 
 ## 1. Installing, Updating & Uninstalling
 
-> - **Antigravity 2.0 Plugin Only:** GravityBot is built as an **[Antigravity 2.0](https://antigravity.google/product/antigravity-2/) [Plugin](https://antigravity.google/docs/plugins/)** (Desktop App). It is **not** compatible with [Antigravity IDE](https://antigravity.google/product/antigravity-ide/).
-> - **Node.js Required at Runtime:** You need **[Node.js](https://nodejs.org/)** (`node` on `PATH`) to run GravityBot's MCP server, Studio sidecar, and hooks.
+> - **Antigravity 2.0 App & Server Mode:** GravityBot runs inside the **[Antigravity 2.0](https://antigravity.google/product/antigravity-2/) Desktop App** or standalone in **[Server Mode](server_mode.md)** via the `agy` CLI (`node bin/gravitybot.mjs serve`) on a server or VM. (It is **not** compatible with [Antigravity IDE](https://antigravity.google/product/antigravity-ide/).)
+> - **Node.js Required at Runtime:** You need **[Node.js](https://nodejs.org/)** (`node` on `PATH`) to run GravityBot's MCP server, Studio server, and hooks.
 > - GravityBot has **zero external npm dependencies**, so `npm` is not required to install or run the plugin.
 
 ### Option 1: Antigravity CLI (`agy`)
@@ -255,4 +255,18 @@ GravityBot can open a secondary LAN listener alongside Antigravity's local loopb
 
 ---
 
-**More Docs:** [README](../README.md) · [Architecture](architecture.md) · [MCP, HTTP API & Webhooks](api_and_webhooks.md)
+## 12. Headless Server Mode (No Desktop App / VM)
+
+Want to run GravityBot continuously on a Linux VM or without opening the Antigravity Desktop App?
+
+```bash
+$ node bin/gravitybot.mjs serve --install --port=3456
+```
+
+- When the **Antigravity Desktop App** is open, GravityBot uses **App Mode (`sidecar`)** automatically.
+- When running standalone without the Desktop App, **Server Mode (`cli`)** executes Bots directly through the Antigravity CLI (`agy`) while serving the exact same Studio UI, REST/SSE API, Routine Scheduler, Webhooks, Auto-Review approvals, OS sandboxes, and Chrome CDP browser.
+- See the **[Server Mode Guide](server_mode.md)** for remote binding (`--host 0.0.0.0 --token ...`), HTTPS (`--tls-cert`/`--tls-key`), and `systemd` service setup.
+
+---
+
+**More Docs:** [README](../README.md) · [Server Mode](server_mode.md) · [Architecture](architecture.md) · [MCP, HTTP API & Webhooks](api_and_webhooks.md)

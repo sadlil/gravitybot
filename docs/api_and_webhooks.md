@@ -69,7 +69,7 @@ Rotate a routine's key anytime in Studio (**Rotate**) or via `POST /api/routines
 
 All Studio routes require `X-Sidecar-Token: <token>` (`GET` endpoints also accept `?token=<token>` or the listener-scoped `HttpOnly` session cookie):
 
-- **State, Sync & Models:** `GET /api/version`, `GET /api/bootstrap`, `GET /api/events` (SSE), `GET /api/models`
+- **Health, State, Sync & Models:** `GET /healthz` (unauthenticated health & runtime probe), `GET /api/version`, `GET /api/bootstrap`, `GET /api/events` (SSE), `GET /api/models`
 - **File & HTML Mockup Previews:** `GET /api/artifact-info`, `GET /api/artifact-embed`
 - **Chat, Topics & Questions:** `POST /api/chat/send`, `POST /api/chat/stop`, `POST /api/messages/react`, `POST /api/messages/delete`, `POST /api/messages/clear`, `POST /api/threads/mark-read`, `POST /api/threads/mark-unread`, `POST /api/threads/reorder`, `POST /api/subthreads/create`, `POST /api/subthreads/rename`, `POST /api/subthreads/delete`, `POST /api/subthreads/delegate`, `POST /api/questions/ask`, `POST /api/questions/answer`
 - **Bot Computer, Browser & Takeovers:** `GET /computer`, `POST /api/computer/browser`, `GET /api/computer/live-frame`, `POST /api/computer/configure`, `POST /api/computer/thread-override`, `GET /api/computer/files`, `GET /api/computer/read`, `POST /api/computer/write`, `POST /api/computer/delete`, `POST /api/computer/copy`, `POST /api/computer/stage-browser`, `GET /api/computer/download`, `POST /api/computer/capture-screen`, `POST /api/takeovers/resolve`
@@ -83,6 +83,7 @@ All Studio routes require `X-Sidecar-Token: <token>` (`GET` endpoints also accep
 ## 4. Developer CLI, `studio.local.json` & Environment Variables
 
 ```bash
+$ npm run serve                        # Start standalone Server Mode on 127.0.0.1:3456
 $ npm run install-plugin               # Install into Antigravity (via agy CLI or clean copy)
 $ npm run install-plugin -- --link     # Contributor mode: link live working tree
 $ npm run install-plugin -- --copy     # Force standalone copy install
@@ -102,6 +103,9 @@ Save at `${PLUGIN_DATA}/studio.local.json` (or repo root for local runs) to over
 
 ```json
 {
+  "runtime": "auto",
+  "tlsCert": "",
+  "tlsKey": "",
   "lanHost": "0.0.0.0",
   "lanPort": 4518,
   "lanToken": "replace-with-a-random-token-at-least-32-chars",
@@ -123,9 +127,16 @@ Save at `${PLUGIN_DATA}/studio.local.json` (or repo root for local runs) to over
 | `GRAVITYBOT_AGENTS_DIR`           | `<pluginRoot>/agents`                        | Output directory for synced `bot-*.md` profiles                                                      |
 | `GRAVITYBOT_BRAIN_DIR`            | `~/.gemini/<product>/brain`                  | Override Antigravity conversation transcript root                                                    |
 | `GRAVITYBOT_PROJECT_ID`           | Auto-resolved `gravitybot/studio`            | Explicit Antigravity project ID lock                                                                 |
-| `GRAVITYBOT_HOST`                 | `127.0.0.1`                                  | Primary Studio listen host (non-loopback requires a token)                                           |
-| `GRAVITYBOT_PORT`                 | `0` (ephemeral)                              | Primary Studio listen port (falls back from `ANTIGRAVITY_SIDECAR_WEB_PORT`)                          |
+| `GRAVITYBOT_HOST`                 | `127.0.0.1`                                  | Primary Studio listen host (non-loopback requires >= 32-char token)                                  |
+| `GRAVITYBOT_PORT`                 | `0` (ephemeral; `3456` in `serve`)           | Primary Studio listen port (falls back from `ANTIGRAVITY_SIDECAR_WEB_PORT`)                          |
 | `GRAVITYBOT_TOKEN`                | `""`                                         | Explicit primary Studio auth token (also reads `ANTIGRAVITY_SIDECAR_*_TOKEN`)                        |
+| `GRAVITYBOT_RUNTIME`              | `auto`                                       | Runtime backend: `auto`, `cli` (`server`/`headless`), or `sidecar` (`app`)                           |
+| `GRAVITYBOT_TLS_CERT`             | `""`                                         | Optional TLS certificate PEM path for HTTPS on the primary listener                                  |
+| `GRAVITYBOT_TLS_KEY`              | `""`                                         | Optional TLS private key PEM path for HTTPS on the primary listener                                  |
+| `GRAVITYBOT_AGY_EXE`              | `agy`                                        | Override Antigravity CLI binary path                                                                 |
+| `GRAVITYBOT_CLI_MAX_WORKERS`      | `6`                                          | Max warm `agy` streaming workers in Server Mode (`1`–`32`)                                           |
+| `GRAVITYBOT_CLI_IDLE_MS`          | `600000` (10m)                               | Idle timeout before closing an unused `agy` worker                                                   |
+| `GRAVITYBOT_CLI_MODE`             | `auto`                                       | Execution mode passed to `agy --mode` (`auto`, `accept-edits`, `default`)                            |
 | `GRAVITYBOT_LAN_HOST`             | `""`                                         | Optional secondary LAN listener host                                                                 |
 | `GRAVITYBOT_LAN_PORT`             | `0`                                          | Optional secondary LAN listener port                                                                 |
 | `GRAVITYBOT_LAN_TOKEN`            | `""`                                         | Required token (>= 32 chars) for the secondary LAN listener                                          |
@@ -147,4 +158,4 @@ Save at `${PLUGIN_DATA}/studio.local.json` (or repo root for local runs) to over
 
 ---
 
-**More Docs:** [README](../README.md) · [User Guide](user_guide.md) · [Architecture](architecture.md)
+**More Docs:** [README](../README.md) · [Server Mode](server_mode.md) · [User Guide](user_guide.md) · [Architecture](architecture.md)

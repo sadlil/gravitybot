@@ -122,30 +122,39 @@ function unwrapQuotedString(v) {
   return trimmed;
 }
 
-function summarizeToolCall(tc, index) {
+export function summarizeToolCall(tc, index, idPrefix = 'tc') {
   const name = String(tc?.name || 'tool');
   const args = tc?.args || {};
+  const id = `${idPrefix}_${index}`;
 
   if (name === 'run_command') {
     const summary = unwrapQuotedString(args.toolSummary);
     const cmd = unwrapQuotedString(args.CommandLine || args.command);
     const shortCmd = cmd.split(/\r?\n/)[0].slice(0, 90);
     return {
-      id: `tc_${index}`,
+      id,
       kind: 'command',
       label: summary || `Ran \`${shortCmd || 'command'}\``,
       detail: shortCmd
     };
   }
-  if (name === 'read_file') {
-    const path = unwrapQuotedString(args.Path || args.path);
-    return { id: `tc_${index}`, kind: 'file', label: `Read ${basename(path) || 'file'}`, detail: path };
+  if (name === 'read_file' || name === 'view_file') {
+    const path = unwrapQuotedString(args.AbsolutePath || args.Path || args.path);
+    return { id, kind: 'file', label: `Read ${basename(path) || 'file'}`, detail: path };
   }
-  if (name === 'write_file' || name === 'edit_file') {
-    const path = unwrapQuotedString(args.Path || args.path);
-    const verb = name === 'write_file' ? 'Created' : 'Edited';
+  if (
+    name === 'write_file' ||
+    name === 'edit_file' ||
+    name === 'write_to_file' ||
+    name === 'replace_file_content' ||
+    name === 'multi_replace_file_content' ||
+    name === 'sed_file' ||
+    name === 'notebook_edit'
+  ) {
+    const path = unwrapQuotedString(args.TargetFile || args.NotebookPath || args.Path || args.path);
+    const verb = name === 'write_file' || name === 'write_to_file' ? 'Created' : 'Edited';
     return {
-      id: `tc_${index}`,
+      id,
       kind: 'file',
       label: `${verb} ${basename(path) || 'file'}`,
       detail: path,
@@ -154,7 +163,20 @@ function summarizeToolCall(tc, index) {
   }
   if (name === 'search_web') {
     const q = unwrapQuotedString(args.query);
-    return { id: `tc_${index}`, kind: 'search', label: `Searched: ${q.slice(0, 72)}`, detail: q };
+    return { id, kind: 'search', label: `Searched: ${q.slice(0, 72)}`, detail: q };
+  }
+  if (name === 'browser_subagent' || name === 'open_browser_url') {
+    const rawUrl = unwrapQuotedString(args.Url || args.url || '');
+    const task = unwrapQuotedString(args.Task || args.task || args.TaskName || '');
+    const url = normalizeExtractedUrl(rawUrl || URL_RE.exec(task)?.[0] || '');
+    URL_RE.lastIndex = 0;
+    return {
+      id,
+      kind: 'browser',
+      label: url ? `Browser: ${url.slice(0, 64)}` : task ? `Browser: ${task.slice(0, 48)}` : 'Used browser',
+      detail: url || task || 'browser',
+      browserUrl: url || null
+    };
   }
   if (name === 'invoke_subagent') {
     const typeName = unwrapQuotedString(args.TypeName || args.typeName);
@@ -164,22 +186,22 @@ function summarizeToolCall(tc, index) {
       const firstUrl = URL_RE.exec(promptText)?.[0] || '';
       URL_RE.lastIndex = 0;
       return {
-        id: `tc_${index}`,
+        id,
         kind: 'browser',
         label: role ? `Browser: ${role}` : 'Used browser',
         detail: normalizeExtractedUrl(firstUrl) || role || 'browser',
         browserUrl: normalizeExtractedUrl(firstUrl) || null
       };
     }
-    return { id: `tc_${index}`, kind: 'tool', label: `Asked ${role || 'helper'}`, detail: role };
+    return { id, kind: 'tool', label: `Asked ${role || 'helper'}`, detail: role };
   }
   if (name === 'send_message') {
-    return { id: `tc_${index}`, kind: 'message', label: 'Followed up with helper', detail: name };
+    return { id, kind: 'message', label: 'Followed up with helper', detail: name };
   }
   if (name === 'run_workflow') {
     const desc = unwrapQuotedString(args.Description || args.description);
     return {
-      id: `tc_${index}`,
+      id,
       kind: 'tool',
       label: desc ? `Workflow: ${desc.slice(0, 64)}` : 'Ran workflow',
       detail: desc || name
@@ -187,23 +209,19 @@ function summarizeToolCall(tc, index) {
   }
   if (name === 'call_mcp_tool' || name.startsWith('mcp_')) {
     const toolName = name === 'call_mcp_tool' ? unwrapQuotedString(args.ToolName) : name.replace(/^mcp_[^_]+_/, '');
-    if (toolName === 'bot_send_message')
-      return { id: `tc_${index}`, kind: 'message', label: 'Messaged a teammate', detail: toolName };
+    if (toolName === 'bot_send_message') return { id, kind: 'message', label: 'Messaged a teammate', detail: toolName };
     if (toolName === 'bot_memory_add' || toolName === 'shared_memory_upsert')
-      return { id: `tc_${index}`, kind: 'memory', label: 'Saved to memory', detail: toolName };
-    if (toolName === 'bot_skill_save')
-      return { id: `tc_${index}`, kind: 'tool', label: 'Saved a skill', detail: toolName };
-    if (toolName === 'bot_routine_upsert')
-      return { id: `tc_${index}`, kind: 'tool', label: 'Updated a schedule', detail: toolName };
-    if (toolName === 'bot_section_upsert')
-      return { id: `tc_${index}`, kind: 'tool', label: 'Organized section', detail: toolName };
+      return { id, kind: 'memory', label: 'Saved to memory', detail: toolName };
+    if (toolName === 'bot_skill_save') return { id, kind: 'tool', label: 'Saved a skill', detail: toolName };
+    if (toolName === 'bot_routine_upsert') return { id, kind: 'tool', label: 'Updated a schedule', detail: toolName };
+    if (toolName === 'bot_section_upsert') return { id, kind: 'tool', label: 'Organized section', detail: toolName };
     if (toolName === 'bot_computer_exec') {
       const subArgs =
         name === 'call_mcp_tool' && args.Arguments && typeof args.Arguments === 'object' ? args.Arguments : args;
       const cmd = unwrapQuotedString(String(subArgs.command || ''));
       const shortCmd = cmd.split(/\r?\n/)[0].slice(0, 90);
       return {
-        id: `tc_${index}`,
+        id,
         kind: 'command',
         label: shortCmd ? `Ran \`${shortCmd}\`` : 'Ran shell command',
         detail: shortCmd || toolName
@@ -226,16 +244,16 @@ function summarizeToolCall(tc, index) {
                 ? `Scrolled ${subArgs.direction || 'down'}`
                 : 'Checked browser page';
       return {
-        id: `tc_${index}`,
+        id,
         kind: 'browser',
         label,
         detail: bUrl || bAct,
         browserUrl: bUrl.startsWith('http') ? bUrl : null
       };
     }
-    return { id: `tc_${index}`, kind: 'tool', label: `Used ${toolName || 'tool'}`, detail: toolName };
+    return { id, kind: 'tool', label: `Used ${toolName || 'tool'}`, detail: toolName };
   }
-  return { id: `tc_${index}`, kind: 'tool', label: `Used ${name}`, detail: name };
+  return { id, kind: 'tool', label: `Used ${name}`, detail: name };
 }
 
 export function extractLinksFromText(text, conversationId = null) {

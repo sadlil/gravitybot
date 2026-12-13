@@ -36,6 +36,10 @@ export function getPluginRoot() {
   }
 }
 
+export function resolveAgyBinary() {
+  return process.env.GRAVITYBOT_AGY_EXE?.trim() || 'agy';
+}
+
 /**
  * Resolves the active Antigravity product data directory across App (`antigravity`),
  * IDE (`antigravity-ide`), and CLI (`antigravity-cli`).

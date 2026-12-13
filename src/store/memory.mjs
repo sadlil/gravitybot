@@ -448,6 +448,7 @@ export function bindConversation(conversationId, fields = {}) {
       model: fields.model || existing.model || null,
       computerMode: fields.computerMode || existing.computerMode || null,
       kind: fields.kind || existing.kind || 'direct',
+      runtime: fields.runtime || existing.runtime || null,
       routineAccess: fields.routineAccess || existing.routineAccess || 'standard',
       background:
         fields.background !== undefined

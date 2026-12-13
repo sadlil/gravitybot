@@ -4,8 +4,9 @@
 // per-turn data (live peer status, active routines, recent work, full memory, today's date) rides in
 // the prompt compiler's volatile half.
 
-import { readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { resolve, sep } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { join, resolve, sep } from 'node:path';
+import { resolvePluginInstallDir } from '../core/installer.mjs';
 import { getAgentsDir } from '../core/paths.mjs';
 import { loadState } from '../store/persistence.mjs';
 
@@ -149,8 +150,8 @@ export function renderAgentMarkdown(bot, sharedMemory = [], allBots = [], extra 
   return blocks.join('\n');
 }
 
-export function syncAllBotAgents(state = loadState()) {
-  const agentsDir = getAgentsDir();
+function writeBotAgentProfilesToDir(agentsDir, state) {
+  mkdirSync(agentsDir, { recursive: true });
   let realAgentsDir = resolve(agentsDir);
   try {
     realAgentsDir = realpathSync(agentsDir);
@@ -190,5 +191,30 @@ export function syncAllBotAgents(state = loadState()) {
     // ignore cleanup issues
   }
 
-  return [...activeFiles];
+  return { realAgentsDir, activeFiles: [...activeFiles] };
+}
+
+export function syncAllBotAgents(state = loadState()) {
+  const { realAgentsDir, activeFiles } = writeBotAgentProfilesToDir(getAgentsDir(), state);
+
+  // When running Server Mode from a source checkout while an installed plugin exists in ~/.gemini/config/plugins/gravitybot,
+  // mirror bot-*.md profiles into the installed plugin's agents/ folder so `agy --agent <botId>` sees live edits.
+  if (!process.env.GRAVITYBOT_AGENTS_DIR?.trim()) {
+    try {
+      const installedDir = resolvePluginInstallDir();
+      if (existsSync(join(installedDir, 'plugin.json'))) {
+        const installedAgentsDir = join(installedDir, 'agents');
+        const realInstalledAgents = existsSync(installedAgentsDir)
+          ? realpathSync(installedAgentsDir)
+          : resolve(installedAgentsDir);
+        if (realInstalledAgents !== realAgentsDir) {
+          writeBotAgentProfilesToDir(installedAgentsDir, state);
+        }
+      }
+    } catch {
+      // ignore best-effort mirror to installed plugin directory
+    }
+  }
+
+  return activeFiles;
 }

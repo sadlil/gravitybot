@@ -20,6 +20,7 @@ import {
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { resolveAgyBinary } from './paths.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 export const PLUGIN_DIR_NAME = 'gravitybot';
@@ -68,7 +69,7 @@ export function resolvePluginInstallDir(explicitConfigDir = null) {
   return join(resolveAntigravityConfigDir(explicitConfigDir), 'plugins', PLUGIN_DIR_NAME);
 }
 
-export function isAgyCliAvailable(agyPath = 'agy') {
+export function isAgyCliAvailable(agyPath = resolveAgyBinary()) {
   try {
     execFileSync(agyPath, ['--version'], {
       encoding: 'utf-8',
@@ -189,7 +190,12 @@ function linkPluginBundle(sourceDir, targetDir) {
  * @param {string|null} [options.sourceDir=null]
  * @param {string} [options.agyPath='agy']
  */
-export function installPlugin({ mode = 'auto', configDir = null, sourceDir = null, agyPath = 'agy' } = {}) {
+export function installPlugin({
+  mode = 'auto',
+  configDir = null,
+  sourceDir = null,
+  agyPath = resolveAgyBinary()
+} = {}) {
   const src = resolve(sourceDir || getDefaultSourceDir());
   const manifest = readManifest(src);
   const targetDir = resolvePluginInstallDir(configDir);
@@ -251,7 +257,7 @@ export function installPlugin({ mode = 'auto', configDir = null, sourceDir = nul
 /**
  * Uninstalls GravityBot from Antigravity's global plugins directory while preserving `${PLUGIN_DATA}`.
  */
-export function uninstallPlugin({ configDir = null, agyPath = 'agy', useAgy = true } = {}) {
+export function uninstallPlugin({ configDir = null, agyPath = resolveAgyBinary(), useAgy = true } = {}) {
   const targetDir = resolvePluginInstallDir(configDir);
   const usingCustomConfigDir = Boolean(
     (configDir && String(configDir).trim()) || process.env.ANTIGRAVITY_CONFIG_DIR?.trim()

@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { getDataDir, isDryRun, resolveAppDataDir } from './paths.mjs';
+import { getDataDir, isDryRun, resolveAgyBinary, resolveAppDataDir } from './paths.mjs';
 import { humanizeSlug } from './utils.mjs';
 
 const CONNECTORS_CACHE_TTL_MS = 30_000;
@@ -709,7 +709,7 @@ export function toggleAntigravityConnector({ id, kind, name, enabled }) {
 
   const cliArgs = resolvedKind === 'mcp' ? ['mcp', action, target.name] : ['plugin', action, target.name];
   try {
-    execFileSync('agy', cliArgs, {
+    execFileSync(resolveAgyBinary(), cliArgs, {
       encoding: 'utf-8',
       timeout: 15_000,
       stdio: ['ignore', 'pipe', 'pipe']

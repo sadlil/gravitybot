@@ -73,6 +73,7 @@ export function createMcpDispatcher() {
 }
 
 export function startMcpStdioServer() {
+  process.env.GRAVITYBOT_MCP_PROCESS = '1';
   try {
     syncAllBotAgents(loadState());
   } catch {

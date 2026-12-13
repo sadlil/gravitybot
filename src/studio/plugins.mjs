@@ -4,7 +4,7 @@ import { execFile, execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { humanizeSlug } from '../core/utils.mjs';
-import { isDryRun } from '../core/paths.mjs';
+import { isDryRun, resolveAgyBinary } from '../core/paths.mjs';
 
 const SAFE_SEGMENT_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/;
 const SAFE_PLUGIN_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/;
@@ -110,7 +110,7 @@ function mapInstalledPlugins(rawJson) {
 function refreshInstalledPluginsAsync() {
   if (pluginRefreshInFlight || isDryRun()) return;
   pluginRefreshInFlight = true;
-  execFile('agy', ['plugin', 'list', '--json'], { encoding: 'utf-8', timeout: 5000 }, (err, stdout) => {
+  execFile(resolveAgyBinary(), ['plugin', 'list', '--json'], { encoding: 'utf-8', timeout: 5000 }, (err, stdout) => {
     pluginRefreshInFlight = false;
     if (err) {
       pluginListCache = { at: Date.now(), items: pluginListCache.items || [] };
@@ -140,7 +140,7 @@ export function listInstalledPlugins({ force = false } = {}) {
     return pluginListCache.items;
   }
   try {
-    const out = execFileSync('agy', ['plugin', 'list', '--json'], {
+    const out = execFileSync(resolveAgyBinary(), ['plugin', 'list', '--json'], {
       encoding: 'utf-8',
       timeout: 5000,
       stdio: ['ignore', 'pipe', 'pipe']
@@ -176,7 +176,7 @@ export function installPluginFromCatalog(catalogId) {
   }
 
   try {
-    execFileSync('agy', ['plugin', 'install', info.installTarget], {
+    execFileSync(resolveAgyBinary(), ['plugin', 'install', info.installTarget], {
       encoding: 'utf-8',
       timeout: 60_000,
       stdio: ['ignore', 'pipe', 'pipe']
@@ -214,7 +214,7 @@ export function enableInstalledPlugin(name) {
   }
 
   try {
-    execFileSync('agy', ['plugin', 'enable', cleanName], {
+    execFileSync(resolveAgyBinary(), ['plugin', 'enable', cleanName], {
       encoding: 'utf-8',
       timeout: 15_000,
       stdio: ['ignore', 'pipe', 'pipe']

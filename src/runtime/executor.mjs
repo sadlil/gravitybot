@@ -21,6 +21,7 @@ import {
   findGroup,
   findThread,
   flushStagedFilesToConversation,
+  getBotComputerDir,
   isDryRun,
   loadState,
   MAX_TURNS_PER_BINDING,
@@ -45,6 +46,16 @@ import { expireOpenApprovals } from '../approvals/index.mjs';
 import { finishRunRecord, startRunRecord } from '../routines/service.mjs';
 import { syncAllBotAgents } from './agent_sync.mjs';
 import { cleanupBotBrowserSession, trackBrowserCleanup } from '../computer/browser_engine.mjs';
+import {
+  abortCliConversation,
+  getCliPoolStats,
+  hasActiveCliTurn,
+  isGravityBotPluginInstalled,
+  openCliSession,
+  probeAgyCli,
+  sendCliTurn,
+  stopAllCliWorkers
+} from './cli_driver.mjs';
 import { scheduleDryRunTurn } from './dry_run.mjs';
 import { parseTranscriptTurns } from './transcript.mjs';
 
@@ -70,6 +81,74 @@ const agentApiHealth = {
   lastSuccessAt: null,
   lastFailureAt: null
 };
+
+let runtimeConfig = {
+  requestedMode: 'auto',
+  allowCliInProcess: false
+};
+
+export function normalizeRuntimeMode(raw) {
+  const val = String(raw || '')
+    .trim()
+    .toLowerCase();
+  if (val === 'app' || val === 'sidecar') return 'sidecar';
+  if (val === 'server' || val === 'headless' || val === 'cli') return 'cli';
+  return 'auto';
+}
+
+export function configureRuntime({ mode, allowCliInProcess } = {}) {
+  if (mode !== undefined) {
+    runtimeConfig.requestedMode = normalizeRuntimeMode(mode);
+  }
+  if (allowCliInProcess !== undefined) {
+    runtimeConfig.allowCliInProcess = Boolean(allowCliInProcess);
+  }
+}
+
+function isMcpSubprocess() {
+  return process.env.GRAVITYBOT_MCP_PROCESS === '1';
+}
+
+export function resolveRuntimeMode() {
+  if (isDryRun()) return 'dry_run';
+  const envRaw = process.env.GRAVITYBOT_RUNTIME || process.env.GRAVITYBOT_MODE || '';
+  const requested = envRaw ? normalizeRuntimeMode(envRaw) : runtimeConfig.requestedMode;
+  const hasHostLs = Boolean(process.env.ANTIGRAVITY_LS_ADDRESS?.trim());
+
+  if (requested === 'sidecar') {
+    return hasHostLs ? 'sidecar' : 'unavailable';
+  }
+  if (requested === 'cli') {
+    if (isMcpSubprocess()) return 'unavailable';
+    return probeAgyCli().available ? 'cli' : 'unavailable';
+  }
+  if (hasHostLs) return 'sidecar';
+  const explicitCliEnv = /^(cli|server|headless)$/i.test(envRaw.trim());
+  if (!isMcpSubprocess() && (runtimeConfig.allowCliInProcess || explicitCliEnv) && probeAgyCli().available) {
+    return 'cli';
+  }
+  return 'unavailable';
+}
+
+export function getRuntimeStatus() {
+  const envRaw = process.env.GRAVITYBOT_RUNTIME || process.env.GRAVITYBOT_MODE || '';
+  const requestedMode = envRaw ? normalizeRuntimeMode(envRaw) : runtimeConfig.requestedMode;
+  const hostAppAvailable = Boolean(process.env.ANTIGRAVITY_LS_ADDRESS?.trim());
+  const cli = probeAgyCli();
+  const mode = resolveRuntimeMode();
+  return {
+    mode,
+    requestedMode,
+    hostAppAvailable,
+    agyAvailable: cli.available,
+    agyVersion: cli.version,
+    agyError: cli.error,
+    pluginInstalled: isGravityBotPluginInstalled(),
+    cliWorkers: getCliPoolStats()
+  };
+}
+
+export { stopAllCliWorkers };
 
 export function getAgentApiHealth() {
   return {
@@ -121,7 +200,7 @@ function resolveAgentApiBinary() {
 }
 
 export function canExecAgentApiLocally() {
-  return Boolean(isDryRun() || process.env.ANTIGRAVITY_LS_ADDRESS?.trim());
+  return Boolean(isDryRun() || process.env.ANTIGRAVITY_LS_ADDRESS?.trim() || resolveRuntimeMode() === 'cli');
 }
 
 export function formatAgentApiError(err, stdout = '', stderr = '') {
@@ -1134,20 +1213,44 @@ export function syncConversationTranscript(conversationId, { stopped = false, st
         if (t && t.status === 'running' && !t.stopSeenAt) t.stopSeenAt = nowIso();
       });
     };
-    trackPendingTurnLaunch(
-      execAgentApi([
-        'send-message',
-        '--',
-        wake.conversationId,
-        `[GravityBot Subagent Callback]\n${wake.text}\n\n[Summarize and answer the user's request directly based on the subagent result above.]`
-      ])
-        .then((res) => {
-          if (!res?.ok || res?.data?.error) markWakeFallback();
+    const wakeMsg = `[GravityBot Subagent Callback]\n${wake.text}\n\n[Summarize and answer the user's request directly based on the subagent result above.]`;
+    if (resolveRuntimeMode() === 'cli') {
+      const wakeBinding = loadState().conversationBindings?.[wake.conversationId];
+      trackPendingTurnLaunch(
+        openCliSession({
+          botId: wakeBinding?.botId || null,
+          model: wakeBinding?.model || null,
+          resumeConversationId: wake.conversationId
         })
-        .catch(() => {
-          markWakeFallback();
-        })
-    );
+          .then((sessRes) => {
+            if (!sessRes.ok || !sessRes.session) {
+              markWakeFallback();
+              return;
+            }
+            sendCliTurn(sessRes.session, wakeMsg, {
+              onResult: (cid, res) => {
+                syncConversationTranscript(cid, {
+                  stopped: true,
+                  stopError: res.status !== 'SUCCESS' ? res.error : ''
+                });
+              }
+            });
+          })
+          .catch(() => {
+            markWakeFallback();
+          })
+      );
+    } else {
+      trackPendingTurnLaunch(
+        execAgentApi(['send-message', '--', wake.conversationId, wakeMsg])
+          .then((res) => {
+            if (!res?.ok || res?.data?.error) markWakeFallback();
+          })
+          .catch(() => {
+            markWakeFallback();
+          })
+      );
+    }
   }
 
   return completed.length ? completed : null;
@@ -1583,6 +1686,9 @@ export async function launchBotTurn({
   let afterStepIndex = -1;
   let reusedThread = false;
   let apiRes = null;
+  let cliSession = null;
+  let cliPrompt = '';
+  const runtimeMode = resolveRuntimeMode();
 
   const candidateId =
     reuseThread && !routineId
@@ -1675,30 +1781,65 @@ export async function launchBotTurn({
       timezone: tz,
       now: turnNow
     });
-    const sendRes = await execAgentApi(['send-message', '--', existingId, composed.text]);
-    if (sendRes.ok && !sendRes.data?.error) {
-      conversationId = existingId;
-      expectedTurnIndex = existingTurns.length + runningInConv;
-      afterStepIndex = getLatestStepIndex(existingTurns);
-      reusedThread = true;
-      nextTurnsSinceFull = composed.turnsSinceFull;
-      apiRes = sendRes;
-    } else {
-      mutateState((s) => {
-        if (group) {
-          const g = findGroup(s, group.id);
-          if (g && g.conversations[bot.id] === existingId) delete g.conversations[bot.id];
-        } else if (subthread) {
-          const st = findThread(s, subthread.id)?.thread;
-          if (st && st.activeConversationId === existingId) st.activeConversationId = null;
-        } else {
-          const b = findBot(s, bot.id);
-          if (b) {
-            if (isHandoffTurn && b.handoffConversationId === existingId) b.handoffConversationId = null;
-            else if (!isHandoffTurn && b.activeConversationId === existingId) b.activeConversationId = null;
-          }
-        }
+    if (runtimeMode === 'cli') {
+      const openRes = await openCliSession({
+        botId: bot.id,
+        model,
+        resumeConversationId: existingId,
+        cwd: getBotComputerDir(bot.id)
       });
+      if (openRes.ok && openRes.session) {
+        conversationId = openRes.conversationId || existingId;
+        cliSession = openRes.session;
+        cliPrompt = composed.text;
+        expectedTurnIndex = existingTurns.length + runningInConv;
+        afterStepIndex = getLatestStepIndex(existingTurns);
+        reusedThread = true;
+        nextTurnsSinceFull = composed.turnsSinceFull;
+        apiRes = { ok: true, data: { conversationId, reusedWorker: Boolean(openRes.reusedWorker) } };
+      } else {
+        mutateState((s) => {
+          if (group) {
+            const g = findGroup(s, group.id);
+            if (g && g.conversations[bot.id] === existingId) delete g.conversations[bot.id];
+          } else if (subthread) {
+            const st = findThread(s, subthread.id)?.thread;
+            if (st && st.activeConversationId === existingId) st.activeConversationId = null;
+          } else {
+            const b = findBot(s, bot.id);
+            if (b) {
+              if (isHandoffTurn && b.handoffConversationId === existingId) b.handoffConversationId = null;
+              else if (!isHandoffTurn && b.activeConversationId === existingId) b.activeConversationId = null;
+            }
+          }
+        });
+      }
+    } else {
+      const sendRes = await execAgentApi(['send-message', '--', existingId, composed.text]);
+      if (sendRes.ok && !sendRes.data?.error) {
+        conversationId = existingId;
+        expectedTurnIndex = existingTurns.length + runningInConv;
+        afterStepIndex = getLatestStepIndex(existingTurns);
+        reusedThread = true;
+        nextTurnsSinceFull = composed.turnsSinceFull;
+        apiRes = sendRes;
+      } else {
+        mutateState((s) => {
+          if (group) {
+            const g = findGroup(s, group.id);
+            if (g && g.conversations[bot.id] === existingId) delete g.conversations[bot.id];
+          } else if (subthread) {
+            const st = findThread(s, subthread.id)?.thread;
+            if (st && st.activeConversationId === existingId) st.activeConversationId = null;
+          } else {
+            const b = findBot(s, bot.id);
+            if (b) {
+              if (isHandoffTurn && b.handoffConversationId === existingId) b.handoffConversationId = null;
+              else if (!isHandoffTurn && b.activeConversationId === existingId) b.activeConversationId = null;
+            }
+          }
+        });
+      }
     }
   }
 
@@ -1712,18 +1853,44 @@ export async function launchBotTurn({
       recalledContext,
       webhookPayload
     });
-    const args = [
-      'new-conversation',
-      `--model=${model}`,
-      `--profile=${bot.id}`,
-      `--title=${convTitle}`,
-      '--',
-      fullPrompt
-    ];
-    apiRes = await execAgentApi(args);
-    conversationId = extractConversationId(apiRes);
-    expectedTurnIndex = 0;
-    nextTurnsSinceFull = 0;
+    if (runtimeMode === 'cli') {
+      const openRes = await openCliSession({
+        botId: bot.id,
+        model,
+        resumeConversationId: null,
+        cwd: getBotComputerDir(bot.id)
+      });
+      if (openRes.ok && openRes.session) {
+        conversationId = openRes.conversationId;
+        cliSession = openRes.session;
+        cliPrompt = fullPrompt;
+        expectedTurnIndex = 0;
+        nextTurnsSinceFull = 0;
+        agentApiHealth.consecutiveFailures = 0;
+        agentApiHealth.lastError = null;
+        agentApiHealth.lastSuccessAt = nowIso();
+        apiRes = { ok: true, data: { conversationId } };
+      } else {
+        const errText = openRes.error || 'Could not start Antigravity CLI.';
+        agentApiHealth.consecutiveFailures += 1;
+        agentApiHealth.lastError = errText;
+        agentApiHealth.lastFailureAt = nowIso();
+        apiRes = { ok: false, error: errText };
+      }
+    } else {
+      const args = [
+        'new-conversation',
+        `--model=${model}`,
+        `--profile=${bot.id}`,
+        `--title=${convTitle}`,
+        '--',
+        fullPrompt
+      ];
+      apiRes = await execAgentApi(args);
+      conversationId = extractConversationId(apiRes);
+      expectedTurnIndex = 0;
+      nextTurnsSinceFull = 0;
+    }
   }
 
   if (!conversationId) {
@@ -1793,6 +1960,7 @@ export async function launchBotTurn({
       model,
       computerMode: effectiveComputerMode,
       kind: resolvedKind,
+      runtime: runtimeMode === 'cli' ? 'cli' : 'sidecar',
       routineAccess: routineId ? routineAccess : 'standard',
       background: true,
       hubAttached: Boolean(hubConversationId && hubConversationId === conversationId),
@@ -1837,8 +2005,93 @@ export async function launchBotTurn({
     if (m) m.conversationId = conversationId;
   });
 
+  if (runtimeMode === 'cli' && cliSession) {
+    agentApiHealth.consecutiveFailures = 0;
+    agentApiHealth.lastError = null;
+    agentApiHealth.lastSuccessAt = nowIso();
+    let lastStepSyncAt = 0;
+    let lastStepSig = '';
+    sendCliTurn(cliSession, cliPrompt, {
+      onStepUpdate: (cid, _su, streamSteps) => {
+        const nowMs = Date.now();
+        const stepSig = Array.isArray(streamSteps) ? streamSteps.map((x) => `${x.id}:${x.label}`).join('|') : '';
+        if (stepSig === lastStepSig && nowMs - lastStepSyncAt < 2000) {
+          return;
+        }
+        lastStepSig = stepSig;
+        lastStepSyncAt = nowMs;
+        try {
+          syncConversationTranscript(cid);
+        } catch {
+          // ignore mid-turn transcript sync errors
+        }
+        mutateState((s) => {
+          const b = s.conversationBindings?.[cid];
+          const t = b?.turns?.find((x) => x.id === turnId);
+          if (!t || t.status !== 'running') return;
+          t.lastActivityAt = nowIso();
+          if (Array.isArray(streamSteps) && streamSteps.length > (t.syncedStepCount || 0)) {
+            t.syncedStepCount = streamSteps.length;
+            const thread = findThread(s, t.targetThreadId)?.thread;
+            const actMsg = thread?.messages.find((m) => m.id === t.activityMsgId);
+            if (actMsg?.activity && (!actMsg.activity.steps || actMsg.activity.steps.length < streamSteps.length)) {
+              actMsg.activity.steps = streamSteps;
+            }
+            const botObj = findBot(s, t.botId);
+            if (botObj && botObj.status !== 'waiting' && streamSteps.length > 0) {
+              botObj.status = 'working';
+              botObj.statusText = streamSteps.at(-1).label;
+              if (botObj.computer) botObj.computer.status = 'working';
+            }
+          }
+        });
+      },
+      onResult: (cid, res) => {
+        if (res.status === 'SUCCESS') {
+          agentApiHealth.consecutiveFailures = 0;
+          agentApiHealth.lastError = null;
+          agentApiHealth.lastSuccessAt = nowIso();
+        } else {
+          agentApiHealth.consecutiveFailures += 1;
+          agentApiHealth.lastError = res.error || `Run ended with status ${res.status}.`;
+          agentApiHealth.lastFailureAt = nowIso();
+        }
+        try {
+          syncConversationTranscript(cid, {
+            stopped: true,
+            stopError: res.status !== 'SUCCESS' ? res.error || `Run ended with status ${res.status}.` : ''
+          });
+        } catch {
+          // fall back to direct delivery from CLI stream result below
+        }
+        const postTurn = loadState().conversationBindings?.[cid]?.turns?.find((x) => x.id === turnId);
+        if (postTurn && postTurn.status === 'running') {
+          if (res.status === 'SUCCESS') {
+            deliverCompletedTurn({
+              conversationId: cid,
+              turnId,
+              replyText: res.response || '',
+              steps: res.streamSteps?.length ? res.streamSteps : undefined,
+              libraryItems: res.libraryItems?.length ? res.libraryItems : [],
+              quietComplete: !String(res.response || '').trim()
+            });
+          } else {
+            deliverCompletedTurn({
+              conversationId: cid,
+              turnId,
+              steps: res.streamSteps?.length ? res.streamSteps : undefined,
+              libraryItems: res.libraryItems?.length ? res.libraryItems : [],
+              error: res.error || `Antigravity CLI ended with status ${res.status}.`
+            });
+          }
+        }
+      }
+    });
+  }
+
   return {
     ok: true,
+    runtime: runtimeMode,
     botId: bot.id,
     botName: bot.name,
     conversationId,
@@ -1848,6 +2101,21 @@ export async function launchBotTurn({
     projectId: resolveStudioProjectId(),
     apiResult: apiRes
   };
+}
+
+export async function waitForTurnCompletion(conversationId, turnId, { timeoutMs = 10 * 60 * 1000 } = {}) {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    const turn = loadState().conversationBindings?.[conversationId]?.turns?.find((t) => t.id === turnId) || null;
+    if (!turn || turn.status !== 'running') {
+      return { status: turn?.status || 'unknown', turn };
+    }
+    await new Promise((resolvePromise) => {
+      const t = setTimeout(resolvePromise, 100);
+      t.unref?.();
+    });
+  }
+  return { status: 'timeout', turn: null };
 }
 
 let recoveringTurns = false;
@@ -1861,6 +2129,7 @@ export async function recoverUnresponsiveTurns() {
     const now = Date.now();
     for (const [convId, binding] of Object.entries(state.conversationBindings || {})) {
       if (!convId || convId.startsWith('dry_')) continue;
+      if (hasActiveCliTurn(convId)) continue;
       const running = (binding.turns || []).filter((t) => t.status === 'running');
       if (running.length === 0) continue;
       const hasApproval = state.approvals.some((a) => a.conversationId === convId && a.status === 'pending');
@@ -2174,6 +2443,7 @@ export function cancelThreadTurns(threadId) {
   const ts = nowIso();
   let stoppedCount = 0;
   const cleanedBotIds = [];
+  const abortedConvIds = new Set();
   mutateState((state) => {
     const target = findThread(state, threadId);
     if (!target) throw new Error(`Conversation not found: ${threadId}`);
@@ -2192,6 +2462,7 @@ export function cancelThreadTurns(threadId) {
         turn.status = 'failed';
         stoppedCount++;
         affectedBotIds.add(turn.botId);
+        abortedConvIds.add(convId);
         if (turn.activityMsgId) {
           const actMsg = target.thread.messages.find((m) => m.id === turn.activityMsgId);
           if (actMsg?.activity) {
@@ -2243,6 +2514,9 @@ export function cancelThreadTurns(threadId) {
       }
     }
   });
+  for (const cid of abortedConvIds) {
+    abortCliConversation(cid);
+  }
   for (const bid of cleanedBotIds) {
     cleanupBotBrowserSession(bid).catch(() => {});
   }

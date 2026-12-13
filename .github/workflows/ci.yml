@@ -73,7 +73,17 @@ jobs:
             }
             JSON.parse(fs.readFileSync("hooks.json", "utf8"));
             JSON.parse(fs.readFileSync("mcp_config.json", "utf8"));
-            console.log("Manifests verified for v" + plugin.version);
+            const lock = JSON.parse(fs.readFileSync("package-lock.json", "utf8"));
+            const badUrls = [];
+            for (const [k, v] of Object.entries(lock.packages || {})) {
+              if (v.resolved && !v.resolved.startsWith("https://registry.npmjs.org/")) {
+                badUrls.push(`${k}: ${v.resolved}`);
+              }
+            }
+            if (badUrls.length > 0) {
+              throw new Error("Non-public registry URLs in package-lock.json:\n" + badUrls.join("\n"));
+            }
+            console.log("Manifests and lockfile verified for v" + plugin.version);
           '
       - name: Verify standalone copy install without node_modules
         run: |

@@ -37,7 +37,11 @@
   ],
   "type": "module",
   "private": true,
+  "bin": {
+    "gravitybot": "./bin/gravitybot.mjs"
+  },
   "scripts": {
+    "serve": "node bin/gravitybot.mjs serve",
     "install-plugin": "node bin/gravitybot.mjs install",
     "uninstall-plugin": "node bin/gravitybot.mjs uninstall",
     "validate": "agy plugin validate --strict .",

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// GravityBot CLI (`install`, `uninstall`, `sync-agents`, `status`, `run-routine`).
+// GravityBot CLI (`serve`, `install`, `uninstall`, `sync-agents`, `status`, `run-routine`).
 
+import { resolve } from 'node:path';
 import {
   getDataDir,
   getSkillsDir,
@@ -11,6 +12,12 @@ import {
 } from '../src/store/index.mjs';
 import { installPlugin, uninstallPlugin } from '../src/core/installer.mjs';
 import { syncAllBotAgents } from '../src/runtime/agent_sync.mjs';
+import {
+  configureRuntime,
+  getRuntimeStatus,
+  stopAllCliWorkers,
+  waitForTurnCompletion
+} from '../src/runtime/executor.mjs';
 
 const args = process.argv.slice(2);
 const cmd = args[0] || 'help';
@@ -24,6 +31,11 @@ function readFlagValue(flagName) {
   return null;
 }
 
+const cliDataDir = readFlagValue('--data-dir') || readFlagValue('--data_dir');
+if (cliDataDir) {
+  process.env.GRAVITYBOT_DATA_DIR = resolve(cliDataDir);
+}
+
 function printHelp() {
   console.log(`GravityBot CLI
 
@@ -31,6 +43,12 @@ Usage:
   node bin/gravitybot.mjs <command> [options]
 
 Commands:
+  serve [--port=<port>] [--host=<host>] [--token=<token>] [--data-dir=<dir>]
+        [--runtime=<auto|cli|sidecar>] [--tls-cert=<path>] [--tls-key=<path>]
+        [--allowed-origins=<csv>] [--install]
+      Start GravityBot Studio in standalone Server mode (headless / VM friendly).
+      Defaults to 127.0.0.1:3456 and uses Antigravity CLI ('agy') when the Desktop App is absent.
+
   install [--copy | --link] [--config-dir=<dir>]
       Install GravityBot into Antigravity's plugins directory.
       Uses 'agy plugin install' when available, or copies the plugin bundle cleanly.
@@ -40,7 +58,7 @@ Commands:
       Remove GravityBot from Antigravity's plugins directory (preserves your Bots and data).
 
   status
-      Print resolved PLUGIN_DATA paths, studio project ID, and roster counts.
+      Print resolved PLUGIN_DATA paths, runtime status, studio project ID, and roster counts.
 
   sync-agents
       Sync Bot profiles into agents/bot-*.md.
@@ -49,8 +67,128 @@ Commands:
       Trigger a saved routine immediately.`);
 }
 
+function printServeHelp() {
+  console.log(`GravityBot Server Mode
+
+Usage:
+  node bin/gravitybot.mjs serve [options]
+
+Options:
+  --port=<port>            HTTP(S) port to listen on (default: GRAVITYBOT_PORT or 3456)
+  --host=<host>            Bind host (default: GRAVITYBOT_HOST or 127.0.0.1)
+  --token=<token>          Auth token (required for non-loopback hosts; auto-generated on loopback)
+  --data-dir=<dir>         Override GravityBot data directory (default: PLUGIN_DATA)
+  --runtime=<mode>         Runtime backend: auto (default), cli (server/headless), sidecar (app)
+  --tls-cert=<path>        Optional TLS certificate PEM path for HTTPS
+  --tls-key=<path>         Optional TLS private key PEM path for HTTPS
+  --allowed-origins=<csv>  Comma-separated CORS origins for reverse proxies or remote browsers
+  --install                Install GravityBot plugin into Antigravity config if not installed yet
+  -h, --help               Show this help message`);
+}
+
 if (cmd === 'help' || cmd === '--help' || cmd === '-h') {
   printHelp();
+} else if (cmd === 'serve' || cmd === 'server') {
+  if (args.includes('--help') || args.includes('-h')) {
+    printServeHelp();
+    process.exit(0);
+  }
+  const { default: loadStudioConfig } = await import('../studio.config.mjs');
+  const { createStudioServer } = await import('../src/studio/server.mjs');
+  const studioConfig = loadStudioConfig();
+
+  const portArg = readFlagValue('--port');
+  const parsedPort = portArg !== null ? Number.parseInt(portArg, 10) : studioConfig.port || 3456;
+  if (!Number.isInteger(parsedPort) || parsedPort < 0 || parsedPort > 65535) {
+    console.error(`[gravitybot] Invalid --port: ${portArg}`);
+    process.exit(1);
+  }
+  const hostArg = readFlagValue('--host');
+  const targetHost = hostArg || studioConfig.host || '127.0.0.1';
+  const tokenArg = readFlagValue('--token');
+  const targetToken = tokenArg !== null ? tokenArg : studioConfig.token;
+  const runtimeArg = readFlagValue('--runtime') || readFlagValue('--mode') || studioConfig.runtime || 'auto';
+  const tlsCertArg = readFlagValue('--tls-cert') ?? studioConfig.tlsCert;
+  const tlsKeyArg = readFlagValue('--tls-key') ?? studioConfig.tlsKey;
+  const originsArg = readFlagValue('--allowed-origins');
+  const allowedOrigins = originsArg
+    ? originsArg
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : studioConfig.allowedOrigins;
+
+  if (args.includes('--install')) {
+    try {
+      const installRes = installPlugin({ mode: 'auto' });
+      console.log(
+        `[gravitybot] Plugin ready at ${installRes.targetDir} (${installRes.method}${installRes.alreadyInPlace ? ', already in place' : ''})`
+      );
+    } catch (err) {
+      console.warn(`[gravitybot] Plugin auto-install warning: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  try {
+    const studio = createStudioServer({
+      port: parsedPort,
+      host: targetHost,
+      token: targetToken,
+      runtime: runtimeArg,
+      tlsCert: tlsCertArg,
+      tlsKey: tlsKeyArg,
+      allowedOrigins,
+      serverMode: true
+    });
+    const info = await studio.start();
+    const status = getRuntimeStatus();
+    const proto = info.tls ? 'https' : 'http';
+    const displayHost = info.host === '0.0.0.0' || info.host === '::' ? '127.0.0.1' : info.host;
+    const baseUrl = `${proto}://${displayHost}:${info.port}`;
+    const runtimeLabel =
+      status.mode === 'dry_run'
+        ? 'Dry Run'
+        : status.mode === 'cli'
+          ? `Server Mode (Antigravity CLI ${status.agyVersion || ''})`.trim()
+          : status.mode === 'sidecar'
+            ? 'App Mode (Antigravity Sidecar)'
+            : 'Unavailable (no Antigravity App or agy CLI detected)';
+
+    console.log(`[gravitybot] Runtime: ${runtimeLabel}`);
+    console.log(`[gravitybot] Data dir: ${getDataDir()}`);
+    if (!targetToken) {
+      console.log(`[gravitybot] Open UI: ${baseUrl}/?token=${info.token}`);
+    } else {
+      console.log(`[gravitybot] Open UI: ${baseUrl} (sign in with your configured token)`);
+    }
+    if (status.mode === 'unavailable') {
+      console.warn(
+        `[gravitybot] Warning: Neither Antigravity Desktop App nor 'agy' CLI is available (${status.agyError || 'not found'}). Install 'agy' and sign in to run Bots.`
+      );
+    } else if (status.mode === 'cli' && !status.pluginInstalled) {
+      console.warn(
+        "[gravitybot] Tip: Run 'node bin/gravitybot.mjs install' (or pass --install) so Antigravity CLI loads GravityBot's MCP tools and Auto-Review hooks."
+      );
+    }
+
+    let stopping = false;
+    const shutdown = async (signal) => {
+      if (stopping) return;
+      stopping = true;
+      console.log(`\n[gravitybot] Received ${signal}, shutting down...`);
+      try {
+        await studio.stop();
+      } catch (err) {
+        console.error('[gravitybot] Shutdown warning:', err instanceof Error ? err.message : String(err));
+      }
+      process.exit(0);
+    };
+    process.on('SIGINT', () => shutdown('SIGINT'));
+    process.on('SIGTERM', () => shutdown('SIGTERM'));
+  } catch (err) {
+    console.error(`[gravitybot] Failed to start server: ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(1);
+  }
 } else if (cmd === 'install') {
   const mode = args.includes('--link')
     ? 'link'
@@ -103,17 +241,24 @@ if (cmd === 'help' || cmd === '--help' || cmd === '-h') {
     console.error('[gravitybot] Invalid routineId');
     process.exit(1);
   }
+  configureRuntime({ allowCliInProcess: true });
   const { runRoutineNow } = await import('../src/runtime/executor.mjs');
   const res = await runRoutineNow(routineId, { trigger: 'native_sidecar' });
+  if (res?.launch?.runtime === 'cli' && res.launch.conversationId && res.launch.turnId) {
+    await waitForTurnCompletion(res.launch.conversationId, res.launch.turnId);
+    await stopAllCliWorkers();
+  }
   console.log(JSON.stringify(res));
 } else if (cmd === 'status') {
   const state = loadState();
+  configureRuntime({ allowCliInProcess: true });
   console.log(
     JSON.stringify(
       {
         schemaVersion: state.schemaVersion,
         dataDir: getDataDir(),
         skillsDir: getSkillsDir(),
+        runtime: getRuntimeStatus(),
         studioProject: { name: STUDIO_PROJECT_NAME, projectId: resolveStudioProjectId() },
         sections: (state.sections || []).map((s) => ({ id: s.id, name: s.name })),
         bots: state.bots.map((b) => ({

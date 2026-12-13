@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setupTestEnv, waitFor } from './helpers.mjs';
 
@@ -163,10 +164,12 @@ const {
   sendChatMessage,
   sendCliTurn,
   stopAllCliWorkers,
-  upsertBot
+  upsertBot,
+  upsertRoutine
 } = await import('../src/runtime/index.mjs').then(async (rt) => {
   const store = await import('../src/store/index.mjs');
-  return { ...rt, ...store };
+  const routines = await import('../src/routines/service.mjs');
+  return { ...rt, ...store, ...routines };
 });
 const { createStudioServer } = await import('../src/studio/server.mjs');
 
@@ -506,4 +509,94 @@ test('Server mode HTTP end-to-end: /healthz, /api/bootstrap runtime status, chat
   } finally {
     await studio.stop();
   }
+});
+
+test('gravitybot serve subprocess starts in Server mode, handles chat, and exits 0 on SIGTERM; run-routine waits for CLI completion', async () => {
+  const subDataDir = join(env.root, 'serve-sub-data');
+  mkdirSync(subDataDir, { recursive: true });
+  const cliPath = join(process.cwd(), 'bin', 'gravitybot.mjs');
+  const childEnv = { ...process.env };
+  delete childEnv.ANTIGRAVITY_LS_ADDRESS;
+  delete childEnv.GRAVITYBOT_DRY_RUN;
+  childEnv.GRAVITYBOT_AGY_EXE = mockAgyPath;
+
+  const child = spawn(process.execPath, [cliPath, 'serve', '--port=0', `--data-dir=${subDataDir}`, '--runtime=cli'], {
+    env: childEnv,
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+
+  let stdout = '';
+  let stderr = '';
+  child.stdout.on('data', (d) => (stdout += d.toString()));
+  child.stderr.on('data', (d) => (stderr += d.toString()));
+
+  try {
+    const urlMatch = await waitFor(
+      () => /Open UI:\s*(http:\/\/127\.0\.0\.1:(\d+)\/\?token=([a-f0-9]+))/i.exec(stdout),
+      { timeoutMs: 8000, message: `serve did not print URL. stdout=${stdout} stderr=${stderr}` }
+    );
+    const port = Number(urlMatch[2]);
+    const token = urlMatch[3];
+
+    const health = await fetch(`http://127.0.0.1:${port}/healthz`).then((r) => r.json());
+    assert.equal(health.ok, true);
+    assert.equal(health.mode, 'cli');
+
+    const boot = await fetch(`http://127.0.0.1:${port}/api/bootstrap`, {
+      headers: { 'X-Sidecar-Token': token }
+    }).then((r) => r.json());
+    const bot = boot.bots[0];
+    assert.ok(bot?.id);
+
+    const sendRes = await fetch(`http://127.0.0.1:${port}/api/chat/send`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Sidecar-Token': token },
+      body: JSON.stringify({ threadId: bot.id, text: 'Ping from CLI serve test' })
+    });
+    assert.equal(sendRes.status, 200);
+
+    await waitFor(async () => {
+      const b = await fetch(`http://127.0.0.1:${port}/api/bootstrap`, {
+        headers: { 'X-Sidecar-Token': token }
+      }).then((r) => r.json());
+      const found = b.bots.find((x) => x.id === bot.id);
+      return found?.status === 'idle' && found.messages.some((m) => m.role === 'bot' && /Mock reply/.test(m.text));
+    });
+
+    const exitPromise = new Promise((resolveExit) => child.once('close', (code) => resolveExit(code)));
+    child.kill('SIGTERM');
+    const exitCode = await exitPromise;
+    assert.equal(exitCode, 0);
+  } finally {
+    if (child.exitCode === null) {
+      child.kill('SIGKILL');
+    }
+    rmSync(subDataDir, { recursive: true, force: true });
+  }
+
+  // Test `gravitybot run-routine` in CLI mode waits for turn completion before exiting
+  const { result: rtBot } = upsertBot({ name: 'CliRoutineBot', instructions: 'Run CLI routine' });
+  const { result: rt } = upsertRoutine({
+    name: 'Headless Check',
+    botId: rtBot.id,
+    prompt: 'Check status __DELAYED_180__',
+    triggerType: 'cron',
+    cronExpression: '0 9 * * *'
+  });
+  const rtOut = execFileSync(process.execPath, [cliPath, 'run-routine', rt.id], {
+    env: {
+      ...childEnv,
+      GRAVITYBOT_DATA_DIR: env.dataDir,
+      GRAVITYBOT_AGENTS_DIR: env.agentsDir,
+      GRAVITYBOT_SKILLS_DIR: env.skillsDir,
+      GRAVITYBOT_BRAIN_DIR: env.brainDir
+    },
+    encoding: 'utf-8',
+    timeout: 8000
+  });
+  const rtJson = JSON.parse(rtOut.trim());
+  assert.equal(rtJson.launch.runtime, 'cli');
+  const finishedBot = findBot(loadState(), rtBot.id);
+  assert.equal(finishedBot.status, 'idle');
+  assert.ok(finishedBot.messages.some((m) => m.role === 'bot' && /Delayed reply/.test(m.text)));
 });

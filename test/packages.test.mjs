@@ -17,6 +17,7 @@ const {
   findBot,
   importTeamPackage,
   loadState,
+  parseTeamPackage,
   pickNextBotIdentity,
   previewBotReset,
   recordConfigReceipt,
@@ -223,5 +224,56 @@ test('ensureDefaultBotSeeded seeds Atlas once with enabled daily Morning Briefin
   } finally {
     fresh.cleanup();
     Object.assign(process.env, prevEnv);
+  }
+});
+
+test('starter Team Playbooks under docs/playbooks parse, validate, and import cleanly', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const prevEnv = {
+    GRAVITYBOT_DATA_DIR: process.env.GRAVITYBOT_DATA_DIR,
+    GRAVITYBOT_AGENTS_DIR: process.env.GRAVITYBOT_AGENTS_DIR,
+    GRAVITYBOT_SKILLS_DIR: process.env.GRAVITYBOT_SKILLS_DIR,
+    GRAVITYBOT_BRAIN_DIR: process.env.GRAVITYBOT_BRAIN_DIR
+  };
+  const playbooks = ['pr-security-squad.md', 'daily-chief-of-staff.md', 'indie-saas-launch-crew.md'];
+  for (const file of playbooks) {
+    const fresh = setupTestEnv(`gb-playbook-${file.replace(/[^a-z0-9]/gi, '-')}-`);
+    try {
+      const md = readFileSync(join(process.cwd(), 'docs', 'playbooks', file), 'utf-8');
+      const manifest = parseTeamPackage(md);
+      assert.equal(manifest.bots.length, 3, `${file} should define 3 Bots`);
+      assert.equal(manifest.groups.length, 1, `${file} should define 1 Group Room`);
+      assert.equal(manifest.routines.length, 2, `${file} should define 2 paused starter routines`);
+      assert.equal(manifest.skills.length, 1, `${file} should define 1 reusable skill`);
+      for (const b of manifest.bots) {
+        assert.ok(BOT_MASCOTS.includes(b.mascot), `${file}: invalid mascot ${b.mascot}`);
+        assert.ok(BOT_COLORS.includes(b.color), `${file}: invalid color ${b.color}`);
+      }
+      for (const r of manifest.routines) {
+        assert.equal(r.enabled, false, `${file}: routine ${r.name} must default to paused`);
+      }
+
+      const preview = importTeamPackage(md, { dryRun: true });
+      assert.equal(preview.dryRun, true);
+      assert.equal(preview.botCount, 3);
+      assert.equal(preview.groupCount, 1);
+      assert.equal(preview.routineCount, 2);
+      assert.equal(preview.skillCount, 1);
+
+      const imported = importTeamPackage(md);
+      assert.equal(imported.bots.length, 3);
+      assert.equal(imported.groupIds.length, 1);
+      assert.equal(imported.routineIds.length, 2);
+      const state = loadState();
+      for (const rid of imported.routineIds) {
+        const rt = state.routines.find((r) => r.id === rid);
+        assert.equal(rt.enabled, false);
+        assert.ok(!md.includes(rt.webhookKey || '__none__'));
+      }
+    } finally {
+      fresh.cleanup();
+      Object.assign(process.env, prevEnv);
+    }
   }
 });

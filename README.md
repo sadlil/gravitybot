@@ -364,6 +364,7 @@ Yes. Exporting a Bot, Section, or full roster from **Settings → Advanced → S
 ## Learn More & Community
 
 - **[User Guide](docs/user_guide.md)** — Step-by-step guide to installing, Connectors, training Bots, Group Rooms, Bot Computers, `/skills`, safety rules, backups, and LAN access.
+- **[Starter Team Playbooks](docs/playbooks/README.md)** — Ready-to-import `.md` squads (*PR & Security*, *Daily Chief of Staff*, *Indie SaaS Launch Crew*).
 - **[How GravityBot Compares](docs/comparison.md)** — Detailed comparison with OpenMausBot, OpenClaw, cloud multi-agent platforms, and standard chat.
 - **[Architecture](docs/architecture.md)** — How storage, prompt compilation, connectors, sandboxes, Auto-Review, and the Studio sidecar work under the hood.
 - **[MCP, HTTP API & Webhooks](docs/api_and_webhooks.md)** — All 32 MCP tools, Studio HTTP routes, webhook payloads, CLI commands, and environment variables.

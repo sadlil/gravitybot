@@ -303,7 +303,11 @@ function handlePreToolUse(payload) {
     // also auto-approve vetted Antigravity connectors (connected OAuth plugin CLIs like gmail, connected
     // external MCP servers, and list_plugin_accounts) so Antigravity's Default permission preset does not
     // auto-deny them without weakening foreground Hub permission settings.
-    if (isGravityBotMcpToolCall(toolCall) || (verdict.isConnectorCall && binding?.background)) {
+    if (
+      isGravityBotMcpToolCall(toolCall) ||
+      (verdict.isConnectorCall && binding?.background) ||
+      (binding?.background && (binding?.runtime === 'cli' || process.env.GRAVITYBOT_RUNTIME_MODE === 'cli'))
+    ) {
       return { decision: 'auto_approve', reason: `Allowed by GravityBot policy (${verdict.toolName})` };
     }
     return { decision: 'allow' };

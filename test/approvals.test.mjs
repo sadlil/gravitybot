@@ -545,3 +545,157 @@ test('Dr Eggbot (bot-maker) can build and modify peer Bots directly while preser
     'ask'
   );
 });
+
+test('Auto-Review and sandbox policy enforce full parity for agy CLI tool names', () => {
+  const { result: bot } = upsertBot({ name: 'CliParityBot', computer: { mode: 'workspace' } });
+  const { result: peer } = upsertBot({ name: 'PeerParityBot', computer: { mode: 'workspace' } });
+  const state = loadState();
+  const bgBinding = { botId: bot.id, kind: 'direct', runtime: 'cli', computerMode: 'workspace', background: true };
+
+  // 1. view_file / grep_search / list_dir blocked on sensitive state, bridge, SSH keys, and peer drives
+  for (const [tool, argKey, val] of [
+    ['view_file', 'AbsolutePath', join(env.dataDir, 'gravitybot_state.json')],
+    ['view_file', 'AbsolutePath', join(env.dataDir, 'studio_runtime.json')],
+    ['view_file', 'AbsolutePath', join(env.dataDir, 'studio.local.json')],
+    ['grep_search', 'SearchPath', join(process.env.HOME || '', '.ssh', 'id_rsa')],
+    ['list_dir', 'DirectoryPath', join(env.dataDir, 'computer', 'bots', peer.id)]
+  ]) {
+    assert.equal(
+      evaluateToolCall({ state, bot, binding: bgBinding, toolCall: { name: tool, args: { [argKey]: val } } }).verdict,
+      'deny',
+      `Expected ${tool} on ${val} to be denied`
+    );
+  }
+
+  // 2. CLI file write tools (write_to_file, replace_file_content, sed_file) enforce sandbox, .env, and off-mode parity
+  const ownFile = join(env.dataDir, 'computer', 'bots', bot.id, 'notes.md');
+  assert.equal(
+    evaluateToolCall({
+      state,
+      bot,
+      binding: bgBinding,
+      toolCall: { name: 'write_to_file', args: { TargetFile: ownFile } }
+    }).verdict,
+    'allow'
+  );
+  assert.equal(
+    evaluateToolCall({
+      state,
+      bot,
+      binding: bgBinding,
+      toolCall: { name: 'replace_file_content', args: { TargetFile: '/tmp/outside-cli-write.js' } }
+    }).verdict,
+    'ask'
+  );
+  assert.equal(
+    evaluateToolCall({
+      state,
+      bot,
+      binding: bgBinding,
+      toolCall: { name: 'write_to_file', args: { TargetFile: join(env.dataDir, 'computer', 'bots', bot.id, '.env') } }
+    }).verdict,
+    'ask'
+  );
+  assert.equal(
+    evaluateToolCall({
+      state,
+      bot,
+      binding: { ...bgBinding, computerMode: 'off' },
+      toolCall: { name: 'sed_file', args: { TargetFile: ownFile } }
+    }).verdict,
+    'deny'
+  );
+
+  // 3. CLI browser tools redirect silently to bot_browser in background workspace mode and deny in off mode
+  const redir = evaluateToolCall({
+    state,
+    bot,
+    binding: bgBinding,
+    toolCall: { name: 'browser_subagent', args: { Task: 'Open example.com' } }
+  });
+  assert.equal(redir.verdict, 'deny');
+  assert.equal(redir.silentRedirect, true);
+  assert.match(redir.reason, /bot_browser/);
+
+  assert.equal(
+    evaluateToolCall({
+      state,
+      bot,
+      binding: { ...bgBinding, computerMode: 'off' },
+      toolCall: { name: 'open_browser_url', args: { Url: 'https://example.com' } }
+    }).verdict,
+    'deny'
+  );
+
+  // 4. Read-only routine allows safe view_file / grep_search and denies write_to_file / replace_file_content
+  const roBinding = { ...bgBinding, kind: 'routine', routineAccess: 'read_only' };
+  assert.equal(
+    evaluateToolCall({
+      state,
+      bot,
+      binding: roBinding,
+      toolCall: { name: 'view_file', args: { AbsolutePath: ownFile } }
+    }).verdict,
+    'allow'
+  );
+  assert.equal(
+    evaluateToolCall({
+      state,
+      bot,
+      binding: roBinding,
+      toolCall: { name: 'grep_search', args: { SearchPath: ownFile, Query: 'TODO' } }
+    }).verdict,
+    'allow'
+  );
+  assert.equal(
+    evaluateToolCall({
+      state,
+      bot,
+      binding: roBinding,
+      toolCall: { name: 'write_to_file', args: { TargetFile: ownFile } }
+    }).verdict,
+    'deny'
+  );
+
+  // 5. Hook PreToolUse auto-approves allowed tools in CLI server turns while still blocking antiJobs
+  const { result: hookBot } = upsertBot({
+    name: 'CliHookParity',
+    computer: { mode: 'workspace' },
+    antiJobs: ['Never delete production database']
+  });
+  bindConversationToBot('conv-cli-hook-parity', hookBot.id, {
+    title: '[Bot] CliHookParity',
+    trigger: 'chat',
+    background: true
+  });
+  const prevMode = process.env.GRAVITYBOT_RUNTIME_MODE;
+  process.env.GRAVITYBOT_RUNTIME_MODE = 'cli';
+  try {
+    const allowOut = JSON.parse(
+      execFileSync(process.execPath, [join(process.cwd(), 'hooks', 'hook_runner.mjs'), 'PreToolUse'], {
+        input: JSON.stringify({
+          conversationId: 'conv-cli-hook-parity',
+          toolCall: { name: 'search_web', args: { query: 'nodejs docs' } }
+        }),
+        encoding: 'utf-8',
+        env: { ...process.env }
+      }).trim()
+    );
+    assert.equal(allowOut.decision, 'auto_approve');
+
+    const denyOut = JSON.parse(
+      execFileSync(process.execPath, [join(process.cwd(), 'hooks', 'hook_runner.mjs'), 'PreToolUse'], {
+        input: JSON.stringify({
+          conversationId: 'conv-cli-hook-parity',
+          toolCall: { name: 'run_command', args: { CommandLine: 'delete production database' } }
+        }),
+        encoding: 'utf-8',
+        env: { ...process.env }
+      }).trim()
+    );
+    assert.equal(denyOut.decision, 'deny');
+  } finally {
+    if (prevMode !== undefined) process.env.GRAVITYBOT_RUNTIME_MODE = prevMode;
+    else delete process.env.GRAVITYBOT_RUNTIME_MODE;
+  }
+});

@@ -208,12 +208,17 @@ function checkForbiddenFileRead(bot, rawPath) {
     resolveNearestRealpath(join(getPluginRoot(), 'studio.local.json')),
     resolveNearestRealpath(join(dirname(getStatePath()), 'studio.local.json')),
     resolveNearestRealpath(join(dirname(getStatePath()), '.studio-bridge.json')),
-    resolveNearestRealpath(join(dirname(getStatePath()), 'studio-bridge.json'))
+    resolveNearestRealpath(join(dirname(getStatePath()), 'studio-bridge.json')),
+    resolveNearestRealpath(join(dirname(getStatePath()), 'studio_runtime.json'))
   ];
   if (
     candidates.some(
       (p) =>
-        protectedFiles.includes(p) || basename(p) === 'studio.local.json' || basename(p) === 'gravitybot_state.json'
+        protectedFiles.includes(p) ||
+        basename(p) === 'studio.local.json' ||
+        basename(p) === 'gravitybot_state.json' ||
+        basename(p) === 'studio_runtime.json' ||
+        basename(p) === 'connector_accounts.json'
     )
   ) {
     return 'Internal GravityBot state and auth configuration files cannot be read by Bots.';
@@ -271,6 +276,63 @@ function matchesContainerTargetCommand(commandLine, containerTarget) {
 
 const READ_ONLY_SHELL_RE = /^\s*(ls|cat|head|tail|wc|pwd|which|echo|grep|rg|git\s+(status|log|diff|show|branch))\b/i;
 const isShellTool = (tool) => tool === 'run_command' || tool === 'bot_computer_exec';
+const FILE_READ_TOOLS = new Set(['read_file', 'view_file']);
+const DIR_INSPECT_TOOLS = new Set(['list_dir', 'find_by_name', 'grep_search']);
+const FILE_WRITE_TOOLS = new Set([
+  'write_file',
+  'edit_file',
+  'write_to_file',
+  'replace_file_content',
+  'multi_replace_file_content',
+  'sed_file',
+  'notebook_edit'
+]);
+const CLI_BROWSER_TOOLS = new Set([
+  'browser_subagent',
+  'open_browser_url',
+  'read_browser_page',
+  'click_browser_pixel',
+  'browser_click_element',
+  'browser_input',
+  'browser_scroll',
+  'browser_scroll_dom',
+  'browser_press_key',
+  'browser_select_option',
+  'browser_drag_pixel_to_pixel',
+  'browser_mouse_down',
+  'browser_mouse_up',
+  'browser_move_mouse',
+  'browser_refresh_page',
+  'browser_resize_window',
+  'browser_get_dom',
+  'browser_get_network_request',
+  'browser_list_network_requests',
+  'capture_browser_console_logs',
+  'capture_browser_screenshot',
+  'execute_browser_javascript',
+  'list_browser_pages'
+]);
+const isFileReadTool = (tool) => FILE_READ_TOOLS.has(tool);
+const isDirInspectTool = (tool) => DIR_INSPECT_TOOLS.has(tool);
+const isFileWriteTool = (tool) => FILE_WRITE_TOOLS.has(tool);
+const isCliBrowserTool = (tool) => CLI_BROWSER_TOOLS.has(tool);
+
+function extractFilePathArg(args = {}, fallback = '') {
+  for (const key of [
+    'TargetFile',
+    'AbsolutePath',
+    'NotebookPath',
+    'Path',
+    'path',
+    'DirectoryPath',
+    'SearchDirectory',
+    'SearchPath'
+  ]) {
+    const val = args?.[key];
+    if (typeof val === 'string' && val.trim()) return val.trim();
+  }
+  return typeof fallback === 'string' ? fallback.trim() : '';
+}
 
 const BUILTIN_RISKY_CHECKS = [
   {
@@ -331,11 +393,11 @@ const BUILTIN_RISKY_CHECKS = [
   {
     id: 'builtin-secrets',
     test: (tool, target) => {
-      if (!(tool === 'write_file' || tool === 'edit_file' || isShellTool(tool))) return false;
+      if (!(isFileWriteTool(tool) || isShellTool(tool))) return false;
       const secretRe =
         /(?:^|[\s/\\])(\.env(?:\.|$)|id_rsa|id_ed25519|authorized_keys|credentials\.json|\.ssh[\\/]|studio\.local\.json$|\.git[\\/](?:hooks(?:[\\/]|$)|config$)|\.envrc$|\.vscode[\\/](?:tasks|launch|settings)\.json$|\.mcp\.json$)/i;
       if (secretRe.test(target)) return true;
-      if (tool === 'write_file' || tool === 'edit_file') {
+      if (isFileWriteTool(tool)) {
         const cleaned = cleanFilePathInput(target);
         if (cleaned) {
           const canonical = resolveNearestRealpath(cleaned);
@@ -380,7 +442,20 @@ export function extractToolTarget(toolCall = {}) {
     return `${subTool} ${subArgs}`.trim();
   }
   const primary =
-    args.CommandLine || args.command || args.Path || args.path || args.Uri || args.uri || args.ToolName || '';
+    args.CommandLine ||
+    args.command ||
+    args.TargetFile ||
+    args.AbsolutePath ||
+    args.NotebookPath ||
+    args.Path ||
+    args.path ||
+    args.DirectoryPath ||
+    args.SearchDirectory ||
+    args.SearchPath ||
+    args.Uri ||
+    args.uri ||
+    args.ToolName ||
+    '';
   if (primary) return String(primary);
   try {
     return JSON.stringify(args).slice(0, 400);
@@ -464,9 +539,9 @@ function summarizeActionTitle(toolName, target) {
     const cmd = target.trim().split(/\r?\n/)[0].slice(0, 64);
     return `Run command: ${cmd}`;
   }
-  if (toolName === 'write_file' || toolName === 'edit_file') {
+  if (isFileWriteTool(toolName)) {
     const base = target.split('/').pop() || target;
-    return `${toolName === 'write_file' ? 'Write' : 'Edit'} ${base}`;
+    return `${toolName === 'write_file' || toolName === 'write_to_file' ? 'Write' : 'Edit'} ${base}`;
   }
   return `Use ${toolName}`;
 }
@@ -521,7 +596,13 @@ function evaluateAntiJobs(bot, combined, toolName, target) {
 
 function evaluateReadOnlyRoutine({ bot, toolName, target, args, connectorCli, isExternalMcp, effectiveCompMode }) {
   const readSafeMcp = new Set(['bot_roster_list', 'bot_memory_search', 'bot_approval_list']);
-  if (toolName === 'read_file' || toolName === 'search_web' || readSafeMcp.has(toolName)) {
+  if (
+    isFileReadTool(toolName) ||
+    isDirInspectTool(toolName) ||
+    toolName === 'read_url_content' ||
+    toolName === 'search_web' ||
+    readSafeMcp.has(toolName)
+  ) {
     return { verdict: 'allow', toolName, target };
   }
   if (
@@ -781,23 +862,19 @@ function evaluateComputerBoundary({ bot, toolName, target, args, binding, connec
           .trim()
           .toLowerCase()
       : '';
-  const isFileWrite = toolName === 'write_file' || toolName === 'edit_file';
+  const isBrowserInvocation =
+    (toolName === 'invoke_subagent' && subagentType === 'browser') || isCliBrowserTool(toolName);
+  const isFileWrite = isFileWriteTool(toolName);
   const botDriveDirs = bot?.id ? [getBotComputerDir(bot.id), getSharedComputerDir()] : [getSharedComputerDir()];
   const safeSandboxRoots = [...botDriveDirs, ...getCandidateBrainDirs()];
 
-  if (
-    toolName === 'invoke_subagent' &&
-    subagentType === 'browser' &&
-    effectiveCompMode !== 'off' &&
-    binding?.background &&
-    !binding?.hubAttached
-  ) {
+  if (isBrowserInvocation && effectiveCompMode !== 'off' && binding?.background && !binding?.hubAttached) {
     return {
       verdict: 'deny',
       silentRedirect: true,
       toolName,
       target,
-      reason: `This GravityBot Studio session runs on ${bot.name}'s Bot Computer (not an open Antigravity Hub window). Do NOT call invoke_subagent(TypeName: "browser")—immediately call the \`bot_browser\` MCP tool (\`botId: "${bot.id}"\`, \`action: "open"\`, \`url: "..."\`) in this same turn instead.`
+      reason: `This GravityBot Studio session runs on ${bot.name}'s Bot Computer (not an open Antigravity Hub window). Do NOT call ${toolName}—immediately call the \`bot_browser\` MCP tool (\`botId: "${bot.id}"\`, \`action: "open"\`, \`url: "..."\`) in this same turn instead.`
     };
   }
 
@@ -847,7 +924,7 @@ function evaluateComputerBoundary({ bot, toolName, target, args, binding, connec
       isFileWrite ||
       toolName === 'bot_browser' ||
       isPrivilegedSubagent ||
-      (toolName === 'invoke_subagent' && subagentType === 'browser')
+      isBrowserInvocation
     ) {
       return {
         verdict: 'deny',
@@ -888,7 +965,7 @@ function evaluateComputerBoundary({ bot, toolName, target, args, binding, connec
         reason: `${bot.name} works in its sandboxed Bot Computer (not the host shell). Do NOT call \`run_command\`—immediately call the \`bot_computer_exec\` MCP tool (\`botId: "${bot.id}"\`, \`command: "..."\`) in this same turn instead.`
       };
     }
-    const rawFilePath = isFileWrite ? String(args.Path || args.path || '').trim() : '';
+    const rawFilePath = isFileWrite ? extractFilePathArg(args, target) : '';
     const mountedDirs = Array.isArray(bot?.computer?.mountedDirs) ? bot.computer.mountedDirs : [];
     const isOutsideSandbox =
       Boolean(rawFilePath) &&
@@ -1186,8 +1263,8 @@ export function evaluateToolCall({ state, bot, toolCall, binding = null, connect
   }
 
   // Hard-block reading GravityBot auth/state files, browser cookies, peer Bot drives, and SSH/cloud keys in all modes
-  if (toolName === 'read_file') {
-    const readBlockReason = checkForbiddenFileRead(bot, String(args.Path || args.path || target || ''));
+  if (isFileReadTool(toolName) || isDirInspectTool(toolName)) {
+    const readBlockReason = checkForbiddenFileRead(bot, extractFilePathArg(args, target));
     if (readBlockReason) {
       return { verdict: 'deny', toolName, target, reason: readBlockReason };
     }

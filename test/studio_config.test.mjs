@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { join } from 'node:path';
@@ -11,7 +11,7 @@ const env = setupTestEnv('gb-studio-cfg-');
 test.after(() => env.cleanup());
 
 const { default: loadStudioConfig } = await import('../studio.config.mjs');
-const { createStudioServer } = await import('../src/studio/server.mjs');
+const { cleanupStaleStudioRuntime, createStudioServer } = await import('../src/studio/server.mjs');
 const { upsertBot } = await import('../src/store/index.mjs');
 const { upsertRoutine } = await import('../src/routines/service.mjs');
 
@@ -459,4 +459,62 @@ test('createStudioServer skips LAN listener when lanToken is missing, too short,
     await studioConflict.stop();
     await new Promise((resolve) => blocker.close(resolve));
   }
+});
+
+test('createStudioServer honors X-Forwarded-Proto: https for allowedOrigins cookies, Bearer auth, and cleans stale studio_runtime.json', async () => {
+  const studio = createStudioServer({
+    host: '127.0.0.1',
+    port: 0,
+    token: STRONG_LAN_TOK,
+    lanPort: 0,
+    allowedOrigins: ['https://bots.example.com']
+  });
+  const rtPath = join(env.dataDir, 'studio_runtime.json');
+  writeFileSync(rtPath, JSON.stringify({ pid: 99999999, port: 41111, token: 'dead' }));
+  try {
+    const info = await studio.start();
+    // Stale runtime file from dead PID is replaced with current process PID
+    const curRuntime = JSON.parse(readFileSync(rtPath, 'utf-8'));
+    assert.equal(curRuntime.pid, process.pid);
+
+    // Bearer token auth works on API routes
+    const bearerRes = await fetch(`http://127.0.0.1:${info.port}/api/runtime`, {
+      headers: { Authorization: `Bearer ${STRONG_LAN_TOK}` }
+    });
+    assert.equal(bearerRes.status, 200);
+
+    // Reverse proxy X-Forwarded-Proto: https with configured https allowedOrigin sets ; Secure cookie
+    const proxiedLogin = await fetch(`http://127.0.0.1:${info.port}/api/auth/login`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: 'https://bots.example.com',
+        'X-Forwarded-Proto': 'https'
+      },
+      body: JSON.stringify({ token: STRONG_LAN_TOK })
+    });
+    assert.equal(proxiedLogin.status, 200);
+    assert.match(proxiedLogin.headers.get('set-cookie') || '', /;\s*Secure\b/i);
+
+    // Unconfigured Origin with X-Forwarded-Proto: https does NOT emit ; Secure on loopback HTTP
+    const localLogin = await fetch(`http://127.0.0.1:${info.port}/api/auth/login`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Forwarded-Proto': 'https'
+      },
+      body: JSON.stringify({ token: STRONG_LAN_TOK })
+    });
+    assert.equal(localLogin.status, 200);
+    assert.doesNotMatch(localLogin.headers.get('set-cookie') || '', /;\s*Secure\b/i);
+
+    // cleanupStaleStudioRuntime preserves live PID file
+    assert.equal(cleanupStaleStudioRuntime(rtPath).cleaned, false);
+  } finally {
+    await studio.stop();
+  }
+  assert.equal(existsSync(rtPath), false, 'studio.stop() removes studio_runtime.json');
+  writeFileSync(rtPath, '{not-json');
+  assert.equal(cleanupStaleStudioRuntime(rtPath).cleaned, true);
+  assert.equal(existsSync(rtPath), false);
 });

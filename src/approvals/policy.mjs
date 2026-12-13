@@ -322,6 +322,8 @@ function extractFilePathArg(args = {}, fallback = '') {
     'TargetFile',
     'AbsolutePath',
     'NotebookPath',
+    'FilePath',
+    'file_path',
     'Path',
     'path',
     'DirectoryPath',
@@ -431,7 +433,7 @@ const BUILTIN_RISKY_CHECKS = [
 ];
 
 export function extractToolTarget(toolCall = {}) {
-  const args = toolCall.args || toolCall.arguments || {};
+  const args = toolCall.args || toolCall.arguments || toolCall.input || {};
   const toolName = String(toolCall.name || '');
   if (toolName === 'call_mcp_tool') {
     const subTool = args.ToolName || args.toolName || '';
@@ -447,6 +449,8 @@ export function extractToolTarget(toolCall = {}) {
     args.TargetFile ||
     args.AbsolutePath ||
     args.NotebookPath ||
+    args.FilePath ||
+    args.file_path ||
     args.Path ||
     args.path ||
     args.DirectoryPath ||
@@ -467,10 +471,10 @@ export function extractToolTarget(toolCall = {}) {
 export function extractEffectiveToolName(toolCall = {}) {
   const name = String(toolCall.name || '');
   if (name === 'call_mcp_tool') {
-    const args = toolCall.args || toolCall.arguments || {};
+    const args = toolCall.args || toolCall.arguments || toolCall.input || {};
     return String(args.ToolName || args.toolName || name);
   }
-  return name.replace(/^mcp_(?:gravitybot_gravitybot_mcp|gravitybot_mcp|[^_]+)_/, '');
+  return name.replace(/^mcp_+(?:gravitybot_+gravitybot_mcp|gravitybot_mcp|[^_]+)_+/, '');
 }
 
 function matchesAllowRule(toolName, target, rule) {
@@ -547,7 +551,7 @@ function summarizeActionTitle(toolName, target) {
 }
 
 function extractUnwrappedArgs(toolCall = {}) {
-  const raw = toolCall.args || toolCall.arguments || {};
+  const raw = toolCall.args || toolCall.arguments || toolCall.input || {};
   if (String(toolCall.name || '') === 'call_mcp_tool' && raw.Arguments && typeof raw.Arguments === 'object') {
     return raw.Arguments;
   }
@@ -942,17 +946,18 @@ function evaluateComputerBoundary({ bot, toolName, target, args, binding, connec
         reason: `${bot.name} is set to Browser & Drive mode (shell commands and subagents are off). Switch "Works on" to Bot Computer to run commands.`
       };
     }
-    if (isFileWrite && target && !isPathInsideAny(target, safeSandboxRoots)) {
+    const browserWritePath = isFileWrite ? extractFilePathArg(args, target) : '';
+    if (browserWritePath && !isPathInsideAny(browserWritePath, safeSandboxRoots)) {
       return {
         verdict: 'ask',
         toolName,
-        target,
+        target: browserWritePath,
         title: `Write outside ${bot.name}'s Bot Drive`,
         reason: `${bot.name} is in Browser & Drive mode and asked to edit a file outside its Bot Drive.`,
         warnings: ['Modifies a file outside the Bot Drive'],
         ruleId: null,
         canAlwaysAllow: false,
-        suggestedPattern: target
+        suggestedPattern: browserWritePath
       };
     }
   } else if (effectiveCompMode === 'workspace') {
@@ -1029,22 +1034,22 @@ function evaluateComputerBoundary({ bot, toolName, target, args, binding, connec
       };
     }
     const allowedHostDirs = bot?.computer?.allowedPaths || [];
+    const hostWritePath = isFileWrite ? extractFilePathArg(args, target) : '';
     if (
       allowedHostDirs.length > 0 &&
-      isFileWrite &&
-      target &&
-      !isPathInsideAny(target, [...safeSandboxRoots, ...allowedHostDirs])
+      hostWritePath &&
+      !isPathInsideAny(hostWritePath, [...safeSandboxRoots, ...allowedHostDirs])
     ) {
       return {
         verdict: 'ask',
         toolName,
-        target,
+        target: hostWritePath,
         title: 'Modify file outside approved folders',
         reason: `This file is outside ${bot.name}'s approved folders on This Mac.`,
         warnings: ['Outside approved folders'],
         ruleId: null,
         canAlwaysAllow: true,
-        suggestedPattern: target
+        suggestedPattern: hostWritePath
       };
     }
   } else if (effectiveCompMode === 'container') {

@@ -2,7 +2,7 @@
 
 import {
   findBot,
-  findGroup,
+  findThread,
   loadState,
   mutateState,
   nowIso,
@@ -72,10 +72,10 @@ export function createApprovalCard({
     };
     pushMessage(bot, { id: shortId('msg'), ...approvalMsgFields });
     if (threadId && threadId !== bot.id) {
-      const group = findGroup(state, threadId);
-      if (group) {
-        pushMessage(group, { id: shortId('msg'), ...approvalMsgFields });
-        group.unreadCount = (Number(group.unreadCount) || 0) + 1;
+      const ref = findThread(state, threadId);
+      if (ref && (ref.type === 'group' || ref.type === 'subthread')) {
+        pushMessage(ref.thread, { id: shortId('msg'), ...approvalMsgFields });
+        ref.thread.unreadCount = (Number(ref.thread.unreadCount) || 0) + 1;
       }
     }
     bot.status = 'waiting';

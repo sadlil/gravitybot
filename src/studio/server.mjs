@@ -40,6 +40,7 @@ import { decorateRoutine } from '../routines/service.mjs';
 import { RoutineScheduler } from '../routines/scheduler.mjs';
 import {
   configureRuntime,
+  flushPendingTurnLaunches,
   getAgentApiHealth,
   getRuntimeStatus,
   normalizeRuntimeMode,
@@ -57,6 +58,36 @@ const SERVER_BOOT_ID = Date.now().toString(36);
 export const MIN_LAN_TOKEN_LENGTH = 32;
 const SESSION_COOKIE_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
 
+function isProcessAlive(pid) {
+  const n = Number(pid);
+  if (!Number.isInteger(n) || n <= 0) return false;
+  try {
+    process.kill(n, 0);
+    return true;
+  } catch (err) {
+    return err?.code === 'EPERM';
+  }
+}
+
+export function cleanupStaleStudioRuntime(rtPath = getStudioBridgeRuntimePath()) {
+  if (!rtPath || !existsSync(rtPath)) return { cleaned: false, exists: false };
+  try {
+    const cur = JSON.parse(readFileSync(rtPath, 'utf-8'));
+    if (cur?.pid && isProcessAlive(cur.pid)) {
+      return { cleaned: false, exists: true, activePid: cur.pid, port: cur.port || 0 };
+    }
+    rmSync(rtPath, { force: true });
+    return { cleaned: true, exists: false, stalePid: cur?.pid || null };
+  } catch {
+    try {
+      rmSync(rtPath, { force: true });
+    } catch {
+      // ignore
+    }
+    return { cleaned: true, exists: false, stalePid: null };
+  }
+}
+
 function buildSessionCookieHeader(
   cookieName,
   cookieVal,
@@ -72,7 +103,7 @@ function safeTokenCompare(a, b) {
   // Compare fixed-size SHA-256 digests so token byte length is never leaked via timing
   const digestA = createHash('sha256').update(strA, 'utf-8').digest();
   const digestB = createHash('sha256').update(strB, 'utf-8').digest();
-  return timingSafeEqual(digestA, digestB) && strA.length === strB.length;
+  return timingSafeEqual(digestA, digestB);
 }
 
 const MAX_JSON_BODY_BYTES = 5 * 1024 * 1024;
@@ -409,11 +440,14 @@ export function createStudioServer({
 
   const scheduler = new RoutineScheduler({ onRun: () => broadcastVersion() });
   scheduler.start();
+  let serverStartedAtMs = Date.now();
+  const getUptimeSeconds = () => Math.max(0, Math.floor((Date.now() - serverStartedAtMs) / 1000));
   const preloadContent = loadPreloadJs({ standalone: isStandaloneServer });
   const routes = createStudioRoutes({
     bootId: SERVER_BOOT_ID,
     buildSnapshot: buildBootstrapSnapshot,
-    syncPending: maybeSyncPendingTurns
+    syncPending: maybeSyncPendingTurns,
+    getUptimeSeconds
   });
 
   const ICON_PNG_FILES = new Set([
@@ -492,6 +526,39 @@ export function createStudioServer({
     return false;
   }
 
+  function extractHeaderToken(req) {
+    const sidecarHeader =
+      typeof req.headers['x-sidecar-token'] === 'string' ? req.headers['x-sidecar-token'].trim() : '';
+    if (sidecarHeader) return sidecarHeader;
+    const authHeader = typeof req.headers.authorization === 'string' ? req.headers.authorization.trim() : '';
+    if (/^Bearer\s+/i.test(authHeader)) {
+      return authHeader.slice(7).trim();
+    }
+    return '';
+  }
+
+  function isSecureCookieRequest(req, isTls) {
+    if (isTls) return true;
+    if (!configuredOrigins.length) return false;
+    const fwdProto = String(req.headers['x-forwarded-proto'] || '')
+      .split(',')[0]
+      .trim()
+      .toLowerCase();
+    if (fwdProto !== 'https') return false;
+    const reqOrigin = String(req.headers.origin || '').trim();
+    const reqHost = extractHostHeaderName(req.headers.host);
+    return configuredOrigins.some((orig) => {
+      try {
+        const u = new URL(orig);
+        if (u.protocol !== 'https:') return false;
+        if (reqOrigin && u.origin === reqOrigin) return true;
+        return Boolean(reqHost && u.hostname.toLowerCase().replace(/^\[|\]$/g, '') === reqHost);
+      } catch {
+        return false;
+      }
+    });
+  }
+
   function validateRequestToken(
     req,
     urlObj,
@@ -499,7 +566,7 @@ export function createStudioServer({
     { validTokens = [], allowInternalBridge = true, boundPort = 0, listenerTag = 'hub' } = {}
   ) {
     if (urlObj.pathname.startsWith('/api/webhook/')) return { ok: true, matchedToken: '', attemptedAuth: false };
-    const headerToken = typeof req.headers['x-sidecar-token'] === 'string' ? req.headers['x-sidecar-token'].trim() : '';
+    const headerToken = extractHeaderToken(req);
     if (allowInternalBridge && safeTokenCompare(headerToken, internalBridgeToken)) {
       return { ok: true, matchedToken: internalBridgeToken, attemptedAuth: true };
     }
@@ -642,13 +709,22 @@ export function createStudioServer({
         return;
       }
 
-      if (method === 'GET' && urlObj.pathname === '/healthz') {
+      if ((method === 'GET' || method === 'HEAD') && urlObj.pathname === '/healthz') {
         const runtimeStatus = getRuntimeStatus();
-        return sendJson(res, 200, {
+        const healthPayload = {
           ok: true,
           mode: runtimeStatus.mode,
-          bootId: SERVER_BOOT_ID
-        });
+          bootId: SERVER_BOOT_ID,
+          uptimeSeconds: getUptimeSeconds(),
+          agyAvailable: runtimeStatus.agyAvailable,
+          cliWorkers: runtimeStatus.cliWorkers
+        };
+        if (method === 'HEAD') {
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+          res.end();
+          return;
+        }
+        return sendJson(res, 200, healthPayload);
       }
 
       if (method === 'POST' && urlObj.pathname.startsWith('/api/webhook/')) {
@@ -714,13 +790,19 @@ export function createStudioServer({
         }
         const cookieName = `gb_studio_s_${listenerTag}_${boundPort}`;
         const cookieVal = deriveSessionCookieValue(boundPort, listenerTag, matched);
-        res.setHeader('Set-Cookie', buildSessionCookieHeader(cookieName, cookieVal, { isTls }));
+        res.setHeader(
+          'Set-Cookie',
+          buildSessionCookieHeader(cookieName, cookieVal, { isTls: isSecureCookieRequest(req, isTls) })
+        );
         return sendJson(res, 200, { ok: true });
       }
 
       if (method === 'POST' && urlObj.pathname === '/api/auth/logout') {
         const cookieName = `gb_studio_s_${listenerTag}_${boundPort}`;
-        res.setHeader('Set-Cookie', buildSessionCookieHeader(cookieName, '', { isTls, maxAge: 0 }));
+        res.setHeader(
+          'Set-Cookie',
+          buildSessionCookieHeader(cookieName, '', { isTls: isSecureCookieRequest(req, isTls), maxAge: 0 })
+        );
         return sendJson(res, 200, { ok: true });
       }
 
@@ -742,16 +824,19 @@ export function createStudioServer({
           urlObj.pathname === '/sidebar' ||
           urlObj.pathname === '/computer'
         ) {
-          const headerToken =
-            typeof req.headers['x-sidecar-token'] === 'string' ? req.headers['x-sidecar-token'].trim() : '';
+          const headerToken = extractHeaderToken(req);
           const verifiedToken = isAuthed
             ? authRes.matchedToken || urlObj.searchParams.get('token')?.trim() || headerToken || ''
             : '';
+          const snapshot = isAuthed ? buildBootstrapSnapshot({ redactSecretsForLan: isLanListener }) : null;
+          if (snapshot?.runtime) {
+            snapshot.runtime.uptimeSeconds = getUptimeSeconds();
+          }
           const html = renderStudioHtml({
             activeToken: verifiedToken,
             embedToken: isAuthed ? embedReadToken : '',
             cookieAuth: Boolean(isAuthed && (isLanListener || serverMode || authRes.viaCookie)),
-            initialSnapshot: isAuthed ? buildBootstrapSnapshot({ redactSecretsForLan: isLanListener }) : null,
+            initialSnapshot: snapshot,
             preloadContent
           });
           const headers = {
@@ -763,7 +848,9 @@ export function createStudioServer({
           if (isAuthed && verifiedToken) {
             const cookieName = `gb_studio_s_${listenerTag}_${boundPort}`;
             const cookieVal = deriveSessionCookieValue(boundPort, listenerTag, verifiedToken);
-            headers['Set-Cookie'] = buildSessionCookieHeader(cookieName, cookieVal, { isTls });
+            headers['Set-Cookie'] = buildSessionCookieHeader(cookieName, cookieVal, {
+              isTls: isSecureCookieRequest(req, isTls)
+            });
           }
           res.writeHead(200, headers);
           res.end(html);
@@ -976,6 +1063,18 @@ export function createStudioServer({
     });
   const server = usePrimaryTls ? createHttpsServer(primaryTlsOpts, onPrimaryReq) : createServer(onPrimaryReq);
 
+  const cleanupOwnRuntimeFile = () => {
+    try {
+      const rtPath = getStudioBridgeRuntimePath();
+      if (existsSync(rtPath)) {
+        const cur = JSON.parse(readFileSync(rtPath, 'utf-8'));
+        if (cur?.pid === process.pid) rmSync(rtPath, { force: true });
+      }
+    } catch {
+      // ignore runtime file cleanup errors
+    }
+  };
+
   return {
     server,
     scheduler,
@@ -996,12 +1095,20 @@ export function createStudioServer({
         );
       }
       activeHost = targetHost;
+      serverStartedAtMs = Date.now();
+      cleanupStaleStudioRuntime();
       return new Promise((resolvePromise, rejectPromise) => {
-        server.once('error', rejectPromise);
+        const onStartError = (err) => rejectPromise(err);
+        server.once('error', onStartError);
         server.listen(listenPort, targetHost, async () => {
+          server.off('error', onStartError);
+          server.on('error', (err) => {
+            console.warn('[gravitybot studio] primary server runtime error:', err?.message || err);
+          });
           const actualPort = server.address()?.port || listenPort;
           let bridgePort = actualPort;
-          if (usePrimaryTls) {
+          const needsLoopbackBridge = usePrimaryTls || (targetHost !== '127.0.0.1' && targetHost !== 'localhost');
+          if (needsLoopbackBridge) {
             try {
               internalBridgeServer = createServer(async (bReq, bRes) => {
                 try {
@@ -1039,6 +1146,7 @@ export function createStudioServer({
               token: internalBridgeToken,
               startedAt: nowIso()
             });
+            process.once('exit', cleanupOwnRuntimeFile);
           } catch {
             // ignore best-effort runtime file write
           }
@@ -1165,17 +1273,11 @@ export function createStudioServer({
       unsubscribeState();
       clearInterval(externalStateWatcher);
       clearInterval(sseHeartbeat);
-      try {
-        const rtPath = getStudioBridgeRuntimePath();
-        if (existsSync(rtPath)) {
-          const cur = JSON.parse(readFileSync(rtPath, 'utf-8'));
-          if (cur?.pid === process.pid) rmSync(rtPath, { force: true });
-        }
-      } catch {
-        // ignore runtime file cleanup errors
-      }
+      process.off('exit', cleanupOwnRuntimeFile);
+      cleanupOwnRuntimeFile();
       stopAllBotBrowsers().catch(() => {});
-      await stopAllCliWorkers().catch(() => {});
+      await flushPendingTurnLaunches(1500).catch(() => {});
+      await stopAllCliWorkers({ failActiveTurns: true }).catch(() => {});
       for (const client of sseClients) {
         try {
           client.end();

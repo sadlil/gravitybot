@@ -335,7 +335,7 @@ function handlePreToolUse(payload) {
     );
     const { result: card } = createApprovalCard({
       botId: bot.id,
-      threadId: binding.groupId || bot.id,
+      threadId: binding.groupId || binding.subthreadId || bot.id,
       conversationId: effectiveConvId || convId,
       toolName: verdict.toolName,
       title: verdict.title,

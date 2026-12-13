@@ -99,7 +99,8 @@ $ node bin/gravitybot.mjs install
 Want to run GravityBot on a Linux VM or headless machine without the Antigravity Desktop App? Start **Server Mode** on any port backed directly by the `agy` CLI:
 
 ```bash
-$ node bin/gravitybot.mjs serve --install --port=3456
+$ node bin/gravitybot.mjs doctor
+$ node bin/gravitybot.mjs serve --install --port=3456 --open
 # or:
 $ npm run serve
 ```

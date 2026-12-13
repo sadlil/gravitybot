@@ -82,6 +82,7 @@ import {
   execAgentApi,
   getAgentApiHealth,
   getRuntimeStatus,
+  getRuntimeStatusAsync,
   handoffBetweenBots,
   resolveRuntimeMode,
   runRoutineNow,
@@ -95,17 +96,35 @@ import {
   toggleAntigravityConnector
 } from '../core/connectors.mjs';
 
-export function createStudioRoutes({ bootId, buildSnapshot, syncPending }) {
+export function createStudioRoutes({ bootId, buildSnapshot, syncPending, getUptimeSeconds }) {
   return new Map([
     [
       'GET:/api/version',
       async () => {
         if (typeof syncPending === 'function') syncPending(750);
+        const runtime = getRuntimeStatus();
+        const uptimeSeconds = typeof getUptimeSeconds === 'function' ? getUptimeSeconds() : runtime.uptimeSeconds;
         return {
           version: readStateVersion(),
           bootId,
+          uptimeSeconds,
           agentApiHealth: getAgentApiHealth(),
-          runtime: getRuntimeStatus()
+          runtime: { ...runtime, uptimeSeconds }
+        };
+      }
+    ],
+    [
+      'GET:/api/runtime',
+      async ({ query }) => {
+        const refresh = query?.refresh === '1' || query?.force === '1';
+        const runtime = await getRuntimeStatusAsync({ force: refresh, includeAuth: true });
+        const uptimeSeconds = typeof getUptimeSeconds === 'function' ? getUptimeSeconds() : runtime.uptimeSeconds;
+        return {
+          ok: true,
+          bootId,
+          uptimeSeconds,
+          agentApiHealth: getAgentApiHealth(),
+          runtime: { ...runtime, uptimeSeconds }
         };
       }
     ],

@@ -25,13 +25,17 @@ You can override auto-detection anytime via `--runtime=cli|sidecar|auto` or `GRA
 1. **Node.js >= 22.4.0**
 2. **Antigravity CLI (`agy`)** installed on your `PATH` (or set `GRAVITYBOT_AGY_EXE=/path/to/agy`).
 3. **Authentication** (pick one):
-   - Run `agy` once interactively (or `agy acp --login`) to sign in with your Google Account, **or**
+   - Run `agy login` (or `agy`) once interactively to sign in with your Google Account, **or**
    - Set `GEMINI_API_KEY` (and configure `modelProvider: "gemini"` in `~/.gemini/antigravity-cli/settings.json`).
 4. **Install GravityBot into Antigravity's plugin directory** so `agy` loads GravityBot's `gravitybot_mcp` tools and `PreToolUse`/`Stop` Auto-Review hooks:
    ```bash
    node bin/gravitybot.mjs install
    ```
    _(Or pass `--install` when running `serve`.)_
+5. **Verify readiness anytime with `doctor`:**
+   ```bash
+   node bin/gravitybot.mjs doctor
+   ```
 
 ---
 
@@ -92,6 +96,17 @@ If you front GravityBot with Caddy, Nginx, or Tailscale Serve on another hostnam
 | `--tls-key=<path>` | `GRAVITYBOT_TLS_KEY` | — | Optional TLS private key PEM path |
 | `--allowed-origins=<csv>` | `GRAVITYBOT_ALLOWED_ORIGINS` | — | Allowed CORS origins behind a reverse proxy |
 | `--install` | — | `false` | Ensure GravityBot plugin is installed before serving |
+| `--open` | — | `false` | Open GravityBot Studio in your default browser on start |
+
+### `gravitybot doctor` Diagnostics
+
+```bash
+node bin/gravitybot.mjs doctor            # Human-readable checklist
+node bin/gravitybot.mjs doctor --json     # JSON diagnostics report
+node bin/gravitybot.mjs doctor --strict   # Exit non-zero if Server/App Mode is not ready
+```
+
+Checks Node.js (`>= 22.4.0`), `agy` binary path/version, `agy login --status` sign-in state, plugin installation/version, data directory writability, stale `studio_runtime.json` cleanup, OS sandbox support, and Chrome CDP availability.
 
 ### CLI Worker Pool Tuning
 
@@ -100,19 +115,27 @@ If you front GravityBot with Caddy, Nginx, or Tailscale Serve on another hostnam
 | `GRAVITYBOT_AGY_EXE` | `agy` | Path to the `agy` CLI binary |
 | `GRAVITYBOT_CLI_MAX_WORKERS` | `6` | Max warm streaming `agy` processes kept in memory (`1`–`32`) |
 | `GRAVITYBOT_CLI_IDLE_MS` | `600000` (10m) | Idle timeout before closing an unused `agy` worker (resumes transparently via `--conversation` on next message) |
-| `GRAVITYBOT_CLI_MODE` | `auto` | `agy` execution mode (`auto`, `accept-edits`, or `default`) |
+| `GRAVITYBOT_CLI_MODE` | `auto` | `agy` execution mode (`auto`, `accept-edits`, `plan`, or `default`) |
 
 ---
 
 ## Health Check & `systemd` Service (Linux VM)
 
-An unauthenticated health probe is exposed at `GET /healthz`:
+An unauthenticated health probe is exposed at `GET /healthz` (and `HEAD /healthz`), while detailed authenticated runtime diagnostics are available at `GET /api/runtime` (pass `?refresh=1` to force a fresh CLI/auth probe):
 
 ```json
 {
   "ok": true,
   "mode": "cli",
-  "bootId": "..."
+  "bootId": "...",
+  "uptimeSeconds": 42,
+  "agyAvailable": true,
+  "cliWorkers": {
+    "activeWorkers": 1,
+    "busyWorkers": 0,
+    "idleWorkers": 1,
+    "maxWorkers": 6
+  }
 }
 ```
 

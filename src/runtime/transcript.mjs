@@ -208,7 +208,10 @@ export function summarizeToolCall(tc, index, idPrefix = 'tc') {
     };
   }
   if (name === 'call_mcp_tool' || name.startsWith('mcp_')) {
-    const toolName = name === 'call_mcp_tool' ? unwrapQuotedString(args.ToolName) : name.replace(/^mcp_[^_]+_/, '');
+    const toolName =
+      name === 'call_mcp_tool'
+        ? unwrapQuotedString(args.ToolName || args.toolName)
+        : name.replace(/^mcp_+(?:gravitybot_+gravitybot_mcp|gravitybot_mcp|[^_]+)_+/, '');
     if (toolName === 'bot_send_message') return { id, kind: 'message', label: 'Messaged a teammate', detail: toolName };
     if (toolName === 'bot_memory_add' || toolName === 'shared_memory_upsert')
       return { id, kind: 'memory', label: 'Saved to memory', detail: toolName };

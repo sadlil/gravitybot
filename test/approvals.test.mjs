@@ -694,6 +694,26 @@ test('Auto-Review and sandbox policy enforce full parity for agy CLI tool names'
       }).trim()
     );
     assert.equal(denyOut.decision, 'deny');
+
+    // Double-underscore MCP prefix & toolCall.input fallback still enforce sandbox/policy
+    assert.equal(
+      evaluateToolCall({
+        state,
+        bot,
+        binding: bgBinding,
+        toolCall: { name: 'mcp__gravitybot_mcp__bot_computer_exec', input: { botId: peer.id, command: 'ls' } }
+      }).verdict,
+      'deny'
+    );
+    assert.equal(
+      evaluateToolCall({
+        state,
+        bot,
+        binding: bgBinding,
+        toolCall: { name: 'mcp__gravitybot_mcp__bot_computer_exec', args: { botId: bot.id, command: 'ls -la' } }
+      }).verdict,
+      'allow'
+    );
   } finally {
     if (prevMode !== undefined) process.env.GRAVITYBOT_RUNTIME_MODE = prevMode;
     else delete process.env.GRAVITYBOT_RUNTIME_MODE;

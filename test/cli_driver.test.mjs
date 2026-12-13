@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { join } from 'node:path';
 import vm from 'node:vm';
 import { setupTestEnv, waitFor } from './helpers.mjs';
@@ -20,6 +21,17 @@ import { createInterface } from 'node:readline';
 const args = process.argv.slice(2);
 if (args.includes('--version')) {
   console.log('1.5.23-mock');
+  process.exit(0);
+}
+if (args[0] === 'login' && args.includes('--status')) {
+  if (process.env.MOCK_AGY_AUTH_STATE === 'signed_out') {
+    console.log('Not signed in.');
+    process.exit(1);
+  }
+  if (process.env.MOCK_AGY_AUTH_STATE === 'signed_in') {
+    console.log('Signed in as tester@example.com (Google OAuth).');
+    process.exit(0);
+  }
   process.exit(0);
 }
 
@@ -52,11 +64,22 @@ if (process.env.MOCK_AGY_INIT_AUTH_ERR === '1') {
   process.exit(1);
 }
 
-console.log(JSON.stringify({
-  event: 'init',
-  conversation_id: convId,
-  init: { model, agent, cwd: process.cwd(), tools: ['run_command'], permission_mode: 'auto' }
-}));
+const initDelayMs = Number.parseInt(process.env.MOCK_AGY_SLOW_INIT_MS || '0', 10) || 0;
+let initialized = false;
+const emitInit = () => {
+  if (initialized) return;
+  initialized = true;
+  console.log(JSON.stringify({
+    event: 'init',
+    conversation_id: convId,
+    init: { model, agent, cwd: process.cwd(), tools: ['run_command'], permission_mode: 'auto' }
+  }));
+};
+if (initDelayMs > 0) {
+  setTimeout(emitInit, initDelayMs).unref();
+} else {
+  emitInit();
+}
 
 let turns = 0;
 const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
@@ -74,6 +97,18 @@ rl.on('line', (line) => {
   if (text.includes('__AUTH_FAIL__')) {
     console.error('authentication required');
     process.exit(1);
+  }
+  if (text.includes('__CRASH_TURN__')) {
+    console.error('transient worker crash');
+    process.exit(2);
+  }
+  if (text.includes('__BOM_NOISE__')) {
+    console.log('diagnostic non-json line');
+    process.stdout.write('\\uFEFF' + JSON.stringify({
+      event: 'result',
+      result: { conversation_id: convId, status: 'SUCCESS', response: 'Clean BOM reply #' + turns, num_turns: turns }
+    }) + '\\n');
+    return;
   }
   if (text.includes('__ERR_RESULT__')) {
     console.log(JSON.stringify({
@@ -165,6 +200,7 @@ const {
   sendChatMessage,
   sendCliTurn,
   stopAllCliWorkers,
+  summarizeToolCall,
   upsertBot,
   upsertRoutine
 } = await import('../src/runtime/index.mjs').then(async (rt) => {
@@ -465,12 +501,32 @@ test('Server mode HTTP end-to-end: /healthz, /api/bootstrap runtime status, chat
     assert.equal(info.mode, 'cli');
     assert.ok(info.port > 0);
 
-    // /healthz works without auth token
+    // /healthz works without auth token (GET + HEAD)
+    const healthHead = await fetch(`http://127.0.0.1:${info.port}/healthz`, { method: 'HEAD' });
+    assert.equal(healthHead.status, 200);
     const healthRes = await fetch(`http://127.0.0.1:${info.port}/healthz`);
     assert.equal(healthRes.status, 200);
     const healthJson = await healthRes.json();
     assert.equal(healthJson.ok, true);
     assert.equal(healthJson.mode, 'cli');
+    assert.equal(typeof healthJson.uptimeSeconds, 'number');
+    assert.equal(healthJson.agyAvailable, true);
+    assert.ok(healthJson.cliWorkers && typeof healthJson.cliWorkers.maxWorkers === 'number');
+
+    // /api/runtime supports ?refresh=1 and returns rich runtime diagnostics
+    process.env.MOCK_AGY_AUTH_STATE = 'signed_in';
+    const rtRes = await fetch(`http://127.0.0.1:${info.port}/api/runtime?refresh=1`, {
+      headers: { Authorization: `Bearer ${info.token}` }
+    });
+    assert.equal(rtRes.status, 200);
+    const rtJson = await rtRes.json();
+    assert.equal(rtJson.ok, true);
+    assert.equal(rtJson.runtime.agyPath, mockAgyPath);
+    assert.equal(rtJson.runtime.agyVersion, '1.5.23-mock');
+    assert.equal(rtJson.runtime.agyAuthState, 'signed_in');
+    assert.ok(rtJson.runtime.cliWorkers.maxWorkers >= 1);
+    assert.equal(typeof rtJson.uptimeSeconds, 'number');
+    delete process.env.MOCK_AGY_AUTH_STATE;
 
     // /api/bootstrap includes runtime metadata
     const bootRes = await fetch(`http://127.0.0.1:${info.port}/api/bootstrap`, {
@@ -612,4 +668,218 @@ test('Studio UI bundle compiles cleanly with standalone Server Mode runtime card
   const standalonePreload = loadPreloadJs({ standalone: true });
   assert.doesNotThrow(() => new vm.Script(standalonePreload, { filename: 'preload-standalone.js' }));
   assert.match(standalonePreload, /standalone:\s*true/);
+});
+
+test('cli driver drains busy worker before model change, recovers queued turns on crash, and handles BOM/MCP names', async () => {
+  configureRuntime({ mode: 'cli', allowCliInProcess: true });
+  try {
+    // 1. Model change while worker is busy waits for in-flight + queued turns to drain before spawning new model worker
+    const s1 = await openCliSession({ botId: 'bot-atlas', model: 'gemini-4-hydrogen-medium' });
+    assert.equal(s1.ok, true);
+    const convId = s1.conversationId;
+    const drainOrder = [];
+    sendCliTurn(s1.session, '__DELAYED_180__', {
+      onResult: (_cid, r) => drainOrder.push(`t1:${r.response}`)
+    });
+    sendCliTurn(s1.session, 'Queued same-model turn', {
+      onResult: (_cid, r) => drainOrder.push(`t2:${r.response}`)
+    });
+
+    const s2Promise = openCliSession({
+      botId: 'bot-atlas',
+      model: 'gemini-4-hydrogen-high',
+      resumeConversationId: convId
+    });
+    const s2 = await s2Promise;
+    assert.equal(s2.ok, true);
+    assert.equal(s2.reusedWorker, false);
+    assert.equal(drainOrder.length, 2, 'Old model turns must finish draining before model switch');
+
+    const spawnsForConv = readSpawnEvents().filter((e) => e.event === 'spawn' && e.convId === convId);
+    assert.equal(spawnsForConv.length, 2);
+    assert.equal(spawnsForConv[0].model, 'gemini-4-hydrogen-medium');
+    assert.equal(spawnsForConv[1].model, 'gemini-4-hydrogen-high');
+    assert.notEqual(spawnsForConv[0].pid, spawnsForConv[1].pid);
+
+    // BOM + non-JSON preamble stdout edge case
+    const bomResults = [];
+    sendCliTurn(s2.session, '__BOM_NOISE__', {
+      onResult: (_cid, r) => bomResults.push(r)
+    });
+    await waitFor(() => (bomResults.length === 1 ? bomResults[0] : null));
+    assert.equal(bomResults[0].status, 'SUCCESS');
+    assert.match(bomResults[0].response, /Clean BOM reply/);
+
+    // 2. Worker crash while turns are queued fails active turn and recovers queued turns on replacement worker
+    const crashResults = [];
+    sendCliTurn(s2.session, '__CRASH_TURN__', {
+      onResult: (_cid, r) => crashResults.push({ idx: 1, ...r })
+    });
+    sendCliTurn(s2.session, 'Recover me after crash', {
+      onResult: (_cid, r) => crashResults.push({ idx: 2, ...r })
+    });
+    await waitFor(() => (crashResults.length === 2 ? crashResults : null));
+    const t1 = crashResults.find((r) => r.idx === 1);
+    const t2 = crashResults.find((r) => r.idx === 2);
+    assert.equal(t1.status, 'ERROR');
+    assert.match(t1.error, /transient worker crash/i);
+    assert.equal(t2.status, 'SUCCESS');
+    assert.match(t2.response, /Mock reply #1/);
+
+    // 3. Auth failure fails both active and queued turns without respawning
+    const authSpawnsBefore = readSpawnEvents().filter((e) => e.event === 'spawn' && e.convId === convId).length;
+    const activeAfterCrash = (
+      await openCliSession({ botId: 'bot-atlas', model: 'gemini-4-hydrogen-high', resumeConversationId: convId })
+    ).session;
+    const authResults = [];
+    sendCliTurn(activeAfterCrash, '__AUTH_FAIL__', {
+      onResult: (_cid, r) => authResults.push({ idx: 1, ...r })
+    });
+    sendCliTurn(activeAfterCrash, 'Should also fail without respawn', {
+      onResult: (_cid, r) => authResults.push({ idx: 2, ...r })
+    });
+    await waitFor(() => (authResults.length === 2 ? authResults : null));
+    assert.equal(authResults[0].status, 'ERROR');
+    assert.equal(authResults[1].status, 'ERROR');
+    assert.match(authResults[1].error, /not signed in/i);
+    const authSpawnsAfter = readSpawnEvents().filter((e) => e.event === 'spawn' && e.convId === convId).length;
+    assert.equal(authSpawnsAfter, authSpawnsBefore);
+
+    // 4. summarizeToolCall strips multi-segment and double-underscore GravityBot MCP prefixes cleanly
+    assert.equal(
+      summarizeToolCall({ name: 'mcp_gravitybot_mcp_bot_computer_exec', args: { command: 'ls -la' } }, 0).kind,
+      'command'
+    );
+    assert.equal(
+      summarizeToolCall(
+        { name: 'mcp__gravitybot_mcp__bot_browser', args: { action: 'open', url: 'https://example.com' } },
+        1
+      ).kind,
+      'browser'
+    );
+  } finally {
+    await stopAllCliWorkers();
+  }
+});
+
+test('cancelThreadTurns aborts cold-start CLI launch before init completes and queued chat turns deliver cleanly', async () => {
+  configureRuntime({ mode: 'cli', allowCliInProcess: true });
+  const { result: bot } = upsertBot({ name: 'ColdStopBot', instructions: 'Test cold-start cancel and queuing.' });
+
+  // 1. Cold-start abort while agy is still initializing
+  const prevSlowInit = process.env.MOCK_AGY_SLOW_INIT_MS;
+  process.env.MOCK_AGY_SLOW_INIT_MS = '600';
+  try {
+    const launchPromise = sendChatMessage({ threadId: bot.id, text: 'Hello during slow init' });
+    await waitFor(() => readSpawnEvents().some((e) => e.event === 'spawn' && e.agent === bot.id));
+    const cancelRes = cancelThreadTurns(bot.id);
+    assert.ok(cancelRes.stoppedCount >= 1);
+    const launchRes = await launchPromise;
+    assert.equal(launchRes.launch.aborted, true);
+    assert.equal(findBot(loadState(), bot.id).status, 'idle');
+  } finally {
+    if (prevSlowInit !== undefined) process.env.MOCK_AGY_SLOW_INIT_MS = prevSlowInit;
+    else delete process.env.MOCK_AGY_SLOW_INIT_MS;
+  }
+
+  // 2. Queued sequential sendChatMessage turns on the same Bot both deliver without premature stopSeenAt closure
+  const r1 = await sendChatMessage({ threadId: bot.id, text: 'First __DELAYED_180__' });
+  const r2 = await sendChatMessage({ threadId: bot.id, text: 'Second __DELAYED_180__' });
+  assert.equal(r1.launch.conversationId, r2.launch.conversationId);
+  await waitFor(() => {
+    const b = findBot(loadState(), bot.id);
+    const replies = b.messages.filter((m) => m.role === 'bot' && /Delayed reply/.test(m.text));
+    return b.status === 'idle' && replies.length >= 2 ? b : null;
+  });
+  const replies = findBot(loadState(), bot.id).messages.filter((m) => m.role === 'bot' && /Delayed reply/.test(m.text));
+  assert.match(replies[0].text, /Delayed reply #1/);
+  assert.match(replies[1].text, /Delayed reply #2/);
+  await stopAllCliWorkers();
+});
+
+test('gravitybot doctor reports readiness & cleans stale runtime, and serve prints friendly EADDRINUSE error', async () => {
+  const cliPath = join(process.cwd(), 'bin', 'gravitybot.mjs');
+  const docDataDir = join(env.root, 'doc-data');
+  const docCfgDir = join(env.root, 'doc-cfg');
+  mkdirSync(docDataDir, { recursive: true });
+  mkdirSync(join(docCfgDir, 'plugins', 'gravitybot'), { recursive: true });
+  writeFileSync(
+    join(docCfgDir, 'plugins', 'gravitybot', 'plugin.json'),
+    JSON.stringify({ name: 'gravitybot', version: '0.1.1' })
+  );
+  // Seed a stale studio_runtime.json with an impossible dead PID
+  writeFileSync(
+    join(docDataDir, 'studio_runtime.json'),
+    JSON.stringify({ pid: 99999999, port: 44444, token: 'stale' })
+  );
+
+  const docEnv = {
+    ...process.env,
+    GRAVITYBOT_DATA_DIR: docDataDir,
+    ANTIGRAVITY_CONFIG_DIR: docCfgDir,
+    GRAVITYBOT_AGY_EXE: mockAgyPath,
+    MOCK_AGY_AUTH_STATE: 'signed_in'
+  };
+  delete docEnv.ANTIGRAVITY_LS_ADDRESS;
+  delete docEnv.GRAVITYBOT_DRY_RUN;
+
+  const docJson = JSON.parse(
+    execFileSync(
+      process.execPath,
+      [cliPath, 'doctor', '--json', `--data-dir=${docDataDir}`, `--config-dir=${docCfgDir}`],
+      {
+        env: docEnv,
+        encoding: 'utf-8',
+        timeout: 8000
+      }
+    )
+  );
+  assert.equal(docJson.agy.available, true);
+  assert.equal(docJson.agy.authState, 'signed_in');
+  assert.equal(docJson.plugin.installed, true);
+  assert.equal(docJson.serverModeReady, true);
+  assert.equal(docJson.dataDir.studioRuntime.cleaned, true);
+
+  // When signed out, doctor --strict exits 1
+  let strictCode = 0;
+  try {
+    execFileSync(
+      process.execPath,
+      [cliPath, 'doctor', '--strict', `--data-dir=${docDataDir}`, `--config-dir=${docCfgDir}`],
+      {
+        env: { ...docEnv, MOCK_AGY_AUTH_STATE: 'signed_out' },
+        encoding: 'utf-8',
+        timeout: 8000
+      }
+    );
+  } catch (err) {
+    strictCode = err.status;
+  }
+  assert.equal(strictCode, 1);
+
+  // Port in use error gives actionable guidance
+  const blocker = createServer();
+  await new Promise((resolve) => blocker.listen(0, '127.0.0.1', resolve));
+  const busyPort = blocker.address().port;
+  try {
+    let serveErr = '';
+    let serveCode = 0;
+    try {
+      execFileSync(process.execPath, [cliPath, 'serve', `--port=${busyPort}`, `--data-dir=${docDataDir}`], {
+        env: docEnv,
+        encoding: 'utf-8',
+        timeout: 8000
+      });
+    } catch (err) {
+      serveCode = err.status;
+      serveErr = String(err.stderr || err.message || '');
+    }
+    assert.equal(serveCode, 1);
+    assert.match(serveErr, /already in use/i);
+    assert.match(serveErr, /--port=/);
+  } finally {
+    await new Promise((resolve) => blocker.close(resolve));
+    rmSync(docDataDir, { recursive: true, force: true });
+    rmSync(docCfgDir, { recursive: true, force: true });
+  }
 });

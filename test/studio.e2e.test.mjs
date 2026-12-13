@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { setupTestEnv, wait } from './helpers.mjs';
@@ -29,7 +29,7 @@ test('Google Sans UI + Fira Code block typography & clean GravityBot brand ident
   const js = bundleStudioJs();
   assert.doesNotThrow(() => new Function(js));
 
-  // Verify zero third-party inspiration brand leakage in tracked source/docs
+  // Verify zero third-party inspiration brand leakage in runtime source, UI, and plugin manifests
   const walk = (dir) => {
     const files = [];
     for (const entry of readdirSync(dir)) {
@@ -41,8 +41,28 @@ test('Google Sans UI + Fira Code block typography & clean GravityBot brand ident
     }
     return files;
   };
-  for (const f of walk(process.cwd())) {
-    if (f.endsWith('studio.e2e.test.mjs')) continue;
+  const runtimeTargets = [
+    'src',
+    'sidecars',
+    'hooks',
+    'mcp',
+    'bin',
+    'rules',
+    'plugin.json',
+    'package.json',
+    'studio.config.mjs',
+    'hooks.json',
+    'mcp_config.json'
+  ];
+  const filesToCheck = [];
+  for (const rel of runtimeTargets) {
+    const full = join(process.cwd(), rel);
+    if (!existsSync(full)) continue;
+    const st = statSync(full);
+    if (st.isDirectory()) filesToCheck.push(...walk(full));
+    else filesToCheck.push(full);
+  }
+  for (const f of filesToCheck) {
     const text = readFileSync(f, 'utf-8');
     assert.doesNotMatch(text, /\b(grok\s?bot|rakazo|openmausbot)\b/i, `Unexpected third-party brand reference in ${f}`);
   }

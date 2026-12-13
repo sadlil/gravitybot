@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security Vulnerability (Private)
+    url: https://github.com/sadlil/gravitybot/security/advisories/new
+    about: Report security flaws privately — never open public issues for undisclosed vulnerabilities.
+  - name: Q&A, Ideas & Show and Tell
+    url: https://github.com/sadlil/gravitybot/discussions
+    about: Ask questions, share Team Playbooks, or brainstorm new ideas with the community.

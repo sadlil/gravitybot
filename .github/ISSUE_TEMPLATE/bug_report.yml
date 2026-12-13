@@ -1,0 +1,57 @@
+name: Bug Report
+description: Report a bug or unexpected behavior in GravityBot Studio, Bot Computers, or Connectors
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an issue! For **security vulnerabilities**, please use [Private Vulnerability Reporting](https://github.com/sadlil/gravitybot/security/advisories/new) instead of a public issue.
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: A clear and concise description of the bug.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Exact steps to trigger the issue.
+      placeholder: |
+        1. Open GravityBot Studio...
+        2. Run...
+        3. See error...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What you expected to happen instead.
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System
+      options:
+        - macOS (Apple Silicon)
+        - macOS (Intel)
+        - Linux (Ubuntu / Debian)
+        - Linux (Other)
+        - Windows
+    validations:
+      required: true
+  - type: input
+    id: node_version
+    attributes:
+      label: Node.js version & Antigravity 2.0 version
+      placeholder: "e.g. Node v22.14.0, Antigravity 2.0.x"
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or status output
+      description: Paste relevant output from `node bin/gravitybot.mjs status` or terminal logs (redact any personal paths or emails).
+      render: shell

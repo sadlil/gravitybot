@@ -1,0 +1,27 @@
+name: Share a Team Playbook
+description: Share a portable .md Team Playbook or Bot Squad with the GravityBot community
+title: "[Playbook]: "
+labels: ["playbook", "documentation"]
+body:
+  - type: input
+    id: squad_name
+    attributes:
+      label: Squad / Team Name
+      placeholder: "e.g. Indie SaaS Launch Crew"
+    validations:
+      required: true
+  - type: textarea
+    id: summary
+    attributes:
+      label: What does this team do?
+      description: Describe the Bots, Group Room roles, schedules, and connectors used.
+    validations:
+      required: true
+  - type: textarea
+    id: playbook_md
+    attributes:
+      label: Exported Team Playbook (.md)
+      description: Paste the output from Settings → Advanced → Share or import team (.md). Make sure no private secrets or personal info are included.
+      render: markdown
+    validations:
+      required: true

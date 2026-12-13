@@ -26,7 +26,9 @@
 
 GravityBot turns the [Antigravity 2.0 Desktop App](https://antigravity.google/product/antigravity-2/) into a calm, **local-first multi-agent AI workspace**. Instead of repeating prompts in disposable one-off chats, you build a persistent roster of AI teammates (`Atlas`, `Vera`, `Sentinel`, `Pixel`, or your own custom Bots) that remember your conventions, connect safely to Antigravity OAuth & MCP tools, collaborate in **Group Rooms**, run scheduled monitors and webhooks, and execute tasks inside **OS-sandboxed Bot Computers** (`sandbox-exec` on macOS, `bwrap` on Linux) with zero external runtime dependencies.
 
-![GravityBot Studio multi-agent workspace showing pinned AI teammates, collapsible sections, Connectors status badge, directional handoff pills, scheduled receipt card, and inline Auto-Review approval card](docs/screenshots/hero.png)
+<p align="center">
+  <img src="docs/screenshots/hero.png" alt="GravityBot Studio multi-agent workspace showing pinned AI teammates, collapsible sections, Connectors status badge, directional handoff pills, scheduled receipt card, and inline Auto-Review approval card" width="740" />
+</p>
 
 ---
 
@@ -106,19 +108,27 @@ You can also disable or uninstall GravityBot anytime from **Plugins** in the Ant
 
 ### Open Studio & Meet Your First Teammate
 
-Once installed, GravityBot shows up under **Plugins** in the Antigravity 2.0 Left Sidebar. Open it from:
-
-- **Left Sidebar → Plugins → GravityBot**
-- **Aux Pane (`+` menu):** **GravityBot**
-- **Any Antigravity chat:** `[Open GravityBot Studio](sidecar://gravitybot/studio/)`
-
-![GravityBot running natively inside Antigravity 2.0 under Plugins in the Left Sidebar, showing pinned teammates, collapsible sections, Connectors popover, and a live Daily Briefing](docs/screenshots/antigravity-plugin.jpg)
-
-On first launch, **Atlas** (_Chief of Staff_) is ready with a read-only daily **Morning Briefing** at 9:00 AM. When you pin teammates, Studio opens straight to your first pinned Bot. You can also:
-
-- **Create a new Bot (`⌘N`):** Pick an icon, color, and name, then describe its job in chat.
-- **Start from a template:** Open **Bot Templates** for 9 ready-made specialists, including **Dr Eggbot** (_Bot Maker & Auditor_).
-- **Ask from any chat:** Tell Antigravity _"Create a GravityBot named Vera for code reviews under Engineering"_ and open Studio.
+<table>
+  <tr>
+    <td width="52%" valign="top">
+      <p>Once installed, GravityBot shows up under <strong>Plugins</strong> in the Antigravity 2.0 Left Sidebar. Open it from:</p>
+      <ul>
+        <li><strong>Left Sidebar &rarr; Plugins &rarr; GravityBot</strong></li>
+        <li><strong>Aux Pane (<code>+</code> menu):</strong> <strong>GravityBot</strong></li>
+        <li><strong>Any Antigravity chat:</strong> <code>[Open GravityBot Studio](sidecar://gravitybot/studio/)</code></li>
+      </ul>
+      <p>On first launch, <strong>Atlas</strong> (<em>Chief of Staff</em>) is ready with a read-only daily <strong>Morning Briefing</strong> at 9:00 AM. When you pin teammates, Studio opens straight to your first pinned Bot. You can also:</p>
+      <ul>
+        <li><strong>Create a new Bot (<code>&#8984;N</code>):</strong> Pick an icon, color, and name, then describe its job in chat.</li>
+        <li><strong>Start from a template:</strong> Open <strong>Bot Templates</strong> for 9 ready-made specialists, including <strong>Dr Eggbot</strong> (<em>Bot Maker &amp; Auditor</em>).</li>
+        <li><strong>Ask from any chat:</strong> Tell Antigravity <em>"Create a GravityBot named Vera for code reviews under Engineering"</em> and open Studio.</li>
+      </ul>
+    </td>
+    <td width="48%" valign="top">
+      <img src="docs/screenshots/antigravity-plugin.jpg" alt="GravityBot running natively inside Antigravity 2.0 under Plugins in the Left Sidebar, showing pinned teammates, collapsible sections, Connectors popover, and a live Daily Briefing" width="100%" />
+    </td>
+  </tr>
+</table>
 
 ---
 
@@ -126,147 +136,142 @@ On first launch, **Atlas** (_Chief of Staff_) is ready with a read-only daily **
 
 Take a quick tour through GravityBot inside Antigravity 2.0, 1:1 chats and Auto-Review, the grouped Model picker with effort pills, Marketplace plugin cards and Question Cards, live HTML mockup previews, Light Mode Group Rooms, Bot Computer folder mounts and sandboxed Shell, and the Schedules Hub:
 
-![GravityBot Studio walkthrough recording](docs/screenshots/walkthrough.gif)
+<p align="center">
+  <img src="docs/screenshots/walkthrough.gif" alt="GravityBot Studio walkthrough recording" width="700" />
+</p>
 
 ---
 
 ## What GravityBot Can Do
 
-### 1. Create & Shape Teammates in Chat
+### Teammates, Connectors & Workspace
 
-Build your roster in seconds without filling out long forms:
-
-- **9 Ready-Made Templates:** Add **Atlas** (_Chief of Staff_), **Vera** (_Code & PR Reviewer_), **Sentinel** (_Security & Risk Auditor_), **Pixel** (_Test & QA Verifier_), **Orion** (_Research & Architecture_), **Quill** (_Docs & Release Notes_), **Pulse** (_Incident & Triage_), **Miso** (_Workflow & Follow-ups_), or **Dr Eggbot** (_Bot Maker & Auditor_).
-- **Design Bots with Dr Eggbot:** Paste rough notes into **Dr Eggbot** to design, name, build, or audit Bots across your team.
-- **Custom Style (`⌘N`):** Choose from 11 vector icons and 12 accent colors.
-- **Train in Plain Chat:** Tell a Bot its focus, rules, or schedule right in chat. Every update posts a **Config Receipt** card with a 1-click **Undo** button.
-- **Works Everywhere:** Every Bot syncs automatically so you can also call them from regular Antigravity chats outside Studio.
-
-![Create New Bot dialog showing icon shapes, accent colors, name, role, and optional details](docs/screenshots/create-bot.png)
-
-![Bot Templates gallery with Dr Eggbot and eight ready-made teammates](docs/screenshots/bot-templates.png)
-
----
-
-### 2. Antigravity Connectors — Shared Across Every Bot
-
-Every tool you connect in Antigravity—OAuth CLI plugins (**Gmail**, **Google Calendar**, **Google Docs**) and MCP servers (**GitHub**, **Figma**)—works for every Bot in **all** Computer modes, including **Chat only**:
-
-- **Live Connectors Menu:** Click the plug icon next to **Settings** in the sidebar footer to see ready services, click **Sign in** for OAuth plugins, or click **Enable** on disabled connectors.
-- **Multi-Account Ready:** Connect work and personal accounts in Antigravity and tell your Bot which one to use.
-- **Safe by Default:** Read-only lookups run smoothly in any mode. External sends, deletes, and local file moves pause for Auto-Review approval.
-- **Zero Secret Storage:** GravityBot reads only public plugin metadata and non-secret connection status. Tokens and keys stay inside Antigravity.
-
-![Antigravity Connectors popover next to Settings showing connected Gmail, Google Calendar, Figma, GitHub, and Sign in for Google Docs](docs/screenshots/connectors.png)
-
----
-
-### 3. A Calm Workspace Built for Flow
-
-Studio uses **Google Sans** for UI text and **Fira Code** for code, with **Light**, **Dark**, and **Follow System** themes:
-
-- **Pinned Tiles & Sections:** Pin top Bots or Group Rooms into a 2-column grid at the top. Drag and drop teammates into collapsible sections (with shared notes and a Lead Bot), keep your manual order, or tuck quiet Bots under **Hidden**.
-- **Antigravity Model Picker:** Pick **Default** or choose any Antigravity model—grouped with inline effort pills (`Low`, `Med`, `High`, `XHigh`) across **Gemini 4 Neon**, **Gemini 4 Carbon**, **Gemini 4 Hydrogen**, **Orchestrator**, **Claude Opus 5.5**, and **Claude Sonnet 5.5**. Set it per Bot, or switch per message in Advanced mode.
-- **Smooth Messaging:** Queue follow-up messages while a Bot works, switch threads without losing auto-saved drafts (`Draft: …`), quote-reply or add emoji reactions, and optionally toggle **Send with `⌘↵`** in Settings.
-- **Fast Search:** Press `⌘K` to jump to any Bot, topic, skill, schedule, connector, or message, or `⌘F` to search inside the current chat.
-
-![GravityBot Dark Mode workspace showing Vera Code & PR Reviewer, live Connectors indicator, and resizable 4-tab Details drawer](docs/screenshots/bot-workspace-dark.png)
-
-![Quick Search palette matching topics, Bots, skills, schedules, and messages](docs/screenshots/quick-search.png)
-
----
-
-### 4. Rich Chat & Full-Pane File Previews
-
-Bot messages render rich interactive cards and previews right in Studio:
-
-- **Marketplace Plugin Cards:** Click **Add**, **Enable**, or **Sign in** directly on a recommended plugin card.
-- **Interactive Widgets & Markdown:** View embedded HTML widgets synced to your theme, click `#BotName` pills, step through carousels, and read callouts, checklists, tables, and Mermaid/code blocks.
-- **Full-Pane File & HTML Mockup Preview:** Click any file chip (`README.md`, `index.html`, etc.) to open a full-pane viewer with navigation history:
-  - **Live HTML Mockups:** Test responsive layouts with **Full**, **Tablet**, and **Mobile** viewports, reload, or switch to **Code**.
-  - **Syntax-Highlighted Code:** Search inside files, toggle line wrapping, copy, or jump straight to highlighted line ranges.
-  - **Markdown, Data & Media:** View rendered Markdown, searchable CSV/TSV tables, collapsible JSON/JSONL trees, zoomable images and SVGs (with pixel grid), PDFs, audio, and video.
-
-![Studio chat rendering clickable file chips, task checklists, Tip alert, Marketplace plugin cards, and emoji reactions](docs/screenshots/rich-chat-components.png)
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/create-bot.png" alt="Create New Bot dialog showing icon shapes, accent colors, name, role, and optional details" width="100%" />
+      <p><strong>1. Create &amp; Train Teammates (<code>&#8984;N</code>)</strong><br />
+      Pick from <strong>11 vector icons</strong> and <strong>12 accent colors</strong>, then train any Bot in plain chat—every rule, role, or schedule change posts a <strong>Config Receipt</strong> with 1-click <strong>Undo</strong>. All Bots sync automatically so you can call them from regular Antigravity chats too.</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/bot-templates.png" alt="Bot Templates gallery with Dr Eggbot and eight ready-made teammates" width="100%" />
+      <p><strong>2. 9 Ready-Made Templates &amp; Dr Eggbot</strong><br />
+      Start instantly with <strong>Atlas</strong> (<em>Chief of Staff</em>), <strong>Vera</strong> (<em>Code &amp; PR</em>), <strong>Sentinel</strong> (<em>Security</em>), <strong>Pixel</strong> (<em>QA</em>), <strong>Orion</strong> (<em>Architecture</em>), <strong>Quill</strong> (<em>Docs</em>), <strong>Pulse</strong> (<em>Incidents</em>), and <strong>Miso</strong> (<em>Follow-ups</em>)—or paste rough notes into <strong>Dr Eggbot</strong> to design and audit your team.</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/connectors.png" alt="Antigravity Connectors popover next to Settings showing connected Gmail, Google Calendar, Figma, GitHub, and Sign in for Google Docs" width="100%" />
+      <p><strong>3. Antigravity Connectors (Zero-Secret)</strong><br />
+      Share OAuth CLI plugins (<strong>Gmail</strong>, <strong>Google Calendar</strong>, <strong>Google Docs</strong>) and MCP servers (<strong>GitHub</strong>, <strong>Figma</strong>) across every Bot in <strong>all</strong> Computer modes—including <strong>Chat only</strong>. Multi-account ready, Auto-Review gated on sends/deletes, with tokens kept strictly inside Antigravity.</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/bot-workspace-dark.png" alt="GravityBot Dark Mode workspace showing Vera Code & PR Reviewer, live Connectors indicator, and resizable 4-tab Details drawer" width="100%" />
+      <p><strong>4. Calm Workspace, Sections &amp; Model Picker</strong><br />
+      Built with <strong>Google Sans</strong> &amp; <strong>Fira Code</strong> in Light, Dark, and System themes. Pin top tiles in a 2-column grid, group Bots into collapsible sections with a Lead Bot, and pick any Antigravity model with inline effort pills (<code>Low</code>, <code>Med</code>, <code>High</code>, <code>XHigh</code>) across <strong>Gemini 4 Neon / Carbon / Hydrogen</strong>, <strong>Orchestrator</strong>, and <strong>Claude 5.5</strong>.</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/quick-search.png" alt="Quick Search palette matching topics, Bots, skills, schedules, and messages" width="100%" />
+      <p><strong>5. Quick Search (<code>&#8984;K</code>) &amp; Smooth Messaging</strong><br />
+      Press <code>&#8984;K</code> to jump to any Bot, topic, skill, schedule, connector, or message, or <code>&#8984;F</code> inside a chat. Queue follow-ups while a Bot works, switch threads without losing auto-saved drafts, quote-reply, react with emoji, or enable Send with <code>&#8984;&#8629;</code>.</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/rich-chat-components.png" alt="Studio chat rendering clickable file chips, task checklists, Tip alert, Marketplace plugin cards, and emoji reactions" width="100%" />
+      <p><strong>6. Rich Chat &amp; Full-Pane File / HTML Previews</strong><br />
+      Render interactive Marketplace cards, theme-synced HTML widgets, <code>#BotName</code> pills, carousels, and Mermaid/code blocks. Click any file chip to preview live responsive HTML mockups (<strong>Full / Tablet / Mobile</strong>), syntax-highlighted code, CSV/TSV tables, JSON trees, SVGs, PDFs, audio, and video.</p>
+    </td>
+  </tr>
+</table>
 
 ---
 
-### 5. Group Rooms, Handoffs & Topics
+### Collaboration & Bot Computers
 
-Bring 2 to 6 teammates into one **Group Room** (`⇧⌘N`) to solve work together:
-
-- **Four Reply Modes:** Start in **Everyone** (all active Bots reply) or switch in Group Details to **Best match**, **Lead only**, or **@Mentions**. Type `@everyone` anytime to wake all active Bots together.
-- **Handoffs & Member Pause:** See bot-to-bot handoffs as clean directional pills (`Message sent to …` / `Message received from …`), and pause or resume individual members without removing them.
-- **Topics (`⌘T`) & Background Tasks:** Spin off side topics under any Bot to keep main chats clean, with linked progress cards connecting delegated tasks back to the origin thread.
-
-![Multi-Bot Group Room with Launch Crew in Everyone mode and Group Details drawer](docs/screenshots/group-chat.png)
-
----
-
-### 6. Bot Computers: Browser, Shell, Drives & Mounted Folders
-
-Every Bot comes with its own **Bot Computer** inside Studio:
-
-- **Simple On / Off Switch:** Pick **Off** (_Chat only_) or **Bot Computer** (_browser, sandboxed shell, and files_) in the **Computer** tab, or override per chat from the composer `+` menu.
-- **Watch Live (`Browser` & `Shell`):** Click **Watch** in chat (or **Open** in the Computer tab) to open or pop out the Computer Window:
-  - **Browser:** Dedicated headless Chrome CDP browser with multi-tab strip, address bar, click/scroll/type control, and SSRF protection. If a site needs a login or payment, Studio pauses with a **Sign-in / Payment Takeover** bar so you can finish it and click **Done — Continue**. Browsers and temp frames clean up when done.
-  - **Shell:** OS-level sandbox (**macOS Seatbelt**, **Linux `bwrap`** with `systemd-resolved` DNS support, or **Windows** restricted shell) confined to the Bot's allowed workspace.
-- **Private & Shared Drives:** Browse the Bot's private drive or **Shared** team drive to upload files (up to 10 MB), preview text or images, share across teammates, and download outputs.
-- **Per-Bot Mounted Folders:** Mount up to 20 extra local host folders into a Bot's sandbox as **Read-write (`RW`)** or **Read-only (`RO`)**. Sensitive system and credential folders (`~/.ssh`, `~/.aws`, `~/.gemini`, `/etc`, `/usr`, etc.) stay strictly blocked, symlink escapes are prevented, and adding or upgrading mounts asks for your approval.
-
-![Bot Details Computer tab showing Off and Bot Computer selector, Private and Shared Drive browser, and inline file preview](docs/screenshots/computer-drawer.png)
-
-![Expanded Bot Computer window showing live Browser viewport](docs/screenshots/computer-browser.png)
-
-![Expanded Bot Computer window showing live OS-sandboxed Shell terminal output](docs/screenshots/computer-shell.png)
-
----
-
-### 7. Three-Tier Memory, `/skills` & Library
-
-Keep context organized without bloating every prompt:
-
-- **Private Bot Memory:** Pin core preferences and rules, tag notes by topic or expiration date, and review new items your Bot spotted in **Noticed** (_Remember_ or _Skip_).
-- **Section & Workspace Knowledge:** Save team notes per Section, or workspace-wide facts in **Settings → Knowledge**.
-- **Privacy & Tidy Tools:** Secrets and tokens are scrubbed before saving. Use **Organize memory** to extract preferences, clean duplicates, or **Undo** changes.
-- **Reusable `/skills` & Library:** Save repeatable checklists as skills (`SKILL.md`), toggle them per Bot in **Library**, run them with **Run** or `/<skill-name>`, and—in **Advanced mode**—inspect **Prompt size** or restore **Previous versions** of a Bot.
-
-![Bot Details Memory tab showing pinned rules, remembered notes, quick add, and Organize memory](docs/screenshots/memory-panel.png)
-
-![Bot Details Library tab showing pinned files, saved Skills toggles, and one-click Run buttons](docs/screenshots/library-inspector.png)
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/group-chat.png" alt="Multi-Bot Group Room with Launch Crew in Everyone mode and Group Details drawer" width="100%" />
+      <p><strong>7. Group Rooms (<code>&#8679;&#8984;N</code>), Handoffs &amp; Topics (<code>&#8984;T</code>)</strong><br />
+      Bring 2–6 Bots into one Group Room with 4 reply modes (<strong>Everyone</strong>, <strong>Best match</strong>, <strong>Lead only</strong>, <strong>@Mentions</strong>) plus <code>@everyone</code>. Track bot-to-bot handoffs with directional pills, pause members individually, and spin off side Topics with linked task cards.</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/computer-drawer.png" alt="Bot Details Computer tab showing Off and Bot Computer selector, Private and Shared Drive browser, and inline file preview" width="100%" />
+      <p><strong>8. Bot Computers, Drives &amp; Mounted Folders</strong><br />
+      Toggle <strong>Off</strong> (<em>Chat only</em>) or <strong>Bot Computer</strong> per Bot or per chat. Upload/preview files (up to 10 MB) in Private or Shared Team Drives, and mount up to 20 extra host folders (<code>RO</code>/<code>RW</code>)—with sensitive paths (<code>~/.ssh</code>, <code>~/.aws</code>, <code>~/.gemini</code>, <code>/etc</code>, <code>/usr</code>) and symlink escapes strictly blocked.</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/computer-browser.png" alt="Expanded Bot Computer window showing live Browser viewport" width="100%" />
+      <p><strong>9. Live Chrome CDP Browser &amp; Takeover</strong><br />
+      Click <strong>Watch</strong> to inspect a Bot's dedicated headless Chrome CDP browser with multi-tab strip, address bar, and SSRF protection. Whenever a site requires authentication or checkout, Studio pauses with a <strong>Sign-in / Payment Takeover</strong> bar so you finish it and click <strong>Done — Continue</strong>.</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/computer-shell.png" alt="Expanded Bot Computer window showing live OS-sandboxed Shell terminal output" width="100%" />
+      <p><strong>10. OS-Sandboxed Shell (Seatbelt / <code>bwrap</code>)</strong><br />
+      Watch live terminal output inside an OS-level sandbox—<strong>macOS Seatbelt</strong>, <strong>Linux <code>bwrap</code></strong> (with <code>systemd-resolved</code> DNS support), or <strong>Windows</strong> restricted shell—strictly confined to the Bot's Drives and approved mounted folders.</p>
+    </td>
+  </tr>
+</table>
 
 ---
 
-### 8. Safety, Auto-Review & 1-Click Question Cards
+### Memory, Skills & Safety
 
-Stay in charge of risky actions without slowing down daily work:
-
-- **Inline Approval Cards:** Risky actions (pushes, merges, deploys, folder mount escalations, external connector sends or deletes) pause with an **Allow once / Always allow / Don't allow** card. Critical actions like `rm -rf`, force pushes, `.env`/SSH edits, and database drops always ask every time.
-- **Hard `"Never do"` & Custom Rules:** Set permanent `"Never do"` blocks per Bot, add plain-English **Ask / Allow** rules, and review **Recent safety checks** under **Settings → Safety**.
-- **1-Click Question Cards:** When a Bot needs input, it renders a clean card with clickable choices and a quick custom reply box.
-
-![Inline Question Card and Auto-Review Approval Card in chat](docs/screenshots/approval-and-question.png)
-
-![Two-column Settings dialog showing Safety toggle and Custom safety rules](docs/screenshots/settings-safety.png)
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/memory-panel.png" alt="Bot Details Memory tab showing pinned rules, remembered notes, quick add, and Organize memory" width="100%" />
+      <p><strong>11. Three-Tier Memory &amp; Consolidation</strong><br />
+      Keep context organized across <strong>Private Bot Memory</strong> (with topic tags &amp; expiry), <strong>Section Knowledge</strong>, and <strong>Workspace Knowledge</strong>. Secrets are scrubbed automatically before saving; review new items in <strong>Noticed</strong> or run <strong>Organize memory</strong> with 1-click Undo.</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/library-inspector.png" alt="Bot Details Library tab showing pinned files, saved Skills toggles, and one-click Run buttons" width="100%" />
+      <p><strong>12. Reusable <code>/skills</code> &amp; Library Inspector</strong><br />
+      Save repeatable checklists as skills (<code>SKILL.md</code>), toggle them per Bot in <strong>Library</strong>, and trigger them via <strong>Run</strong> or <code>/&lt;skill-name&gt;</code>. In <strong>Advanced mode</strong>, inspect live <strong>Prompt size</strong> or roll back to previous Bot revisions.</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/approval-and-question.png" alt="Inline Question Card and Auto-Review Approval Card in chat" width="100%" />
+      <p><strong>13. Auto-Review &amp; 1-Click Question Cards</strong><br />
+      Risky actions (pushes, merges, deploys, mount escalations, external sends/deletes) pause with an <strong>Allow once / Always allow / Don't allow</strong> card; critical commands (<code>rm -rf</code>, force pushes, <code>.env</code>/SSH edits, SQL drops) always ask. Bots also ask for input with clean clickable Question Cards.</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/settings-safety.png" alt="Two-column Settings dialog showing Safety toggle and Custom safety rules" width="100%" />
+      <p><strong>14. Hard <code>"Never do"</code> &amp; Custom Safety Rules</strong><br />
+      Configure permanent <code>"Never do"</code> blocks per Bot, write plain-English <strong>Ask / Allow</strong> rules, and audit every decision in <strong>Settings &rarr; Safety &rarr; Recent safety checks</strong>.</p>
+    </td>
+  </tr>
+</table>
 
 ---
 
-### 9. Schedules, Follow-Ups & Webhooks
+### Automation, Team Playbooks & Optional LAN Access
 
-Open the **Schedules Hub (`⌘R`)** or ask any Bot in plain English (_"every weekday at 9am summarize open PRs"_ or _"check back in 30 minutes"_):
-
-- **All & Upcoming Views:** Toggle routines on or off, check the **Upcoming** 7-day timeline, or run a schedule on demand.
-- **Safe, Quiet Automation:** Mark monitors **Read-only** so they inspect without editing, enable **Quiet when idle** to stay silent when nothing changed, and rely on automatic pause if repeated errors happen.
-- **Webhook Triggers:** Start any Bot from CI or external scripts using a Bearer-authenticated webhook URL with rate limiting and 1-click key rotation.
-
-![Schedules Hub listing active cron, interval, and webhook routines](docs/screenshots/schedules.png)
-
----
-
-### 10. Team Playbooks (`.md`) & Optional LAN Access
-
-- **Share or Back Up Teams (`.md`):** Export a Bot, Section, or full roster from **Settings → Advanced → Share or import team (.md)** (or a Bot's **Share** button). Private chats, personal memories, and webhook keys are never exported, and imported schedules start paused.
-- **Optional LAN Access:** Need Studio on a phone or tablet on your home network? Configure a secondary LAN listener via `studio.local.json` or `GRAVITYBOT_LAN_*` variables (with a 32+ character token, optional HTTPS TLS, HttpOnly session cookies, and local-only locks on host access and safety rule changes). See the [User Guide](docs/user_guide.md) for setup.
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <p><strong>15. Schedules Hub (<code>&#8984;R</code>) &amp; Webhook Triggers</strong></p>
+      <ul>
+        <li><strong>Plain-English Scheduling:</strong> Ask any Bot <em>"every weekday at 9am summarize open PRs"</em> or <em>"check back in 30 minutes"</em>, manage routines in <strong>All &amp; Upcoming</strong> views, or run on demand.</li>
+        <li><strong>Safe, Quiet Automation:</strong> Mark monitors <strong>Read-only</strong>, enable <strong>Quiet when idle</strong>, and rely on auto-pause after repeated errors.</li>
+        <li><strong>Webhook Triggers:</strong> Trigger Bots from CI or scripts via Bearer-authenticated webhooks with rate limiting and 1-click key rotation.</li>
+      </ul>
+      <p><strong>16. Team Playbooks (<code>.md</code>) &amp; Optional LAN Access</strong></p>
+      <ul>
+        <li><strong>Portable <code>.md</code> Exports:</strong> Share or back up Bots, Sections, or full rosters from <strong>Settings &rarr; Advanced</strong>—private chats, personal memories, and webhook keys are stripped, and imported schedules start paused.</li>
+        <li><strong>Optional LAN Access:</strong> Use Studio from a phone or tablet via <code>studio.local.json</code> or <code>GRAVITYBOT_LAN_*</code> (32+ char token, optional HTTPS TLS, HttpOnly cookies, and local-only locks on host/safety changes—see the <a href="docs/user_guide.md">User Guide</a>).</li>
+      </ul>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/schedules.png" alt="Schedules Hub listing active cron, interval, and webhook routines" width="100%" />
+      <p><em>Schedules Hub (<code>&#8984;R</code>) listing active cron, interval, and webhook routines with Read-only and Quiet-when-idle controls.</em></p>
+    </td>
+  </tr>
+</table>
 
 ---
 

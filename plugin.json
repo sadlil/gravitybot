@@ -2,7 +2,7 @@
   "name": "gravitybot",
   "displayName": "GravityBot",
   "version": "0.1.0",
-  "description": "Persistent AI teammates native to Antigravity. Create a Bot, give it a job in conversation, organize teammates with sections and pinned highlights, connect Antigravity services, and let each Bot manage memory, approval rules, skills, routines, and its own Bot Computer.",
+  "description": "Open-source, local-first AI teammates native to Antigravity 2.0. Build persistent Bots with OS-sandboxed Computers, Chrome CDP browser takeover, Group Rooms, 3-tier memory, Auto-Review approvals, MCP tools, and scheduled routines.",
   "logo": "assets/logo.svg",
   "author": {
     "name": "Sadlil Rhythom Kazi & Raihat Neloy"
@@ -12,9 +12,17 @@
   "keywords": [
     "teammates",
     "bots",
+    "ai-agents",
     "multi-agent",
+    "local-first",
+    "antigravity-plugin",
     "studio",
+    "mcp",
+    "sandbox",
+    "browser-automation",
+    "auto-review",
     "routines",
+    "webhooks",
     "memory",
     "group-chat"
   ],

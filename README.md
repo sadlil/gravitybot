@@ -7,9 +7,16 @@
 
 # GravityBot
 
-**Persistent AI teammates as an [Antigravity App](https://antigravity.google/product/antigravity-2/) [Plugin](https://antigravity.google/docs/plugins/) — organized like contacts, connected to your tools, built for real work.**
+**Open-source, local-first AI teammates for [Google Antigravity 2.0](https://antigravity.google/product/antigravity-2/) — organized like contacts, protected by OS sandboxes & Auto-Review, and equipped with Chrome CDP browsers, 3-tier memory, Group Rooms, MCP tools, and scheduled routines.**
 
-[Install](#install) · [Walkthrough](#see-studio-in-action) · [Features](#what-gravitybot-can-do) · [Shortcuts](#keyboard-shortcuts) · [User Guide](docs/user_guide.md) · [Authors](#authors)
+[![CI](https://github.com/sadlil/gravitybot/actions/workflows/ci.yml/badge.svg)](https://github.com/sadlil/gravitybot/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/sadlil/gravitybot/actions/workflows/codeql.yml/badge.svg)](https://github.com/sadlil/gravitybot/actions/workflows/codeql.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Node.js >= 22.4](https://img.shields.io/badge/Node.js-%3E%3D22.4-339933?logo=node.js&logoColor=white)](package.json)
+[![Runtime Dependencies: 0](https://img.shields.io/badge/Runtime%20Deps-0-brightgreen)](package.json)
+[![GitHub Stars](https://img.shields.io/github/stars/sadlil/gravitybot?style=social)](https://github.com/sadlil/gravitybot/stargazers)
+
+[Why GravityBot](#why-gravitybot) · [Install](#install) · [Walkthrough](#see-studio-in-action) · [Features](#what-gravitybot-can-do) · [Use Cases](#popular-use-cases) · [Comparison](#how-gravitybot-compares) · [FAQ](#faq) · [User Guide](docs/user_guide.md)
 
 ---
 
@@ -17,9 +24,22 @@
 
 ---
 
-GravityBot turns [Antigravity App v2.0](https://antigravity.google/product/antigravity-2/) into a calm team workspace. Instead of repeating your rules in one-off chats, you build a roster of teammates that remember your style, use your connected tools, run on schedules, and work safely inside their own Bot Computer.
+GravityBot turns the [Antigravity 2.0 Desktop App](https://antigravity.google/product/antigravity-2/) into a calm, **local-first multi-agent AI workspace**. Instead of repeating prompts in disposable one-off chats, you build a persistent roster of AI teammates (`Atlas`, `Vera`, `Sentinel`, `Pixel`, or your own custom Bots) that remember your conventions, connect safely to Antigravity OAuth & MCP tools, collaborate in **Group Rooms**, run scheduled monitors and webhooks, and execute tasks inside **OS-sandboxed Bot Computers** (`sandbox-exec` on macOS, `bwrap` on Linux) with zero external runtime dependencies.
 
-![GravityBot Studio workspace showing pinned teammates, collapsible sections, Connectors status badge, directional handoff pills, scheduled receipt card, and inline Auto-Review approval card](docs/screenshots/hero.png)
+![GravityBot Studio multi-agent workspace showing pinned AI teammates, collapsible sections, Connectors status badge, directional handoff pills, scheduled receipt card, and inline Auto-Review approval card](docs/screenshots/hero.png)
+
+---
+
+## Why GravityBot?
+
+| Pillar | What GravityBot Gives You |
+| :--- | :--- |
+| **Safe by Default** | Every Bot Computer shell command runs in an OS-level sandbox (macOS Seatbelt / Linux `bwrap`), sensitive host directories (`~/.ssh`, `~/.aws`, `~/.gemini`, `/etc`) are blocked, and risky actions pause for **Auto-Review** approval. |
+| **Zero-Secret Connectors** | Bots reuse the Gmail, Google Calendar, Google Docs, GitHub, and Figma integrations already signed into Antigravity—tokens and API keys stay in Antigravity, never in Bot state or memory. |
+| **Interactive Browser Takeover** | Dedicated Chrome CDP sessions enforce SSRF protection and automatically pause with a **Sign-in / Payment Takeover** bar whenever a website needs human login or checkout. |
+| **True Multi-Agent Group Rooms** | Bring 2–6 specialized Bots into one room (`Everyone`, `Best match`, `Lead only`, or `@Mentions`) with directional `@Bot` handoff pills and per-member pause controls. |
+| **3-Tier Memory & `/skills`** | Structured Private, Section, and Workspace memory with BM25 search, automatic secret scrubbing, Dream consolidation, reusable `SKILL.md` playbooks, and portable `.md` Team exports. |
+| **Zero Runtime Dependencies** | Built purely on Node.js (`>=22.4.0`) with zero external `npm` runtime dependencies and no frontend build step—easy to audit, fast to install, and private on your machine. |
 
 ---
 
@@ -269,11 +289,82 @@ Press `⌘ /` anywhere in Studio to see all shortcuts:
 
 ---
 
-## Learn More
+## Popular Use Cases
+
+- **PR, QA & Security Review Squad (`Vera` + `Sentinel` + `Pixel`):** Mount a local repository (`RO` or `RW`), review diffs with project conventions saved in Section memory, audit auth/secret hygiene, and gate pushes or merges behind Auto-Review approval cards.
+- **9:00 AM Executive Briefing & Inbox Triage (`Atlas`):** Connect Gmail and Google Calendar in Antigravity and schedule a **Read-only** weekday morning briefing that summarizes priorities and stays quiet when nothing changed.
+- **Live Web Research & HTML Mockup Prototyping:** Let a Bot drive its isolated Chrome CDP browser, hand off login walls via **Sign-in Takeover**, and render interactive, responsive HTML mockups (Full / Tablet / Mobile) directly inside Studio.
+- **CI & Webhook Incident Triage (`Pulse`):** Trigger an on-call triage Bot from GitHub Actions or monitoring alerts using Bearer-authenticated webhooks with untrusted payload fencing and rate limiting.
+
+---
+
+## How GravityBot Compares
+
+Searching for an open-source, local-first multi-agent workspace such as **OpenMausBot**, **OpenClaw**, or a safer local alternative to cloud agent platforms? Here is how GravityBot compares at a glance:
+
+| Feature | **GravityBot** | **OpenMausBot** | **OpenClaw** | **Standard AI Chat** |
+| :--- | :--- | :--- | :--- | :--- |
+| **Environment** | Native **Antigravity 2.0** plugin + Studio UI | Standalone Electron desktop + mobile app | Local gateway for WhatsApp / Telegram / Discord | Single cloud chat window |
+| **Default OS Sandbox** | **macOS Seatbelt / Linux `bwrap`**, blocked host credential paths | Workspace / VM (permissive defaults unless tuned) | Optional Docker / Podman containers | None |
+| **Approval Guardrails** | Built-in **Auto-Review (`PreToolUse`)**, `"Never do"` blocks, read-only routines | Permission broker & inline approvals | Channel / tool permissions | None |
+| **Credentials & OAuth** | **Zero-secret discovery** via Antigravity OAuth + memory scrubbing | Local CLIs, API keys & Composio | BYOM API keys & local config | Manual copy/paste |
+| **Browser Automation** | **Chrome CDP + Sign-in / Payment Takeover** + SSRF blocking | Browser / VM computer use | Local browser automation | None / static fetch |
+| **Multi-Bot Rooms** | **2–6 Bot Group Rooms** (4 modes + `@Bot` handoffs) | Contact roster + handoffs | Chat-app routing | Single assistant |
+| **Memory & Skills** | **3-tier memory** + BM25 + Dream consolidation + `SKILL.md` | Per-bot thread memory | Skills + local files | Flat memory |
+| **Runtime Deps** | **0 external npm dependencies** | Electron + TypeScript stack | Node / Docker / adapters | N/A (SaaS) |
+
+> See the full breakdown—including when OpenMausBot or OpenClaw may fit better—in **[How GravityBot Compares](docs/comparison.md)**.
+
+---
+
+## FAQ
+
+<details>
+<summary><strong>How is GravityBot different from OpenMausBot or OpenClaw?</strong></summary>
+
+GravityBot is built natively for **Google Antigravity 2.0** with **safe-by-default OS sandboxing** (`sandbox-exec` on macOS, `bwrap` on Linux), **Auto-Review approval gates**, **zero-secret Antigravity OAuth connectors**, **interactive Chrome CDP Sign-in/Payment Takeover**, **2–6 Bot Group Rooms**, and **zero external runtime dependencies**. OpenMausBot targets standalone Electron + external CLI workflows, while OpenClaw focuses on bridging local agents into WhatsApp/Telegram/Discord. Read [docs/comparison.md](docs/comparison.md) for a side-by-side breakdown.
+
+</details>
+
+<details>
+<summary><strong>Does GravityBot work with Antigravity IDE, or only Antigravity 2.0 Desktop App?</strong></summary>
+
+GravityBot is built specifically as an **[Antigravity 2.0 Desktop App](https://antigravity.google/product/antigravity-2/) Plugin** and is not compatible with Antigravity IDE.
+
+</details>
+
+<details>
+<summary><strong>Does GravityBot store my API keys, Gmail/Calendar tokens, or secrets?</strong></summary>
+
+No. GravityBot reads only public plugin metadata and non-secret account labels. OAuth tokens and API keys remain inside Antigravity, and GravityBot automatically scrubs secrets before saving memories, worklogs, or telemetry under `${PLUGIN_DATA}`. See [SECURITY.md](SECURITY.md) for full details.
+
+</details>
+
+<details>
+<summary><strong>How safe is the Bot Computer shell and browser sandbox?</strong></summary>
+
+In **Bot Computer** mode, shell commands run inside macOS Seatbelt (`sandbox-exec`), Linux `bubblewrap` (`bwrap`), or a restricted Windows environment confined to the Bot's Private Drive, Shared Team Drive, and explicitly approved `mountedDirs`. Sensitive paths (`~/.ssh`, `~/.aws`, `~/.gemini`, `/etc`, `/usr`), symlink escapes, `.git/hooks` traps, and private/loopback Chrome CDP SSRF targets are blocked by default.
+
+</details>
+
+<details>
+<summary><strong>Can I share or back up my AI team without leaking private chats?</strong></summary>
+
+Yes. Exporting a Bot, Section, or full roster from **Settings → Advanced → Share or import team (.md)** creates a portable Team Playbook that excludes private chat histories, personal memories, and webhook keys, and imports all schedules paused by default.
+
+</details>
+
+---
+
+## Learn More & Community
 
 - **[User Guide](docs/user_guide.md)** — Step-by-step guide to installing, Connectors, training Bots, Group Rooms, Bot Computers, `/skills`, safety rules, backups, and LAN access.
+- **[How GravityBot Compares](docs/comparison.md)** — Detailed comparison with OpenMausBot, OpenClaw, cloud multi-agent platforms, and standard chat.
 - **[Architecture](docs/architecture.md)** — How storage, prompt compilation, connectors, sandboxes, Auto-Review, and the Studio sidecar work under the hood.
 - **[MCP, HTTP API & Webhooks](docs/api_and_webhooks.md)** — All 32 MCP tools, Studio HTTP routes, webhook payloads, CLI commands, and environment variables.
+- **[Security Policy](SECURITY.md)** — Threat model, OS sandbox boundaries, SSRF & LAN hardening, and private vulnerability reporting.
+- **[Contributing](CONTRIBUTING.md)** & **[Changelog](CHANGELOG.md)** — Local `--link` dev setup, testing guidelines, and release history.
+- **[GitHub Discussions](https://github.com/sadlil/gravitybot/discussions)** — Share `.md` Team Playbooks, ask questions, and propose new ideas.
 
 ---
 

@@ -1,7 +1,7 @@
 {
   "name": "gravitybot",
   "displayName": "GravityBot",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Open-source, local-first AI teammates native to Antigravity 2.0. Build persistent Bots with OS-sandboxed Computers, Chrome CDP browser takeover, Group Rooms, 3-tier memory, Auto-Review approvals, MCP tools, and scheduled routines.",
   "logo": "assets/logo.svg",
   "author": {

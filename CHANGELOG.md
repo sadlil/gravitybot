@@ -6,11 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-13
+
 ### Added
 
 - GitHub Actions CI matrix (`ubuntu-latest` with `bubblewrap` and `macos-latest` on Node 22 & 24), CodeQL static analysis, Dependabot configuration, and automated tagged release packaging.
-- Community & repository health documentation ([SECURITY.md](SECURITY.md), [CONTRIBUTING.md](CONTRIBUTING.md), architecture & comparison guides, and issue/PR templates).
+- Community & repository health documentation ([SECURITY.md](SECURITY.md), [CONTRIBUTING.md](CONTRIBUTING.md), [docs/comparison.md](docs/comparison.md), and issue/PR templates).
 - Enriched discovery metadata in [package.json](package.json) and [plugin.json](plugin.json), plus an SEO-optimized [README.md](README.md) with comparison tables, use cases, and FAQ.
+
+### Fixed
+
+- Regenerated [package-lock.json](package-lock.json) from the public npm registry (`https://registry.npmjs.org/`) and pinned registry settings in `.npmrc` for clean `npm ci` runs in CI.
 
 ## [0.1.0] - 2026-12-11
 

@@ -1,6 +1,6 @@
 {
   "name": "gravitybot",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "GravityBot — Persistent, conversational AI teammates for Antigravity with sections, pinned highlights, auto-review approvals, routines, and Studio UI.",
   "license": "MIT",
   "engines": {

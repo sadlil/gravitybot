@@ -128,7 +128,16 @@ export function createStudioRoutes({ bootId, buildSnapshot, syncPending, getUpti
         };
       }
     ],
-    ['GET:/api/bootstrap', async ({ query }) => buildSnapshot({ forceSync: query?.sync === '1' })],
+    [
+      'GET:/api/bootstrap',
+      async ({ query }) => {
+        const current = getRuntimeStatus();
+        if (current.mode === 'cli' && current.agyAvailable && current.agyAuthState === 'signed_out') {
+          await getRuntimeStatusAsync({ force: true, includeAuth: true }).catch(() => {});
+        }
+        return buildSnapshot({ forceSync: query?.sync === '1' });
+      }
+    ],
 
     // Chat
     [

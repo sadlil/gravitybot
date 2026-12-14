@@ -11,6 +11,7 @@ import { getAgentsDir, getBotComputerDir, getDataDir, resolveAgyBinary } from '.
 import { summarizeToolCall } from './transcript.mjs';
 
 const PROBE_CACHE_TTL_MS = 60_000;
+const SIGNED_OUT_PROBE_TTL_MS = 5_000;
 const MAX_STDERR_CHARS = 4096;
 const SAFE_MODEL_RE = /^[a-z0-9][a-z0-9._-]{0,127}$/i;
 const SAFE_AGENT_RE = /^[a-z0-9][a-z0-9_-]{0,127}$/i;
@@ -81,12 +82,23 @@ export function setObservedAgyAuthState(state, detail = '') {
   authCache = { binary, at: Date.now(), state: norm, detail: String(detail || '').trim() };
 }
 
-export function getCachedAgyAuthState() {
+function getAuthCacheTtlMs(state) {
+  return state === 'signed_out' ? SIGNED_OUT_PROBE_TTL_MS : PROBE_CACHE_TTL_MS;
+}
+
+export function getCachedAgyAuthState({ refreshIfStale = false, binary = null } = {}) {
   if (process.env.GEMINI_API_KEY?.trim()) {
     return { state: 'signed_in', detail: 'GEMINI_API_KEY configured' };
   }
-  const binary = resolveExecutablePath(resolveAgyBinary());
-  if (authCache.binary === binary && authCache.state !== 'unknown') {
+  const rawBin = binary || resolveAgyBinary();
+  const resolvedBin = resolveExecutablePath(rawBin);
+  const now = Date.now();
+  const ttl = getAuthCacheTtlMs(authCache.state);
+  const isStale = authCache.binary !== resolvedBin || authCache.at === 0 || now - authCache.at >= ttl;
+  if (refreshIfStale && isStale && !authProbeInFlight) {
+    probeAgyAuthState({ force: false, binary: rawBin }).catch(() => {});
+  }
+  if (authCache.binary === resolvedBin && authCache.state !== 'unknown') {
     return { state: authCache.state, detail: authCache.detail || '' };
   }
   return { state: 'unknown', detail: '' };
@@ -99,7 +111,8 @@ export async function probeAgyAuthState({ force = false, binary = null } = {}) {
   const rawBin = binary || resolveAgyBinary();
   const resolvedBin = resolveExecutablePath(rawBin);
   const now = Date.now();
-  if (!force && authCache.binary === resolvedBin && authCache.at > 0 && now - authCache.at < PROBE_CACHE_TTL_MS) {
+  const ttl = getAuthCacheTtlMs(authCache.state);
+  if (!force && authCache.binary === resolvedBin && authCache.at > 0 && now - authCache.at < ttl) {
     return { state: authCache.state, detail: authCache.detail };
   }
   if (!force && authProbeInFlight) {
@@ -112,7 +125,7 @@ export async function probeAgyAuthState({ force = false, binary = null } = {}) {
   }
 
   authProbeInFlight = new Promise((resolvePromise) => {
-    execFile(rawBin, ['login', '--status'], { encoding: 'utf-8', timeout: 2500 }, (err, stdout, stderr) => {
+    execFile(rawBin, ['login', '--status'], { encoding: 'utf-8', timeout: 5000 }, (err, stdout, stderr) => {
       authProbeInFlight = null;
       const combined = `${String(stdout || '')}\n${String(stderr || '')}`.trim();
       const firstLine =

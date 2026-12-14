@@ -514,7 +514,25 @@ test('Server mode HTTP end-to-end: /healthz, /api/bootstrap runtime status, chat
     assert.ok(healthJson.cliWorkers && typeof healthJson.cliWorkers.maxWorkers === 'number');
 
     // /api/runtime supports ?refresh=1 and returns rich runtime diagnostics
+    process.env.MOCK_AGY_AUTH_STATE = 'signed_out';
+    const signedOutRes = await fetch(`http://127.0.0.1:${info.port}/api/runtime?refresh=1`, {
+      headers: { Authorization: `Bearer ${info.token}` }
+    });
+    assert.equal(signedOutRes.status, 200);
+    const signedOutJson = await signedOutRes.json();
+    assert.equal(signedOutJson.runtime.agyAuthState, 'signed_out');
+
+    // Once agy login succeeds in another terminal, /api/bootstrap re-probes stale signed_out state automatically
     process.env.MOCK_AGY_AUTH_STATE = 'signed_in';
+    const bootRes = await fetch(`http://127.0.0.1:${info.port}/api/bootstrap`, {
+      headers: { 'X-Sidecar-Token': info.token }
+    });
+    assert.equal(bootRes.status, 200);
+    const bootJson = await bootRes.json();
+    assert.equal(bootJson.runtime?.mode, 'cli');
+    assert.equal(bootJson.runtime?.agyVersion, '1.5.23-mock');
+    assert.equal(bootJson.runtime?.agyAuthState, 'signed_in');
+
     const rtRes = await fetch(`http://127.0.0.1:${info.port}/api/runtime?refresh=1`, {
       headers: { Authorization: `Bearer ${info.token}` }
     });
@@ -527,15 +545,6 @@ test('Server mode HTTP end-to-end: /healthz, /api/bootstrap runtime status, chat
     assert.ok(rtJson.runtime.cliWorkers.maxWorkers >= 1);
     assert.equal(typeof rtJson.uptimeSeconds, 'number');
     delete process.env.MOCK_AGY_AUTH_STATE;
-
-    // /api/bootstrap includes runtime metadata
-    const bootRes = await fetch(`http://127.0.0.1:${info.port}/api/bootstrap`, {
-      headers: { 'X-Sidecar-Token': info.token }
-    });
-    assert.equal(bootRes.status, 200);
-    const bootJson = await bootRes.json();
-    assert.equal(bootJson.runtime?.mode, 'cli');
-    assert.equal(bootJson.runtime?.agyVersion, '1.5.23-mock');
 
     const bot = bootJson.bots[0];
     assert.ok(bot?.id);
@@ -883,3 +892,4 @@ test('gravitybot doctor reports readiness & cleans stale runtime, and serve prin
     rmSync(docCfgDir, { recursive: true, force: true });
   }
 });
+

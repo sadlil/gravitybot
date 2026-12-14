@@ -425,9 +425,10 @@ function renderRuntimeStatusIndicator() {
       banner.className = 'gb-status-banner is-warn';
       bannerDot.className = 'gb-status-banner-dot is-warn';
       bannerText.textContent = authSignedOut
-        ? "Antigravity CLI needs sign-in — run 'agy' in your terminal or set GEMINI_API_KEY."
+        ? "Antigravity CLI needs sign-in — run 'agy login' in your terminal or set GEMINI_API_KEY."
         : rt.agyError || "No runtime connected — install 'agy' CLI or open inside Antigravity App.";
       bannerActions.innerHTML =
+        `<button type="button" class="gb-btn gb-btn-ghost gb-btn-xs" data-refresh-runtime="1"${ui.runtimeRefreshing ? ' disabled' : ''}>${ui.runtimeRefreshing ? 'Checking…' : 'Re-check'}</button>` +
         '<button type="button" class="gb-btn gb-btn-ghost gb-btn-xs" data-open-runtime-settings="1">Runtime settings</button>' +
         '<button type="button" class="gb-mini-btn" id="btnDismissStatusBanner" aria-label="Dismiss notice">✕</button>';
     } else {
@@ -440,6 +441,7 @@ function renderRuntimeStatusIndicator() {
 async function refreshRuntimeStatus({ showErrors = true } = {}) {
   if (ui.runtimeRefreshing) return;
   ui.runtimeRefreshing = true;
+  renderRuntimeStatusIndicator();
   if ($('dlgSettings')?.open && ui.settingsTab === 'general') renderSettingsDlg();
   try {
     let data;
@@ -1313,7 +1315,7 @@ function bindEvents() {
       copyText(copyCmdBtn.dataset.copyCmd, 'Command copied');
       return;
     }
-    if (t.closest('#btnRefreshRuntime')) {
+    if (t.closest('#btnRefreshRuntime, [data-refresh-runtime]')) {
       refreshRuntimeStatus({ showErrors: true });
       return;
     }

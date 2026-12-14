@@ -217,7 +217,10 @@ function buildRuntimeStatusPayload({ cli, authState, authDetail }) {
 
 export function getRuntimeStatus({ force = false } = {}) {
   const cli = probeAgyCli({ force });
-  const cachedAuth = cli.available ? getCachedAgyAuthState() : { state: 'unknown', detail: '' };
+  const mode = resolveRuntimeMode();
+  const cachedAuth = cli.available
+    ? getCachedAgyAuthState({ refreshIfStale: mode === 'cli' && !isDryRun(), binary: cli.binary })
+    : { state: 'unknown', detail: '' };
   return buildRuntimeStatusPayload({
     cli,
     authState: cachedAuth.state,

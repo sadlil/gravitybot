@@ -22,9 +22,8 @@ const {
   setTestConnectorsOverride,
   toggleAntigravityConnector
 } = await import('../src/core/connectors.mjs');
-const { bindConversationToBot, compileBotPrompt, configureBotComputer, findBot, loadState, upsertBot } = await import(
-  '../src/store/index.mjs'
-);
+const { bindConversationToBot, compileBotPrompt, configureBotComputer, findBot, loadState, upsertBot } =
+  await import('../src/store/index.mjs');
 const { evaluateToolCall } = await import('../src/approvals/index.mjs');
 const { runHook } = await import('../src/hooks/lifecycle.mjs');
 const { parseTranscriptTurns } = await import('../src/runtime/transcript.mjs');

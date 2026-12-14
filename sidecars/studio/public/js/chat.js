@@ -483,9 +483,9 @@ function renderActivityRow(m, { allowCompChip = true } = {}) {
   const latest = steps.length ? steps[steps.length - 1].label : '';
   const showCompViewport = Boolean(
     allowCompChip &&
-      working &&
-      actBot &&
-      isBotActivelyUsingComputer(actBot, { activity: act, overrideMode: threadOverride })
+    working &&
+    actBot &&
+    isBotActivelyUsingComputer(actBot, { activity: act, overrideMode: threadOverride })
   );
   return `
     <div class="gb-activity-card ${working ? 'is-working' : ''}">

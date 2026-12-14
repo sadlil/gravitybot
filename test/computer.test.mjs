@@ -40,9 +40,8 @@ const { syncConversationTranscript } = await import('../src/runtime/executor.mjs
 const { bundleStudioJs } = await import('../src/studio/assets.mjs');
 const { createStudioServer } = await import('../src/studio/server.mjs');
 const { buildMcpTools } = await import('../src/mcp/tools.mjs');
-const { findChromeBinary, isBlockedIpAddress, runBotBrowserAction, validateBrowserUrl } = await import(
-  '../src/computer/browser_engine.mjs'
-);
+const { findChromeBinary, isBlockedIpAddress, runBotBrowserAction, validateBrowserUrl } =
+  await import('../src/computer/browser_engine.mjs');
 
 test('bundled Studio frontend JS compiles cleanly with Computer tab, Computer window, and Takeover UI', () => {
   const bundled = bundleStudioJs();

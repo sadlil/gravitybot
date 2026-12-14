@@ -16,9 +16,8 @@ const {
   upsertBot,
   upsertCustomRule
 } = await import('../src/store/index.mjs');
-const { createApprovalCard, decideApproval, evaluateToolCall, expireOpenApprovals } = await import(
-  '../src/approvals/index.mjs'
-);
+const { createApprovalCard, decideApproval, evaluateToolCall, expireOpenApprovals } =
+  await import('../src/approvals/index.mjs');
 
 test('Auto-Review policy evaluates safe tools, anti-jobs, custom rules, and approval card decisions', () => {
   const { result: createdBot } = upsertBot({

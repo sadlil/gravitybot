@@ -524,15 +524,15 @@ export function composeFollowUpPrompt({
   const reAnchor = prevTurns >= RE_ANCHOR_AFTER_TURNS;
   const stableChanged = Boolean(
     currentDigests &&
-      ((existingBinding?.stableDigest && existingBinding.stableDigest !== currentDigests.stableDigest) ||
-        (!existingBinding?.stableDigest &&
-          existingBinding?.personaDigest &&
-          existingBinding.personaDigest !== currentDigests.personaDigest))
+    ((existingBinding?.stableDigest && existingBinding.stableDigest !== currentDigests.stableDigest) ||
+      (!existingBinding?.stableDigest &&
+        existingBinding?.personaDigest &&
+        existingBinding.personaDigest !== currentDigests.personaDigest))
   );
   const volatileChanged = Boolean(
     currentDigests &&
-      existingBinding?.volatileDigest &&
-      existingBinding.volatileDigest !== currentDigests.volatileDigest
+    existingBinding?.volatileDigest &&
+    existingBinding.volatileDigest !== currentDigests.volatileDigest
   );
 
   const contextBlocks = [];
@@ -2436,8 +2436,8 @@ export async function handoffBetweenBots({
   const callerCtx = findRunningCallerTurn(preState, fromBotId, callerConversationId);
   const isAnsweringRecipient = Boolean(
     callerCtx &&
-      recipientPreview &&
-      (callerCtx.turn.replyToBotId === recipientPreview.id || callerCtx.turn.delegatedByBotId === recipientPreview.id)
+    recipientPreview &&
+    (callerCtx.turn.replyToBotId === recipientPreview.id || callerCtx.turn.delegatedByBotId === recipientPreview.id)
   );
 
   if (isAnsweringRecipient && callerCtx) {

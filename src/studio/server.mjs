@@ -313,8 +313,8 @@ export function createStudioServer({
   const resolvedRuntime = normalizeRuntimeMode(runtime ?? studioConfig.runtime);
   const isStandaloneServer = Boolean(
     serverMode ||
-      resolvedRuntime === 'cli' ||
-      (!process.env.ANTIGRAVITY_LS_ADDRESS?.trim() && !process.env.ANTIGRAVITY_SIDECAR_WEB_PORT?.trim())
+    resolvedRuntime === 'cli' ||
+    (!process.env.ANTIGRAVITY_LS_ADDRESS?.trim() && !process.env.ANTIGRAVITY_SIDECAR_WEB_PORT?.trim())
   );
   configureRuntime({
     mode: resolvedRuntime,

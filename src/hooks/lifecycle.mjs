@@ -330,8 +330,8 @@ function handlePreToolUse(payload) {
   if (binding.background) {
     const isRoutineOrBg = Boolean(
       binding.kind === 'routine' ||
-        String(binding.trigger || '').startsWith('routine:') ||
-        binding.trigger === 'webhook'
+      String(binding.trigger || '').startsWith('routine:') ||
+      binding.trigger === 'webhook'
     );
     const { result: card } = createApprovalCard({
       botId: bot.id,

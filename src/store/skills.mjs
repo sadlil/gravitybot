@@ -28,7 +28,7 @@ export function parseSkillFrontmatter(markdown) {
 export function listSkillsOnDisk(state = null) {
   const skillsDir = getSkillsDir();
   const st = state || loadState();
-  let entries = [];
+  let entries;
   try {
     entries = readdirSync(skillsDir, { withFileTypes: true }).filter((d) => d.isDirectory());
   } catch {

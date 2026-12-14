@@ -145,7 +145,7 @@ function renderPluginCardHtml(catalogId) {
     : `${esc(info.publisher)} ${info.kind === 'skill' ? 'Skill' : 'Plugin'} · ${esc(info.catalogId)}`;
 
   const standalone = typeof isEmbeddedInAntigravityApp === 'function' && !isEmbeddedInAntigravityApp();
-  let actionHtml = '';
+  let actionHtml;
   if (isInstalled && isEnabled) {
     actionHtml = `
       <span class="gb-plugin-status installed">${iconSvg('check', 12)}<span>Installed</span></span>

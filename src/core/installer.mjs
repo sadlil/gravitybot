@@ -91,7 +91,7 @@ function readManifest(sourceDir) {
   try {
     manifest = JSON.parse(readFileSync(manifestPath, 'utf-8'));
   } catch (err) {
-    throw new Error(`Invalid plugin.json: ${err instanceof Error ? err.message : String(err)}`);
+    throw new Error(`Invalid plugin.json: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
   }
   if (!manifest || manifest.name !== PLUGIN_DIR_NAME) {
     throw new Error(`Expected plugin.json name "${PLUGIN_DIR_NAME}", got "${manifest?.name || ''}"`);
@@ -100,7 +100,7 @@ function readManifest(sourceDir) {
 }
 
 function removeExistingPath(targetPath) {
-  let stat = null;
+  let stat;
   try {
     stat = lstatSync(targetPath);
   } catch {
@@ -236,7 +236,7 @@ export function installPlugin({
     } catch (err) {
       if (mode === 'agy') {
         const detail = String(err?.stderr || err?.message || 'agy plugin install failed').trim();
-        throw new Error(detail);
+        throw new Error(detail, { cause: err });
       }
       // In 'auto' mode, fall back cleanly to copy install if `agy` errored unexpectedly.
     }

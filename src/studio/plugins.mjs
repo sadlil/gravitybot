@@ -183,7 +183,7 @@ export function installPluginFromCatalog(catalogId) {
     });
   } catch (err) {
     const detail = String(err?.stderr || err?.message || 'Install failed').trim();
-    throw new Error(detail.slice(0, 220) || `Could not install ${info.displayName}`);
+    throw new Error(detail.slice(0, 220) || `Could not install ${info.displayName}`, { cause: err });
   }
   invalidatePluginCache();
   const list = listInstalledPlugins({ force: true });
@@ -221,7 +221,7 @@ export function enableInstalledPlugin(name) {
     });
   } catch (err) {
     const detail = String(err?.stderr || err?.message || 'Enable failed').trim();
-    throw new Error(detail.slice(0, 220) || `Could not enable ${cleanName}`);
+    throw new Error(detail.slice(0, 220) || `Could not enable ${cleanName}`, { cause: err });
   }
   invalidatePluginCache();
   const list = listInstalledPlugins({ force: true });

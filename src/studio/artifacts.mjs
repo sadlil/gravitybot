@@ -200,7 +200,7 @@ export function rewriteLocalHtmlRefs(html, baseDir, tokenQuery) {
     ) {
       return match;
     }
-    let targetPath = '';
+    let targetPath;
     let hash = '';
     const hashIdx = trimmed.indexOf('#');
     const noHash = hashIdx >= 0 ? trimmed.slice(0, hashIdx) : trimmed;

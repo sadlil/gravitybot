@@ -530,8 +530,8 @@ export function parseTranscriptTurns(conversationId, options = {}) {
   const filePath = getTranscriptPath(conversationId, { explicitPath, preferFull: false });
   if (!filePath) return [];
 
-  let cacheKey = '';
-  let fileMtimeMs = 0;
+  let cacheKey;
+  let fileMtimeMs;
   try {
     const st = statSync(filePath);
     fileMtimeMs = st.mtimeMs;

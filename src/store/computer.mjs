@@ -778,7 +778,7 @@ function readFileNoFollow(absPath, maxBytes = null) {
     fd = openSync(absPath, fsConstants.O_RDONLY | O_NOFOLLOW_FLAG);
   } catch (err) {
     if (err && (err.code === 'ELOOP' || err.code === 'EMLINK')) {
-      throw new Error('Symbolic link inside or outside the Bot Computer drive is not allowed.');
+      throw new Error('Symbolic link inside or outside the Bot Computer drive is not allowed.', { cause: err });
     }
     throw err;
   }
@@ -812,7 +812,7 @@ function writeFileNoFollow(absPath, buf) {
     fd = openSync(absPath, fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_TRUNC | O_NOFOLLOW_FLAG, 0o600);
   } catch (err) {
     if (err && (err.code === 'ELOOP' || err.code === 'EMLINK')) {
-      throw new Error('Symbolic link inside or outside the Bot Computer drive is not allowed.');
+      throw new Error('Symbolic link inside or outside the Bot Computer drive is not allowed.', { cause: err });
     }
     throw err;
   }
@@ -848,7 +848,7 @@ function walkDriveSummary(rootDir, maxVisited = 250) {
   let visited = 0;
   while (stack.length > 0 && visited < maxVisited) {
     const dir = stack.pop();
-    let entries = [];
+    let entries;
     try {
       entries = readdirSync(dir, { withFileTypes: true });
     } catch {
@@ -1079,7 +1079,7 @@ export function flushStagedFilesToConversation(botId, conversationId) {
   ]) {
     const qDir = join(botDir, sub);
     if (!existsSync(qDir)) continue;
-    let names = [];
+    let names;
     try {
       names = readdirSync(qDir).filter((n) => !n.startsWith('.'));
     } catch {

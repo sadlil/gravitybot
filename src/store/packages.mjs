@@ -138,7 +138,7 @@ export function exportTeamPackage({ sectionId = null, botIds = null, includeSkil
 export function parseTeamPackage(markdown) {
   const raw = String(markdown || '').trim();
   if (!raw) throw new Error('Package markdown cannot be empty.');
-  let parsed = null;
+  let parsed;
   const fence = PACKAGE_FENCE_RE.exec(raw);
   if (fence) {
     parsed = JSON.parse(fence[1]);

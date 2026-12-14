@@ -767,7 +767,7 @@ function renderDrawer(force = false) {
 
   const heroHtml = renderDrawerHero(bot, tab, comp, pendingTakeovers, unreviewedMems);
 
-  let tabBodyHtml = '';
+  let tabBodyHtml;
   if (tab === 'overview') {
     tabBodyHtml = renderDrawerOverviewTab(bot, { routines, ideas, sections });
   } else if (tab === 'computer') {

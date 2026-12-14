@@ -148,7 +148,7 @@ function datePartsInTz(dateObj, timezone = 'UTC') {
       };
     }
   } catch {
-    tz = 'UTC';
+    // fall through to UTC fallback
   }
   return {
     tz: 'UTC',

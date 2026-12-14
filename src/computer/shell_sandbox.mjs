@@ -647,8 +647,8 @@ export async function runSandboxedBotCommand(
 
   const isAbsCwd =
     rawCwd.startsWith('/') || rawCwd === '~' || rawCwd.startsWith('~/') || /^[a-zA-Z]:[\\/]/.test(rawCwd);
-  let targetCwd = '';
-  let cwdLabel = '';
+  let targetCwd;
+  let cwdLabel;
   if (isAbsCwd) {
     const expandedCwd = expandHostDirInput(rawCwd);
     const canonicalCwd = nearestRealpath(expandedCwd);

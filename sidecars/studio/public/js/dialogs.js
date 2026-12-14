@@ -935,7 +935,7 @@ function renderSettingsDlg() {
   const activeItem = SETTINGS_NAV_ITEMS.find((it) => it.id === tab) || SETTINGS_NAV_ITEMS[0];
   if ($('dlgSettingsTitle')) $('dlgSettingsTitle').textContent = activeItem.label;
 
-  let bodyHtml = '';
+  let bodyHtml;
 
   if (tab === 'general') {
     bodyHtml = `
@@ -2360,7 +2360,7 @@ function renderFilePreviewDlg() {
   const hasSourceToggle = file && ['html', 'svg', 'markdown', 'csv', 'json'].includes(file.kind);
   const dlUrl = file?.absPath ? buildDownloadArtifactUrl(file.absPath) : '';
 
-  let stageHtml = '';
+  let stageHtml;
   let scrollLineTarget = 0;
 
   if (fp.loading) {

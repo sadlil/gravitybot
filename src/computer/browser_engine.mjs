@@ -235,7 +235,7 @@ export async function assertSafeResolvedHost(
     return checked;
   }
 
-  let records = [];
+  let records;
   try {
     records = await lookupWithTimeout(lookupFn, host);
   } catch {
@@ -1518,7 +1518,7 @@ function isProcessAlive(pid) {
 export async function executeBotBrowserViaStudioOrLocal(args = {}, options = {}) {
   const runtimePath = getStudioBridgeRuntimePath();
   if (!options.forceLocal && existsSync(runtimePath)) {
-    let info = null;
+    let info;
     try {
       info = JSON.parse(readFileSync(runtimePath, 'utf-8'));
     } catch {
@@ -1527,7 +1527,7 @@ export async function executeBotBrowserViaStudioOrLocal(args = {}, options = {})
     if (info?.port && info.pid && info.pid !== process.pid && isProcessAlive(info.pid)) {
       const ac = new AbortController();
       const timer = setTimeout(() => ac.abort(), 25_000);
-      let res = null;
+      let res;
       try {
         res = await fetch(`http://127.0.0.1:${info.port}/api/computer/browser`, {
           method: 'POST',
@@ -1545,7 +1545,8 @@ export async function executeBotBrowserViaStudioOrLocal(args = {}, options = {})
           throw new Error(
             err?.name === 'AbortError'
               ? 'Bot browser action timed out waiting for Studio.'
-              : `Could not reach Studio browser bridge: ${err?.message || err}`
+              : `Could not reach Studio browser bridge: ${err?.message || err}`,
+            { cause: err }
           );
         }
         // Studio exited right as we connected; fall through to local execution

@@ -264,7 +264,7 @@ export function discoverAntigravityConnectors({ force = false, configDir = null,
   // 1. Scan installed Antigravity plugins (`~/.gemini/config/plugins/*`)
   const pluginsDir = join(cfgRoot, 'plugins');
   if (existsSync(pluginsDir)) {
-    let dirEntries = [];
+    let dirEntries;
     try {
       dirEntries = readdirSync(pluginsDir, { withFileTypes: true });
     } catch {
@@ -716,7 +716,7 @@ export function toggleAntigravityConnector({ id, kind, name, enabled }) {
     });
   } catch (err) {
     const detail = String(err?.stderr || err?.message || `Could not ${action} ${target.name}`).trim();
-    throw new Error(detail.slice(0, 220));
+    throw new Error(detail.slice(0, 220), { cause: err });
   }
 
   invalidateConnectorsCache();

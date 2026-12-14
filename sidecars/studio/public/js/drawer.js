@@ -424,7 +424,9 @@ function renderDrawerComputerTab(bot, cur, comp, { isAdvanced }) {
                       })
                       .join('')}
                   </div>`
-                : ''
+                : !mountOpen
+                  ? '<p class="gb-mount-empty">No mounted folders</p>'
+                  : ''
             }
           </div>`
         : ''

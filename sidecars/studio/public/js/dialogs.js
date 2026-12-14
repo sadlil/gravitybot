@@ -717,76 +717,93 @@ function renderRuntimeSettingsSection(rt) {
   const workers = rt.cliWorkers || {};
   const activeWorkers = Number(workers.activeWorkers) || 0;
   const busyWorkers = Number(workers.busyWorkers) || 0;
-  const idleWorkers = Number(workers.idleWorkers) || 0;
   const maxWorkers = Number(workers.maxWorkers) || 0;
   const authSignedOut =
     rt.agyAuthState === 'signed_out' ||
     /not signed in|authentication required|please log in/i.test(String(rt.agyError || ''));
-  const authLabel =
-    rt.agyAuthState === 'signed_in' ? 'Signed in' : rt.agyAuthState === 'signed_out' ? 'Not signed in' : '';
+  const isOffline = ui.liveStatus === 'offline';
+  const isReconnecting = ui.liveStatus === 'reconnecting';
   const isReady =
-    rt.mode === 'sidecar'
+    !isOffline &&
+    (rt.mode === 'sidecar'
       ? snapshot?.runtime?.hostAppAvailable !== false
       : rt.mode === 'cli'
         ? !authSignedOut
-        : rt.mode === 'dry_run';
+        : rt.mode === 'dry_run');
 
   const modeLabel =
     rt.mode === 'sidecar'
-      ? 'Antigravity App (Sidecar)'
+      ? 'Antigravity App'
       : rt.mode === 'cli'
-        ? `Server Mode (Antigravity CLI${rt.agyVersion ? ` ${rt.agyVersion}` : ''})`
+        ? 'Server Mode (Antigravity CLI)'
         : rt.mode === 'dry_run'
-          ? 'Dry Run (Simulated)'
-          : 'Unavailable';
+          ? 'Dry Run'
+          : 'Runtime offline';
 
-  const statusPill =
-    rt.mode === 'sidecar'
-      ? { cls: 'succeeded', label: 'Connected' }
-      : rt.mode === 'cli'
-        ? authSignedOut
-          ? { cls: 'attention', label: 'Sign-in needed' }
-          : !rt.pluginInstalled
-            ? { cls: 'attention', label: 'Plugin missing' }
-            : { cls: 'succeeded', label: 'Ready' }
-        : rt.mode === 'dry_run'
-          ? { cls: 'running', label: 'Simulated' }
-          : { cls: 'failed', label: 'Action needed' };
+  const statusPill = isOffline
+    ? { cls: 'failed', label: 'Offline' }
+    : isReconnecting
+      ? { cls: 'attention', label: 'Reconnecting' }
+      : rt.mode === 'sidecar'
+        ? { cls: 'succeeded', label: 'Connected' }
+        : rt.mode === 'cli'
+          ? authSignedOut
+            ? { cls: 'attention', label: 'Sign in needed' }
+            : !rt.pluginInstalled
+              ? { cls: 'attention', label: 'Plugin missing' }
+              : { cls: 'succeeded', label: 'Ready' }
+          : rt.mode === 'dry_run'
+            ? { cls: 'running', label: 'Simulated' }
+            : { cls: 'failed', label: 'Unavailable' };
 
-  const liveLabel =
-    ui.liveStatus === 'connected'
-      ? 'Connected (SSE)'
-      : ui.liveStatus === 'reconnecting'
-        ? 'Reconnecting…'
-        : ui.liveStatus === 'offline'
-          ? 'Offline'
-          : 'Connecting…';
+  const summaryParts = [];
+  if (rt.mode === 'cli') {
+    if (rt.agyVersion) summaryParts.push(`v${rt.agyVersion}`);
+    summaryParts.push(
+      `${activeWorkers}${maxWorkers ? `/${maxWorkers}` : ''} workers${busyWorkers > 0 ? ` (${busyWorkers} busy)` : ''}`
+    );
+  } else if (rt.mode === 'sidecar') {
+    summaryParts.push('Desktop sidecar');
+  } else if (rt.mode === 'dry_run') {
+    summaryParts.push('Local test simulator');
+  } else if (rt.agyError) {
+    summaryParts.push(rt.agyError);
+  }
+  if (typeof rt.uptimeSeconds === 'number') {
+    summaryParts.push(`up ${formatRuntimeUptime(rt.uptimeSeconds)}`);
+  }
+  const summaryLine = summaryParts.join(' · ') || 'No active backend';
 
-  const workerSummary =
-    rt.mode === 'cli'
-      ? `${activeWorkers} active${activeWorkers > 0 ? ` (${busyWorkers} busy, ${idleWorkers} idle)` : ''}${maxWorkers ? ` · max ${maxWorkers}` : ''}`
-      : '';
+  const authSummary =
+    rt.agyAuthState === 'signed_in'
+      ? rt.agyAuthDetail || 'Signed in'
+      : rt.agyAuthState === 'signed_out'
+        ? 'Not signed in'
+        : '';
 
+  const needsAttention = !isReady || (rt.mode === 'cli' && !rt.pluginInstalled);
   const backendSteps = Array.isArray(rt.recoverySteps) ? rt.recoverySteps : [];
-  const recoverySteps = backendSteps.length
-    ? backendSteps.map((s) => ({
-        title: s.title || 'Action needed',
-        desc: s.detail || s.desc || '',
-        cmd: s.command || s.cmd || ''
-      }))
+  const recoverySteps = needsAttention
+    ? backendSteps.length
+      ? backendSteps.map((s) => ({
+          title: s.title || 'Action needed',
+          desc: s.detail || s.desc || '',
+          cmd: s.command || s.cmd || ''
+        }))
+      : []
     : [];
-  if (!recoverySteps.length) {
+  if (needsAttention && !recoverySteps.length) {
     if (rt.mode === 'unavailable' && !rt.agyAvailable) {
       recoverySteps.push({
-        title: 'Install or locate the Antigravity CLI',
+        title: 'Install or locate Antigravity CLI',
         desc: rt.agyError || "Studio could not find 'agy' on PATH and is not running inside Antigravity App.",
         cmd: 'gravitybot doctor'
       });
     } else if (authSignedOut) {
       recoverySteps.push({
         title: 'Sign in to Antigravity CLI',
-        desc: "Run 'agy' once in your terminal to complete sign-in, or export GEMINI_API_KEY before starting the server.",
-        cmd: 'agy'
+        desc: "Run 'agy login' in your terminal, or set GEMINI_API_KEY before starting the server.",
+        cmd: 'agy login'
       });
     }
     if (rt.mode === 'cli' && !rt.pluginInstalled) {
@@ -797,7 +814,7 @@ function renderRuntimeSettingsSection(rt) {
       });
     }
   }
-  const hints = Array.isArray(rt.hints) ? rt.hints.filter(Boolean) : [];
+  const hints = needsAttention && Array.isArray(rt.hints) ? rt.hints.filter(Boolean) : [];
 
   return `
     <div class="gb-panel-section" id="settingsRuntimeSection">
@@ -805,73 +822,31 @@ function renderRuntimeSettingsSection(rt) {
         <span class="gb-sec-title">Runtime</span>
         <button type="button" class="gb-btn gb-btn-ghost gb-btn-xs ${ui.runtimeRefreshing ? 'is-spinning' : ''}" id="btnRefreshRuntime" ${ui.runtimeRefreshing ? 'disabled' : ''}>
           ${iconSvg('refresh', 11)}
-          <span>${ui.runtimeRefreshing ? 'Checking…' : 'Recheck'}</span>
+          <span>${ui.runtimeRefreshing ? 'Checking…' : 'Re-check'}</span>
         </button>
       </div>
       <div class="gb-nav-group">
         <div class="gb-nav-row">
           <div class="gb-nav-row-meta">
             <span class="gb-nav-row-title">${esc(modeLabel)}</span>
-            <span class="gb-nav-row-sub">${esc(
-              rt.mode === 'cli'
-                ? 'Standalone Node server using agy CLI workers'
-                : rt.mode === 'sidecar'
-                  ? 'Running inside Antigravity Desktop App'
-                  : rt.mode === 'dry_run'
-                    ? 'Dry-run test runtime'
-                    : rt.agyError || 'No active execution backend'
-            )}</span>
+            <span class="gb-nav-row-sub" title="${esc(cliPath || summaryLine)}">${esc(summaryLine)}</span>
           </div>
           <span class="gb-run-pill ${esc(statusPill.cls)}">${esc(statusPill.label)}</span>
         </div>
         ${
-          rt.mode === 'cli' || !rt.agyAvailable
+          rt.mode === 'cli' && (authSummary || !rt.pluginInstalled)
             ? `<div class="gb-nav-row">
-                <span class="gb-nav-row-title">Antigravity CLI</span>
-                <span class="gb-nav-val gb-mono" title="${esc(cliPath || rt.agyError || '')}">${esc(
-                  rt.agyAvailable ? `${rt.agyVersion || 'available'}${cliPath ? ` · ${cliPath}` : ''}` : 'Not found'
+                <span class="gb-nav-row-title">${authSummary ? 'Account' : 'Plugin'}</span>
+                <span class="gb-nav-val" title="${esc(authSummary || '')}">${esc(
+                  authSummary ? `${authSummary}${!rt.pluginInstalled ? ' · Plugin missing' : ''}` : 'Not installed'
                 )}</span>
-              </div>`
-            : ''
-        }
-        ${
-          rt.mode === 'cli' && authLabel
-            ? `<div class="gb-nav-row">
-                <span class="gb-nav-row-title">CLI sign-in</span>
-                <span class="gb-nav-val" title="${esc(rt.agyAuthDetail || '')}">${esc(
-                  rt.agyAuthDetail ? `${authLabel} · ${rt.agyAuthDetail}` : authLabel
-                )}</span>
-              </div>`
-            : ''
-        }
-        ${
-          rt.mode === 'cli'
-            ? `<div class="gb-nav-row">
-                <span class="gb-nav-row-title">CLI workers</span>
-                <span class="gb-nav-val">${esc(workerSummary)}</span>
-              </div>`
-            : ''
-        }
-        <div class="gb-nav-row">
-          <span class="gb-nav-row-title">GravityBot plugin</span>
-          <span class="gb-nav-val">${rt.pluginInstalled ? 'Installed' : 'Not installed'}</span>
-        </div>
-        <div class="gb-nav-row">
-          <span class="gb-nav-row-title">Live sync</span>
-          <span class="gb-nav-val">${esc(liveLabel)}</span>
-        </div>
-        ${
-          typeof rt.uptimeSeconds === 'number'
-            ? `<div class="gb-nav-row">
-                <span class="gb-nav-row-title">Server uptime</span>
-                <span class="gb-nav-val gb-mono">${esc(formatRuntimeUptime(rt.uptimeSeconds))}</span>
               </div>`
             : ''
         }
       </div>
       ${
         recoverySteps.length || hints.length
-          ? `<div class="gb-runtime-recovery ${isReady ? 'is-tip' : 'is-warn'}">
+          ? `<div class="gb-runtime-recovery is-warn">
               ${recoverySteps
                 .map(
                   (step) => `<div class="gb-runtime-step">

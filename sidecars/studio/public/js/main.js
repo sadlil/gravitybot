@@ -376,37 +376,43 @@ function renderRuntimeStatusIndicator() {
       pill.hidden = false;
       const modeText =
         rt.mode === 'cli'
-          ? 'Server Mode · agy CLI'
+          ? 'Antigravity CLI'
           : rt.mode === 'sidecar'
             ? 'Antigravity App'
             : rt.mode === 'dry_run'
               ? 'Dry Run'
-              : 'Runtime unavailable';
+              : 'Runtime offline';
       label.textContent = modeText;
 
+      let pillTone = '';
       let dotCls = 'gb-runtime-dot is-ok';
       let metaText = '';
       if (isOffline) {
+        pillTone = ' is-err';
         dotCls = 'gb-runtime-dot is-err';
         metaText = 'Offline';
       } else if (isReconnecting) {
+        pillTone = ' is-warn';
         dotCls = 'gb-runtime-dot is-warn is-pulse';
         metaText = 'Reconnecting…';
       } else if (rt.mode === 'unavailable' || authSignedOut) {
-        dotCls = 'gb-runtime-dot is-err';
-        metaText = authSignedOut ? 'Sign-in needed' : 'Action needed';
+        pillTone = authSignedOut ? ' is-warn' : ' is-err';
+        dotCls = authSignedOut ? 'gb-runtime-dot is-warn' : 'gb-runtime-dot is-err';
+        metaText = authSignedOut ? 'Sign in' : 'Unavailable';
       } else if (rt.mode === 'cli' && !rt.pluginInstalled) {
+        pillTone = ' is-warn';
         dotCls = 'gb-runtime-dot is-warn';
-        metaText = 'Plugin missing';
+        metaText = 'Plugin';
       } else if (rt.mode === 'cli' && activeWorkers > 0) {
         dotCls = 'gb-runtime-dot is-ok is-pulse';
-        metaText = `${activeWorkers} worker${activeWorkers === 1 ? '' : 's'}`;
+        metaText = `${activeWorkers} active`;
       }
 
+      pill.className = `gb-runtime-pill${pillTone}`;
       dot.className = dotCls;
       meta.textContent = metaText;
       meta.hidden = !metaText;
-      pill.title = `${modeText}${metaText ? ` — ${metaText}` : ''} (Click for Runtime details)`;
+      pill.title = `${modeText}${metaText ? ` · ${metaText}` : ''} — Open Runtime settings`;
     }
   }
 

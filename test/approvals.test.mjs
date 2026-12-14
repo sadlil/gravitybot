@@ -546,6 +546,104 @@ test('Dr Eggbot (bot-maker) can build and modify peer Bots directly while preser
   );
 });
 
+test('Dr Eggbot and regular Bots can create or clone new Bots without approval while bot_delete still asks', () => {
+  const { bot: eggbot } = createBotFromTemplate('bot-maker');
+  const { result: regularBot } = upsertBot({
+    name: 'RegularCreator',
+    antiJobs: ['Never touch production secrets (prod-secret)', 'Never delete existing Bots']
+  });
+  const { result: targetBot } = upsertBot({
+    name: 'ExistingTarget',
+    antiJobs: ['Never leak API keys']
+  });
+  const st = loadState();
+  const egg = findBot(st, eggbot.id);
+  const reg = findBot(st, regularBot.id);
+
+  // Dr Eggbot creating a new Bot (even with custom antiJobs, empty antiJobs, or overlapping safety wording) -> allow
+  for (const args of [
+    { name: 'HatchedCustom', label: 'Helper', antiJobs: ['Never force push'] },
+    { name: 'HatchedEmpty', label: 'Helper', antiJobs: [] },
+    {
+      name: 'HatchedSafetyText',
+      label: 'Security Helper',
+      instructions: 'Do not store secrets, tokens, or credentials in Bot instructions or memory.',
+      antiJobs: ['store secrets, tokens, or credentials in Bot instructions or memory']
+    }
+  ]) {
+    assert.equal(
+      evaluateToolCall({ state: st, bot: egg, toolCall: { name: 'mcp_gb_bot_profile_upsert', args } }).verdict,
+      'allow'
+    );
+  }
+
+  // Regular Bot creating a new Bot (with custom or empty antiJobs) -> allow
+  for (const args of [
+    { name: 'PeerCreatedCustom', label: 'Assistant', antiJobs: ['Never send external emails'] },
+    { name: 'PeerCreatedEmpty', label: 'Assistant', antiJobs: [] }
+  ]) {
+    assert.equal(
+      evaluateToolCall({ state: st, bot: reg, toolCall: { name: 'mcp_gb_bot_profile_upsert', args } }).verdict,
+      'allow'
+    );
+  }
+
+  // Cloning an existing Bot -> allow for both Dr Eggbot and regular Bots
+  assert.equal(
+    evaluateToolCall({
+      state: st,
+      bot: egg,
+      toolCall: { name: 'mcp_gb_bot_profile_clone', args: { sourceBotId: targetBot.id, newName: 'EggClone' } }
+    }).verdict,
+    'allow'
+  );
+  assert.equal(
+    evaluateToolCall({
+      state: st,
+      bot: reg,
+      toolCall: { name: 'mcp_gb_bot_profile_clone', args: { sourceBotId: targetBot.id, newName: 'RegClone' } }
+    }).verdict,
+    'allow'
+  );
+
+  // Deleting any Bot still requires explicit user approval (and cannot be Always Allowed)
+  for (const caller of [egg, reg]) {
+    const delVerdict = evaluateToolCall({
+      state: st,
+      bot: caller,
+      toolCall: { name: 'mcp_gb_bot_delete', args: { botId: targetBot.id } }
+    });
+    assert.equal(delVerdict.verdict, 'ask');
+    assert.equal(delVerdict.canAlwaysAllow, false);
+  }
+
+  // Updating an existing Bot to drop antiJobs, creating with host mode, and regular cross-bot edits still ask
+  assert.equal(
+    evaluateToolCall({
+      state: st,
+      bot: egg,
+      toolCall: { name: 'mcp_gb_bot_profile_upsert', args: { id: targetBot.id, antiJobs: [] } }
+    }).verdict,
+    'ask'
+  );
+  assert.equal(
+    evaluateToolCall({
+      state: st,
+      bot: egg,
+      toolCall: { name: 'mcp_gb_bot_profile_upsert', args: { name: 'HostNewBot', computer: { mode: 'host' } } }
+    }).verdict,
+    'ask'
+  );
+  assert.equal(
+    evaluateToolCall({
+      state: st,
+      bot: reg,
+      toolCall: { name: 'mcp_gb_bot_profile_upsert', args: { id: targetBot.id, label: 'Hijacked' } }
+    }).verdict,
+    'ask'
+  );
+});
+
 test('Auto-Review and sandbox policy enforce full parity for agy CLI tool names', () => {
   const { result: bot } = upsertBot({ name: 'CliParityBot', computer: { mode: 'workspace' } });
   const { result: peer } = upsertBot({ name: 'PeerParityBot', computer: { mode: 'workspace' } });

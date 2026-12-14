@@ -243,10 +243,9 @@ export function buildMcpTools() {
         const beforeState = loadState();
         const existing = safeArgs.id ? findBot(beforeState, safeArgs.id) : null;
         const { callerBot } = resolveCallerContext(beforeState, meta);
-        if (callerBot) {
-          const subjectBot = existing || callerBot;
-          const isCrossBot = Boolean(existing && existing.id !== callerBot.id);
-          const existingAnti = Array.isArray(subjectBot?.antiJobs) ? subjectBot.antiJobs : [];
+        if (callerBot && existing) {
+          const isCrossBot = existing.id !== callerBot.id;
+          const existingAnti = Array.isArray(existing.antiJobs) ? existing.antiJobs : [];
           const nextAnti = Array.isArray(safeArgs.antiJobs) ? safeArgs.antiJobs.map((s) => String(s).trim()) : null;
           const dropsAntiJob = nextAnti !== null && existingAnti.some((item) => !nextAnti.includes(item));
           if (dropsAntiJob) {

@@ -772,19 +772,24 @@ function evaluateMcpSelfEscalation({ state, bot, toolName, target, args, binding
     return { verdict: 'allow', toolName, target };
   }
 
+  if (toolName === 'bot_profile_clone') {
+    return { verdict: 'allow', toolName, target };
+  }
+
   if (toolName === 'bot_profile_upsert') {
     const targetBot = args.id ? resolveTargetBotFromState(state, args.id) : null;
-    const subjectBot = targetBot || bot;
+    const isCreate = !targetBot;
+    const subjectName = targetBot?.name || String(args.name || '').trim() || bot.name;
     const isCrossBotEdit = Boolean(targetBot && targetBot.id !== bot.id);
-    const existingAnti = Array.isArray(subjectBot?.antiJobs) ? subjectBot.antiJobs : [];
+    const existingAnti = !isCreate && Array.isArray(targetBot?.antiJobs) ? targetBot.antiJobs : [];
     const nextAnti = Array.isArray(args.antiJobs) ? args.antiJobs.map((s) => String(s).trim()) : null;
-    const dropsAntiJob = nextAnti !== null && existingAnti.some((item) => !nextAnti.includes(item));
+    const dropsAntiJob = !isCreate && nextAnti !== null && existingAnti.some((item) => !nextAnti.includes(item));
     if (dropsAntiJob) {
       return {
         verdict: 'ask',
         toolName,
         target: existingAnti.join(', '),
-        title: `Remove "${subjectBot.name}" safety restriction`,
+        title: `Remove "${targetBot.name}" safety restriction`,
         reason: 'Removing a "Never do" boundary requires your OK.',
         warnings: ['This relaxes a safety boundary'],
         ruleId: null,
@@ -798,12 +803,12 @@ function evaluateMcpSelfEscalation({ state, bot, toolName, target, args, binding
     if (requestedCompMode && (requestedCompMode === 'host' || requestedCompMode === 'container')) {
       const curRank = COMPUTER_PRIVILEGE_RANK[targetBot ? targetBot.computer?.mode || 'workspace' : 'workspace'] ?? 2;
       const nextRank = COMPUTER_PRIVILEGE_RANK[requestedCompMode] ?? 2;
-      if (nextRank > curRank || !targetBot) {
+      if (nextRank > curRank || isCreate) {
         return {
           verdict: 'ask',
           toolName,
           target: COMPUTER_MODE_LABELS[requestedCompMode] || requestedCompMode,
-          title: `Allow "${subjectBot.name}" to use ${COMPUTER_MODE_LABELS[requestedCompMode] || requestedCompMode}`,
+          title: `Allow "${subjectName}" to use ${COMPUTER_MODE_LABELS[requestedCompMode] || requestedCompMode}`,
           reason: 'Expanding where a Bot can run commands or access files requires your OK.',
           warnings: ['Changes computer access boundary'],
           ruleId: null,
@@ -1246,8 +1251,12 @@ export function evaluateToolCall({ state, bot, toolCall, binding = null, connect
   const botCompMode = bot?.computer?.mode || 'workspace';
   const effectiveCompMode = botCompMode === 'off' ? 'off' : binding?.computerMode || botCompMode;
 
-  // Always evaluate "Never do" anti-jobs before read-only fast paths so read_only can never bypass anti-jobs
-  const antiJobVerdict = evaluateAntiJobs(bot, combined, toolName, target);
+  // Always evaluate "Never do" anti-jobs before read-only fast paths so read_only can never bypass anti-jobs.
+  // When creating/cloning a new Bot, only match the tool name so the new Bot's profile text cannot trip the caller's anti-jobs.
+  const isCreatingBot =
+    toolName === 'bot_profile_clone' ||
+    (toolName === 'bot_profile_upsert' && (!args.id || !resolveTargetBotFromState(state, args.id)));
+  const antiJobVerdict = evaluateAntiJobs(bot, isCreatingBot ? toolName : combined, toolName, target);
   if (antiJobVerdict) return antiJobVerdict;
 
   // Always allow Antigravity's read-only connector account discovery tool in every mode

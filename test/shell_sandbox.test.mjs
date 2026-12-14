@@ -569,6 +569,60 @@ test('MCP server prioritizes authenticated conversationId, blocks cross-bot comp
     }
   });
   assert.equal(eggHostEsc.result.isError, true, 'Dr Eggbot must still require approval to escalate peer Bot to host');
+
+  // 11. Both Dr Eggbot and a regular Bot with antiJobs can create a new Bot in a background session,
+  //     while bot_delete still requires explicit user approval for both.
+  const eggCreateBot = await dispatch({
+    id: 18,
+    method: 'tools/call',
+    params: {
+      name: 'bot_profile_upsert',
+      arguments: { name: 'EggCreatedBgBot', label: 'Helper', antiJobs: ['Never delete backups'] },
+      _meta: { 'antigravity.google/conversation_id': eggBgConvId }
+    }
+  });
+  assert.ok(!eggCreateBot.result.isError, 'Dr Eggbot should create a new Bot in background session without error');
+
+  const { result: regBotWithAnti } = upsertBot({
+    name: 'RegCreatorWithAnti',
+    antiJobs: ['Never delete prod', 'Never leak secrets']
+  });
+  const regBgConvId = 'conv-reg-creator-bg-sec';
+  bindConversationToBot(regBgConvId, regBotWithAnti.id, {
+    title: '[Bot] RegCreatorWithAnti',
+    trigger: 'chat',
+    background: true
+  });
+  const regCreateBot = await dispatch({
+    id: 19,
+    method: 'tools/call',
+    params: {
+      name: 'bot_profile_upsert',
+      arguments: { name: 'RegCreatedBgBot', label: 'Assistant', antiJobs: ['Never send mail'] },
+      _meta: { 'antigravity.google/conversation_id': regBgConvId }
+    }
+  });
+  assert.ok(
+    !regCreateBot.result.isError,
+    'Regular Bot with antiJobs should create a new Bot in background session without error'
+  );
+
+  for (const [reqId, conv] of [
+    [20, eggBgConvId],
+    [21, regBgConvId]
+  ]) {
+    const delRes = await dispatch({
+      id: reqId,
+      method: 'tools/call',
+      params: {
+        name: 'bot_delete',
+        arguments: { botId: peerForEgg.id },
+        _meta: { 'antigravity.google/conversation_id': conv }
+      }
+    });
+    assert.equal(delRes.result.isError, true, 'bot_delete must still require explicit user approval');
+    assert.match(delRes.result.content[0].text, /explicit user approval/);
+  }
 });
 
 test('mountedDirs validation rejects blocked/non-existent paths, keeps only extra mounts, and extends bwrap/seatbelt/PATH', () => {

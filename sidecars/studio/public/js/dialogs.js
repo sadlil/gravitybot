@@ -717,6 +717,7 @@ function renderRuntimeSettingsSection(rt) {
   const workers = rt.cliWorkers || {};
   const activeWorkers = Number(workers.activeWorkers) || 0;
   const busyWorkers = Number(workers.busyWorkers) || 0;
+  const idleWorkers = Number(workers.idleWorkers) || 0;
   const maxWorkers = Number(workers.maxWorkers) || 0;
   const authSignedOut =
     rt.agyAuthState === 'signed_out' ||
@@ -733,12 +734,12 @@ function renderRuntimeSettingsSection(rt) {
 
   const modeLabel =
     rt.mode === 'sidecar'
-      ? 'Antigravity App'
+      ? 'Antigravity App (Sidecar)'
       : rt.mode === 'cli'
-        ? 'Server Mode (Antigravity CLI)'
+        ? `Server Mode (Antigravity CLI${rt.agyVersion ? ` ${rt.agyVersion}` : ''})`
         : rt.mode === 'dry_run'
-          ? 'Dry Run'
-          : 'Runtime offline';
+          ? 'Dry Run (Simulated)'
+          : 'Unavailable';
 
   const statusPill = isOffline
     ? { cls: 'failed', label: 'Offline' }
@@ -748,38 +749,30 @@ function renderRuntimeSettingsSection(rt) {
         ? { cls: 'succeeded', label: 'Connected' }
         : rt.mode === 'cli'
           ? authSignedOut
-            ? { cls: 'attention', label: 'Sign in needed' }
+            ? { cls: 'attention', label: 'Sign-in needed' }
             : !rt.pluginInstalled
               ? { cls: 'attention', label: 'Plugin missing' }
               : { cls: 'succeeded', label: 'Ready' }
           : rt.mode === 'dry_run'
             ? { cls: 'running', label: 'Simulated' }
-            : { cls: 'failed', label: 'Unavailable' };
+            : { cls: 'failed', label: 'Action needed' };
 
-  const summaryParts = [];
-  if (rt.mode === 'cli') {
-    if (rt.agyVersion) summaryParts.push(`v${rt.agyVersion}`);
-    summaryParts.push(
-      `${activeWorkers}${maxWorkers ? `/${maxWorkers}` : ''} workers${busyWorkers > 0 ? ` (${busyWorkers} busy)` : ''}`
-    );
-  } else if (rt.mode === 'sidecar') {
-    summaryParts.push('Desktop sidecar');
-  } else if (rt.mode === 'dry_run') {
-    summaryParts.push('Local test simulator');
-  } else if (rt.agyError) {
-    summaryParts.push(rt.agyError);
-  }
-  if (typeof rt.uptimeSeconds === 'number') {
-    summaryParts.push(`up ${formatRuntimeUptime(rt.uptimeSeconds)}`);
-  }
-  const summaryLine = summaryParts.join(' · ') || 'No active backend';
+  const liveLabel =
+    ui.liveStatus === 'connected'
+      ? 'Connected (SSE)'
+      : ui.liveStatus === 'reconnecting'
+        ? 'Reconnecting…'
+        : ui.liveStatus === 'offline'
+          ? 'Offline'
+          : 'Connecting…';
 
-  const authSummary =
-    rt.agyAuthState === 'signed_in'
-      ? rt.agyAuthDetail || 'Signed in'
-      : rt.agyAuthState === 'signed_out'
-        ? 'Not signed in'
-        : '';
+  const authLabel =
+    rt.agyAuthState === 'signed_in' ? 'Signed in' : rt.agyAuthState === 'signed_out' ? 'Not signed in' : '';
+
+  const workerSummary =
+    rt.mode === 'cli'
+      ? `${activeWorkers} active${activeWorkers > 0 ? ` (${busyWorkers} busy, ${idleWorkers} idle)` : ''}${maxWorkers ? ` · max ${maxWorkers}` : ''}`
+      : '';
 
   const needsAttention = !isReady || (rt.mode === 'cli' && !rt.pluginInstalled);
   const backendSteps = Array.isArray(rt.recoverySteps) ? rt.recoverySteps : [];
@@ -829,17 +822,59 @@ function renderRuntimeSettingsSection(rt) {
         <div class="gb-nav-row">
           <div class="gb-nav-row-meta">
             <span class="gb-nav-row-title">${esc(modeLabel)}</span>
-            <span class="gb-nav-row-sub" title="${esc(cliPath || summaryLine)}">${esc(summaryLine)}</span>
+            <span class="gb-nav-row-sub">${esc(
+              rt.mode === 'cli'
+                ? 'Standalone server using agy CLI workers'
+                : rt.mode === 'sidecar'
+                  ? 'Running inside Antigravity Desktop App'
+                  : rt.mode === 'dry_run'
+                    ? 'Dry-run test runtime'
+                    : rt.agyError || 'No active execution backend'
+            )}</span>
           </div>
           <span class="gb-run-pill ${esc(statusPill.cls)}">${esc(statusPill.label)}</span>
         </div>
         ${
-          rt.mode === 'cli' && (authSummary || !rt.pluginInstalled)
+          rt.mode === 'cli' || !rt.agyAvailable
             ? `<div class="gb-nav-row">
-                <span class="gb-nav-row-title">${authSummary ? 'Account' : 'Plugin'}</span>
-                <span class="gb-nav-val" title="${esc(authSummary || '')}">${esc(
-                  authSummary ? `${authSummary}${!rt.pluginInstalled ? ' · Plugin missing' : ''}` : 'Not installed'
+                <span class="gb-nav-row-title">Antigravity CLI</span>
+                <span class="gb-nav-val gb-mono" title="${esc(cliPath || rt.agyError || '')}">${esc(
+                  rt.agyAvailable ? `${rt.agyVersion || 'available'}${cliPath ? ` · ${cliPath}` : ''}` : 'Not found'
                 )}</span>
+              </div>`
+            : ''
+        }
+        ${
+          rt.mode === 'cli' && authLabel
+            ? `<div class="gb-nav-row">
+                <span class="gb-nav-row-title">CLI sign-in</span>
+                <span class="gb-nav-val" title="${esc(rt.agyAuthDetail || '')}">${esc(
+                  rt.agyAuthDetail ? `${authLabel} · ${rt.agyAuthDetail}` : authLabel
+                )}</span>
+              </div>`
+            : ''
+        }
+        ${
+          rt.mode === 'cli'
+            ? `<div class="gb-nav-row">
+                <span class="gb-nav-row-title">CLI workers</span>
+                <span class="gb-nav-val">${esc(workerSummary)}</span>
+              </div>`
+            : ''
+        }
+        <div class="gb-nav-row">
+          <span class="gb-nav-row-title">GravityBot plugin</span>
+          <span class="gb-nav-val">${rt.pluginInstalled ? 'Installed' : 'Not installed'}</span>
+        </div>
+        <div class="gb-nav-row">
+          <span class="gb-nav-row-title">Live sync</span>
+          <span class="gb-nav-val">${esc(liveLabel)}</span>
+        </div>
+        ${
+          typeof rt.uptimeSeconds === 'number'
+            ? `<div class="gb-nav-row">
+                <span class="gb-nav-row-title">Server uptime</span>
+                <span class="gb-nav-val gb-mono">${esc(formatRuntimeUptime(rt.uptimeSeconds))}</span>
               </div>`
             : ''
         }

@@ -91,6 +91,11 @@
                 <span>Settings</span>
               </button>
 
+              <button type="button" class="gb-foot-mini-btn gb-runtime-chip" id="btnRuntimeStatus" title="View runtime details" aria-label="Runtime status" hidden>
+                <span class="gb-runtime-dot" id="runtimeStatusDot" aria-hidden="true"></span>
+                <span class="gb-runtime-label" id="runtimeStatusLabel">app</span>
+              </button>
+
               <div class="gb-menu-anchor gb-connectors-anchor">
                 <button
                   type="button"
@@ -112,12 +117,6 @@
                 <div class="gb-popover gb-popover-up gb-connectors-menu" id="connectorsMenu" popover="auto"></div>
               </div>
             </div>
-
-            <button type="button" class="gb-runtime-pill" id="btnRuntimeStatus" title="View runtime &amp; connection status" hidden>
-              <span class="gb-runtime-dot" id="runtimeStatusDot" aria-hidden="true"></span>
-              <span class="gb-runtime-label" id="runtimeStatusLabel">Checking runtime…</span>
-              <span class="gb-runtime-meta" id="runtimeStatusMeta" hidden></span>
-            </button>
           </footer>
         </aside>
 

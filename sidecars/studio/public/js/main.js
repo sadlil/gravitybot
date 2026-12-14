@@ -357,7 +357,6 @@ function renderRuntimeStatusIndicator() {
   const pill = $('btnRuntimeStatus');
   const dot = $('runtimeStatusDot');
   const label = $('runtimeStatusLabel');
-  const meta = $('runtimeStatusMeta');
   const banner = $('gbStatusBanner');
   const bannerDot = $('statusBannerDot');
   const bannerText = $('statusBannerText');
@@ -371,50 +370,53 @@ function renderRuntimeStatusIndicator() {
   const isOffline = ui.liveStatus === 'offline' || pollFailures >= 3;
   const isReconnecting = !isOffline && ui.liveStatus === 'reconnecting';
 
-  if (pill && dot && label && meta) {
+  if (pill && dot && label) {
     if (!rt) {
       pill.hidden = true;
     } else {
       pill.hidden = false;
-      const modeText =
+      const shortTag =
+        rt.mode === 'cli' ? 'cli' : rt.mode === 'sidecar' ? 'app' : rt.mode === 'dry_run' ? 'dry' : 'off';
+      const fullMode =
         rt.mode === 'cli'
-          ? 'Antigravity CLI'
+          ? `Antigravity CLI${rt.agyVersion ? ` v${rt.agyVersion}` : ''}`
           : rt.mode === 'sidecar'
             ? 'Antigravity App'
             : rt.mode === 'dry_run'
               ? 'Dry Run'
-              : 'Runtime offline';
-      label.textContent = modeText;
+              : 'Runtime unavailable';
+      label.textContent = shortTag;
 
-      let pillTone = '';
+      let chipTone = '';
       let dotCls = 'gb-runtime-dot is-ok';
-      let metaText = '';
+      let statusHint = 'Connected';
       if (isOffline) {
-        pillTone = ' is-err';
+        chipTone = ' is-err';
         dotCls = 'gb-runtime-dot is-err';
-        metaText = 'Offline';
+        statusHint = 'Offline';
       } else if (isReconnecting) {
-        pillTone = ' is-warn';
+        chipTone = ' is-warn';
         dotCls = 'gb-runtime-dot is-warn is-pulse';
-        metaText = 'Reconnecting…';
+        statusHint = 'Reconnecting…';
       } else if (rt.mode === 'unavailable' || authSignedOut) {
-        pillTone = authSignedOut ? ' is-warn' : ' is-err';
+        chipTone = authSignedOut ? ' is-warn' : ' is-err';
         dotCls = authSignedOut ? 'gb-runtime-dot is-warn' : 'gb-runtime-dot is-err';
-        metaText = authSignedOut ? 'Sign in' : 'Unavailable';
+        statusHint = authSignedOut ? 'Sign-in needed' : 'Unavailable';
       } else if (rt.mode === 'cli' && !rt.pluginInstalled) {
-        pillTone = ' is-warn';
+        chipTone = ' is-warn';
         dotCls = 'gb-runtime-dot is-warn';
-        metaText = 'Plugin';
+        statusHint = 'Plugin missing';
       } else if (rt.mode === 'cli' && activeWorkers > 0) {
         dotCls = 'gb-runtime-dot is-ok is-pulse';
-        metaText = `${activeWorkers} active`;
+        statusHint = `${activeWorkers} worker${activeWorkers === 1 ? '' : 's'} active`;
+      } else if (rt.mode === 'cli') {
+        statusHint = 'Ready';
       }
 
-      pill.className = `gb-runtime-pill${pillTone}`;
+      pill.className = `gb-foot-mini-btn gb-runtime-chip${chipTone}`;
       dot.className = dotCls;
-      meta.textContent = metaText;
-      meta.hidden = !metaText;
-      pill.title = `${modeText}${metaText ? ` · ${metaText}` : ''} — Open Runtime settings`;
+      pill.title = `${fullMode} · ${statusHint} — Click for Runtime details`;
+      pill.setAttribute('aria-label', `${fullMode}, ${statusHint}`);
     }
   }
 

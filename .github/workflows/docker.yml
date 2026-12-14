@@ -1,0 +1,192 @@
+name: Container Image (Docker / Podman)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'docker/**'
+      - '.dockerignore'
+      - 'bin/**'
+      - 'hooks/**'
+      - 'hooks.json'
+      - 'mcp/**'
+      - 'mcp_config.json'
+      - 'package.json'
+      - 'plugin.json'
+      - 'rules/**'
+      - 'sidecars/**'
+      - 'skills/gravitybot/**'
+      - 'src/**'
+      - 'studio.config.mjs'
+      - '.github/workflows/docker.yml'
+    tags:
+      - 'v*.*.*'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'docker/**'
+      - '.dockerignore'
+      - '.github/workflows/docker.yml'
+  workflow_dispatch:
+    inputs:
+      push:
+        description: 'Push multi-arch image to GHCR'
+        type: boolean
+        default: true
+
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+
+jobs:
+  build-and-test:
+    name: Build & Smoke Test Container
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Read package version
+        id: cfg
+        run: |
+          VERSION="$(node -e 'console.log(JSON.parse(require("node:fs").readFileSync("package.json", "utf8")).version)')"
+          echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build local image for smoke testing
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          load: true
+          tags: gravitybot:smoke-test
+          build-args: |
+            GRAVITYBOT_VERSION=${{ steps.cfg.outputs.version }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Smoke test agy CLI, CDP Chromium, immutability, doctor, healthcheck, and /healthz
+        run: |
+          set -euo pipefail
+          docker images gravitybot:smoke-test --format "Image size: {{.Size}}"
+          docker run --rm gravitybot:smoke-test agy --version
+          docker run --rm gravitybot:smoke-test node --version
+          docker run --rm gravitybot:smoke-test /usr/local/bin/chromium-wrapper --version
+
+          # Verify app, CLI, and browser bundles are immutable to the non-root runtime user
+          if docker run --rm gravitybot:smoke-test sh -c 'touch /opt/gravitybot/.write-test 2>/dev/null || touch /opt/agy/.write-test 2>/dev/null || touch /opt/chromium/.write-test 2>/dev/null'; then
+            echo "Security check failed: /opt/gravitybot, /opt/agy, and /opt/chromium must be read-only" >&2
+            exit 1
+          fi
+
+          DOCTOR_JSON="$(docker run --rm -e GEMINI_API_KEY=smoke-test-placeholder gravitybot:smoke-test doctor --json)"
+          echo "${DOCTOR_JSON}"
+          node -e '
+            const report = JSON.parse(process.argv[1]);
+            if (!report.node?.ok) throw new Error("Node version check failed");
+            if (!report.agy?.available) throw new Error("agy CLI not available in container");
+            if (!report.plugin?.installed) throw new Error("GravityBot plugin not auto-installed");
+            if (!report.computer?.sandbox?.available) throw new Error("bwrap sandbox not available");
+            if (!report.computer?.chromeAvailable) throw new Error("Chromium CDP not available");
+            console.log("Doctor checks passed:", report.agy.version, report.computer.chromePath);
+          ' "${DOCTOR_JSON}"
+
+          # Start hardened container without GRAVITYBOT_TOKEN to verify auto-generated studio.local.json token
+          CONTAINER_ID="$(docker run -d \
+            --cap-drop=ALL \
+            --security-opt=no-new-privileges:true \
+            --shm-size=1g \
+            -p 127.0.0.1:13456:3456 \
+            -e GRAVITYBOT_DRY_RUN=1 \
+            gravitybot:smoke-test)"
+          trap 'docker logs "${CONTAINER_ID}" || true; docker rm -f "${CONTAINER_ID}" >/dev/null 2>&1 || true' EXIT
+
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:13456/healthz | grep -q '"ok":true'; then
+              echo "Health check passed on attempt ${i}"
+              break
+            fi
+            if [ "${i}" -eq 20 ]; then
+              echo "Container failed /healthz check" >&2
+              exit 1
+            fi
+            sleep 1
+          done
+
+          # Verify built-in healthcheck, docker exec commands, and no raw token leakage in logs
+          docker exec "${CONTAINER_ID}" gravitybot healthcheck --json
+          docker exec "${CONTAINER_ID}" gravitybot doctor --json >/dev/null
+          GEN_TOKEN="$(docker exec "${CONTAINER_ID}" gravitybot-entrypoint.sh show-token)"
+          test "${#GEN_TOKEN}" -ge 32
+          if docker logs "${CONTAINER_ID}" 2>&1 | grep -Fq "${GEN_TOKEN}"; then
+            echo "Security check failed: generated token appeared in container logs" >&2
+            exit 1
+          fi
+          echo "All smoke & security checks passed."
+
+  publish:
+    name: Publish Multi-Arch Image to GHCR
+    needs: build-and-test
+    if: >-
+      github.event_name != 'pull_request' &&
+      (github.event_name != 'workflow_dispatch' || inputs.push == true)
+    permissions:
+      contents: read
+      packages: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Read package version
+        id: cfg
+        run: |
+          VERSION="$(node -e 'console.log(JSON.parse(require("node:fs").readFileSync("package.json", "utf8")).version)')"
+          echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract Docker metadata (tags & labels)
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+            type=raw,value=edge,enable=${{ github.ref == 'refs/heads/main' }}
+            type=sha,prefix=sha-
+
+      - name: Build and push multi-arch OCI image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          sbom: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            GRAVITYBOT_VERSION=${{ steps.cfg.outputs.version }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

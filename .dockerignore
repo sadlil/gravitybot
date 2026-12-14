@@ -1,0 +1,40 @@
+# Version control & editor artifacts
+.git
+.gitignore
+.DS_Store
+*.log
+
+# Local secrets & keys (never include in build context)
+.env
+.env.*
+*.pem
+*.key
+studio.local.json
+
+# Local development & test artifacts
+node_modules
+test
+docs
+dist
+data
+agents
+skills/*
+!skills/gravitybot/
+!skills/gravitybot/**
+
+# Only include container build assets from docker/ so doc/compose edits keep layer cache warm
+docker/*
+!docker/Dockerfile
+!docker/entrypoint.sh
+!docker/chromium-wrapper.sh
+
+# Repo meta files not needed at runtime
+.github
+CHANGELOG.md
+CONTRIBUTING.md
+SECURITY.md
+eslint.config.mjs
+.prettierrc.json
+.prettierignore
+.npmrc
+package-lock.json

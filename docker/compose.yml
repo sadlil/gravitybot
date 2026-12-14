@@ -1,0 +1,58 @@
+# Works with both `docker compose` and `podman compose`.
+# Usage (from repo root):
+#   cp docker/.env.example docker/.env
+#   docker compose --env-file docker/.env -f docker/compose.yml up -d
+#   # or with Podman:
+#   podman compose --env-file docker/.env -f docker/compose.yml up -d
+
+services:
+  gravitybot:
+    image: ${GRAVITYBOT_IMAGE:-ghcr.io/sadlil/gravitybot:latest}
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      args:
+        INSTALL_GIT: ${INSTALL_GIT:-false}
+    container_name: gravitybot
+    restart: unless-stopped
+    # Note: tini is already baked into the image ENTRYPOINT (no `init: true` needed).
+    shm_size: 1gb
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+      # Uncomment below to allow nested bubblewrap (`bwrap`) sandboxes inside the container
+      # for Bot Computer shell execution (`bot_computer_exec`):
+      # - seccomp=unconfined
+      # - systempaths=unconfined   # Docker (Podman equivalent: unmask=/proc/*)
+      # - apparmor=unconfined      # Needed on Ubuntu hosts with AppArmor userns restrictions
+    ports:
+      - "${GRAVITYBOT_BIND_IP:-127.0.0.1}:${GRAVITYBOT_PORT:-3456}:${GRAVITYBOT_PORT:-3456}"
+    environment:
+      GRAVITYBOT_HOST: 0.0.0.0
+      GRAVITYBOT_PORT: ${GRAVITYBOT_PORT:-3456}
+      GRAVITYBOT_RUNTIME: cli
+      GRAVITYBOT_DATA_DIR: /data
+      # Optional (>=32 chars). If left empty, the entrypoint generates and persists
+      # a token in /data/studio.local.json (mode 0600); read it via:
+      #   docker exec gravitybot gravitybot-entrypoint.sh show-token
+      # Or mount a secret file and set GRAVITYBOT_TOKEN_FILE=/run/secrets/gravitybot_token.
+      GRAVITYBOT_TOKEN: ${GRAVITYBOT_TOKEN:-}
+      # Optional: instant headless auth with a Gemini API key (or GEMINI_API_KEY_FILE).
+      # Leave empty to authenticate via `docker exec -it gravitybot agy login`.
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      # Optional: set when serving behind Caddy / Nginx / Traefik / Tailscale Serve.
+      GRAVITYBOT_ALLOWED_ORIGINS: ${GRAVITYBOT_ALLOWED_ORIGINS:-}
+      # Optional: CLI worker pool tuning.
+      GRAVITYBOT_CLI_MAX_WORKERS: ${GRAVITYBOT_CLI_MAX_WORKERS:-6}
+      GRAVITYBOT_CLI_IDLE_MS: ${GRAVITYBOT_CLI_IDLE_MS:-600000}
+      GRAVITYBOT_CLI_MODE: ${GRAVITYBOT_CLI_MODE:-auto}
+      # Optional: timezone for scheduled routines (e.g. America/Los_Angeles).
+      TZ: ${TZ:-UTC}
+    volumes:
+      - gravitybot-data:/data
+      - gravitybot-gemini:/home/gravitybot/.gemini
+
+volumes:
+  gravitybot-data:
+  gravitybot-gemini:

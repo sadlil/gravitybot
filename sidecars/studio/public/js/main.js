@@ -75,7 +75,9 @@ const ui = {
   runtimeBannerDismissed: false,
   connectorAuthHint: '',
   compFilesError: '',
-  showAllCompFiles: false
+  showAllCompFiles: false,
+  compMountOpen: false,
+  compMountBotId: null
 };
 
 const mediaDark = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
@@ -1864,6 +1866,19 @@ function bindEvents() {
       }
       return;
     }
+    if (t.closest('#btnToggleCompMount')) {
+      const b = activeBot();
+      if (b) {
+        const opening = !(ui.compMountOpen && ui.compMountBotId === b.id);
+        ui.compMountOpen = opening;
+        ui.compMountBotId = opening ? b.id : null;
+        renderDrawer(true);
+        if (opening) {
+          requestAnimationFrame(() => $('compMountPathInput')?.focus());
+        }
+      }
+      return;
+    }
     const rmMountPath = t.closest('[data-rm-mount-path]');
     if (rmMountPath) {
       const b = activeBot();
@@ -2731,6 +2746,8 @@ function bindEvents() {
         api('/api/computer/configure', { botId: b.id, mountedDirs: nextMounts })
           .then(() => {
             if ($('compMountPathInput')) $('compMountPathInput').value = '';
+            ui.compMountOpen = false;
+            ui.compMountBotId = null;
             renderDrawer(true);
             showToast('Mounted folder');
           })

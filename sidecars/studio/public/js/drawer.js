@@ -308,6 +308,7 @@ function renderDrawerComputerTab(bot, cur, comp, { isAdvanced }) {
   const recentCmds = (comp.recentCommands || []).slice(-5).reverse();
   const visitedUrls = (comp.visitedOrigins || []).slice(-5).reverse();
   const mountedDirs = Array.isArray(comp.mountedDirs) ? comp.mountedDirs : [];
+  const mountOpen = Boolean(ui.compMountOpen && ui.compMountBotId === bot.id);
 
   const normalizedChoice = comp.mode === 'off' ? 'off' : 'workspace';
 
@@ -375,8 +376,30 @@ function renderDrawerComputerTab(bot, cur, comp, { isAdvanced }) {
       comp.mode !== 'off'
         ? `<div class="gb-panel-section">
             <div class="gb-panel-section-head">
-              <span class="gb-sec-title">Mount directories${mountedDirs.length ? ` (${mountedDirs.length})` : ''}</span>
+              <span class="gb-sec-title">Mounted folders${mountedDirs.length ? ` (${mountedDirs.length})` : ''}</span>
+              <button type="button" class="gb-btn gb-btn-ghost gb-btn-xs" id="btnToggleCompMount" aria-expanded="${mountOpen}">${mountOpen ? 'Close' : '+ Mount'}</button>
             </div>
+            ${
+              mountOpen
+                ? `<form id="formCompMountDir" class="gb-mount-card">
+                    <label for="compMountPathInput" class="visually-hidden">Folder path to mount</label>
+                    <input type="text" id="compMountPathInput" class="gb-input gb-mono gb-mount-input" placeholder="/path/to/folder" autocomplete="off" required />
+                    <div class="gb-mount-actions-row">
+                      <div class="gb-comp-seg-group gb-mount-seg" role="radiogroup" aria-label="Mount access">
+                        <label class="gb-comp-seg-opt" for="mountAccessRw" title="Read-write access">
+                          <input type="radio" id="mountAccessRw" name="compMountAccess" value="rw" checked />
+                          <span>RW</span>
+                        </label>
+                        <label class="gb-comp-seg-opt" for="mountAccessRo" title="Read-only access">
+                          <input type="radio" id="mountAccessRo" name="compMountAccess" value="ro" />
+                          <span>RO</span>
+                        </label>
+                      </div>
+                      <button type="submit" class="gb-btn gb-btn-primary gb-btn-xs">Mount</button>
+                    </div>
+                  </form>`
+                : ''
+            }
             ${
               mountedDirs.length
                 ? `<div class="gb-list-stack">
@@ -401,25 +424,8 @@ function renderDrawerComputerTab(bot, cur, comp, { isAdvanced }) {
                       })
                       .join('')}
                   </div>`
-                : `<p class="gb-muted-copy">Mount extra local folders into ${esc(bot.name)}'s sandbox.</p>`
+                : ''
             }
-            <form id="formCompMountDir" class="gb-mount-card">
-              <label for="compMountPathInput" class="visually-hidden">Folder path to mount</label>
-              <input type="text" id="compMountPathInput" class="gb-input gb-mono gb-mount-input" placeholder="/path/to/folder" autocomplete="off" required />
-              <div class="gb-mount-actions-row">
-                <div class="gb-comp-seg-group gb-mount-seg" role="radiogroup" aria-label="Mount access">
-                  <label class="gb-comp-seg-opt" for="mountAccessRw">
-                    <input type="radio" id="mountAccessRw" name="compMountAccess" value="rw" checked />
-                    <span>Read-write</span>
-                  </label>
-                  <label class="gb-comp-seg-opt" for="mountAccessRo">
-                    <input type="radio" id="mountAccessRo" name="compMountAccess" value="ro" />
-                    <span>Read-only</span>
-                  </label>
-                </div>
-                <button type="submit" class="gb-btn gb-btn-primary gb-btn-sm">Mount</button>
-              </div>
-            </form>
           </div>`
         : ''
     }

@@ -3459,15 +3459,15 @@ body.is-standalone-computer .gb-cwin-card {
   flex-direction: column;
   gap: 7px;
   padding: 8px;
-  border-radius: 12px;
+  border-radius: 10px;
   border: 1px solid var(--border-subtle);
   background: var(--bg-card);
 }
 .gb-mount-card .gb-mount-input {
   width: 100%;
-  padding: 7px 10px;
-  font-size: 12.5px;
-  border-radius: 8px;
+  padding: 6px 9px;
+  font-size: 12px;
+  border-radius: 7px;
 }
 .gb-mount-actions-row {
   display: flex;
@@ -3476,8 +3476,14 @@ body.is-standalone-computer .gb-cwin-card {
   gap: 8px;
 }
 .gb-mount-seg {
-  flex: 1;
-  min-width: 0;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+}
+.gb-mount-seg .gb-comp-seg-opt {
+  height: 24px;
+  padding: 0 10px;
+  font-size: 11px;
+  font-weight: 600;
 }
 .gb-mount-item {
   align-items: center;

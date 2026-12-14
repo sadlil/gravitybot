@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// GravityBot CLI (`serve`, `doctor`, `install`, `uninstall`, `sync-agents`, `status`, `run-routine`).
+// GravityBot CLI (`serve`, `healthcheck`, `doctor`, `install`, `uninstall`, `sync-agents`, `status`, `run-routine`).
 
 import { spawn } from 'node:child_process';
 import { accessSync, constants as fsConstants, existsSync, lstatSync, readFileSync } from 'node:fs';
@@ -308,6 +308,9 @@ Commands:
       Start GravityBot Studio in standalone Server mode (headless / VM friendly).
       Defaults to 127.0.0.1:3456 and uses Antigravity CLI ('agy') when the Desktop App is absent.
 
+  healthcheck [--port=<port>] [--host=<host>] [--tls] [--timeout=<ms>] [--json] [--quiet]
+      Probe GET /healthz on a running GravityBot Studio server and exit 0 when healthy (1 otherwise).
+
   doctor [--json] [--strict] [--data-dir=<dir>] [--config-dir=<dir>]
       Check Node.js, agy CLI, sign-in/auth state, plugin installation, data dir, and Server Mode readiness.
 
@@ -351,6 +354,33 @@ Options:
 
 if (cmd === 'help' || cmd === '--help' || cmd === '-h') {
   printHelp();
+} else if (cmd === 'healthcheck' || cmd === 'health') {
+  const { checkStudioHealth } = await import('../src/studio/healthcheck.mjs');
+  const hostArg = readFlagValue('--host');
+  const portArg = readFlagValue('--port');
+  const timeoutArg = readFlagValue('--timeout');
+  const tlsFlag = args.includes('--tls') || args.includes('--https') ? true : args.includes('--http') ? false : null;
+  const jsonOut = args.includes('--json');
+  const quiet = args.includes('--quiet') || args.includes('-q');
+  const result = await checkStudioHealth({
+    host: hostArg,
+    port: portArg,
+    tls: tlsFlag,
+    timeoutMs: timeoutArg
+  });
+  if (jsonOut) {
+    console.log(JSON.stringify(result, null, 2));
+  } else if (!quiet) {
+    if (result.ok) {
+      const mode = result.payload?.mode || 'unknown';
+      console.log(`[gravitybot] Healthy (${result.url}, mode=${mode}, ${result.latencyMs}ms)`);
+    } else {
+      console.error(`[gravitybot] Unhealthy (${result.url}): ${result.error || 'health check failed'}`);
+    }
+  }
+  if (!result.ok) {
+    process.exit(1);
+  }
 } else if (cmd === 'doctor') {
   const configDir = readFlagValue('--config-dir');
   const jsonOut = args.includes('--json');

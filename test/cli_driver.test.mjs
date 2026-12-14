@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
@@ -893,3 +893,77 @@ test('gravitybot doctor reports readiness & cleans stale runtime, and serve prin
   }
 });
 
+test('gravitybot healthcheck probes running server, handles wildcard host, and exits 1 when stopped', async () => {
+  const { checkStudioHealth, resolveHealthcheckTarget } = await import('../src/studio/healthcheck.mjs');
+
+  // Wildcard host resolves to loopback and TLS auto-detects from cert + key
+  const target = resolveHealthcheckTarget({
+    env: {
+      GRAVITYBOT_HOST: '0.0.0.0',
+      GRAVITYBOT_PORT: '4567',
+      GRAVITYBOT_TLS_CERT: '/tmp/cert.pem',
+      GRAVITYBOT_TLS_KEY: '/tmp/key.pem'
+    }
+  });
+  assert.equal(target.host, '127.0.0.1');
+  assert.equal(target.port, 4567);
+  assert.equal(target.tls, true);
+  assert.equal(target.url, 'https://127.0.0.1:4567/healthz');
+
+  const dataDir = join(env.root, 'healthcheck-data');
+  mkdirSync(dataDir, { recursive: true });
+  const prevDataDir = process.env.GRAVITYBOT_DATA_DIR;
+  const savedDryRun = process.env.GRAVITYBOT_DRY_RUN;
+  process.env.GRAVITYBOT_DATA_DIR = dataDir;
+  process.env.GRAVITYBOT_DRY_RUN = '1';
+
+  const studio = createStudioServer({ port: 0, host: '127.0.0.1', serverMode: true });
+  const info = await studio.start();
+  const cliPath = join(process.cwd(), 'bin', 'gravitybot.mjs');
+  try {
+    const okRes = await checkStudioHealth({ host: '0.0.0.0', port: info.port });
+    assert.equal(okRes.ok, true);
+    assert.equal(okRes.statusCode, 200);
+    assert.equal(okRes.payload?.ok, true);
+
+    const cliOut = await new Promise((resolvePromise, rejectPromise) => {
+      execFile(
+        process.execPath,
+        [cliPath, 'healthcheck', `--port=${info.port}`, '--json'],
+        {
+          env: { ...process.env, GRAVITYBOT_DATA_DIR: dataDir },
+          encoding: 'utf-8',
+          timeout: 8000
+        },
+        (err, stdout) => {
+          if (err) rejectPromise(err);
+          else resolvePromise(stdout);
+        }
+      );
+    });
+    const cliJson = JSON.parse(cliOut);
+    assert.equal(cliJson.ok, true);
+    assert.equal(cliJson.payload?.ok, true);
+  } finally {
+    await studio.stop();
+  }
+
+  // After stopping the server, healthcheck must fail and exit 1
+  let exitCode = 0;
+  try {
+    execFileSync(process.execPath, [cliPath, 'healthcheck', `--port=${info.port}`, '--timeout=500', '--quiet'], {
+      env: { ...process.env, GRAVITYBOT_DATA_DIR: dataDir },
+      encoding: 'utf-8',
+      timeout: 8000
+    });
+  } catch (err) {
+    exitCode = err.status;
+  }
+  assert.equal(exitCode, 1);
+
+  if (prevDataDir === undefined) delete process.env.GRAVITYBOT_DATA_DIR;
+  else process.env.GRAVITYBOT_DATA_DIR = prevDataDir;
+  if (savedDryRun === undefined) delete process.env.GRAVITYBOT_DRY_RUN;
+  else process.env.GRAVITYBOT_DRY_RUN = savedDryRun;
+  rmSync(dataDir, { recursive: true, force: true });
+});

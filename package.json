@@ -42,6 +42,7 @@
   },
   "scripts": {
     "serve": "node bin/gravitybot.mjs serve",
+    "healthcheck": "node bin/gravitybot.mjs healthcheck",
     "install-plugin": "node bin/gravitybot.mjs install",
     "uninstall-plugin": "node bin/gravitybot.mjs uninstall",
     "validate": "agy plugin validate --strict .",

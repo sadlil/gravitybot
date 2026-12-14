@@ -69,7 +69,7 @@ Rotate a routine's key anytime in Studio (**Rotate**) or via `POST /api/routines
 
 All Studio routes require `X-Sidecar-Token: <token>` or `Authorization: Bearer <token>` (`GET` endpoints also accept `?token=<token>` or the listener-scoped `HttpOnly` session cookie):
 
-- **Health, State, Sync & Models:** `GET /healthz` (unauthenticated health & runtime probe), `GET /api/runtime` (supports `?refresh=1`), `GET /api/version`, `GET /api/bootstrap`, `GET /api/events` (SSE), `GET /api/models`
+- **Health, State, Sync & Models:** `GET /healthz` (unauthenticated health & runtime probe; also probed via `node bin/gravitybot.mjs healthcheck`), `GET /api/runtime` (supports `?refresh=1`), `GET /api/version`, `GET /api/bootstrap`, `GET /api/events` (SSE), `GET /api/models`
 - **File & HTML Mockup Previews:** `GET /api/artifact-info`, `GET /api/artifact-embed`
 - **Chat, Topics & Questions:** `POST /api/chat/send`, `POST /api/chat/stop`, `POST /api/messages/react`, `POST /api/messages/delete`, `POST /api/messages/clear`, `POST /api/threads/mark-read`, `POST /api/threads/mark-unread`, `POST /api/threads/reorder`, `POST /api/subthreads/create`, `POST /api/subthreads/rename`, `POST /api/subthreads/delete`, `POST /api/subthreads/delegate`, `POST /api/questions/ask`, `POST /api/questions/answer`
 - **Bot Computer, Browser & Takeovers:** `GET /computer`, `POST /api/computer/browser`, `GET /api/computer/live-frame`, `POST /api/computer/configure`, `POST /api/computer/thread-override`, `GET /api/computer/files`, `GET /api/computer/read`, `POST /api/computer/write`, `POST /api/computer/delete`, `POST /api/computer/copy`, `POST /api/computer/stage-browser`, `GET /api/computer/download`, `POST /api/computer/capture-screen`, `POST /api/takeovers/resolve`

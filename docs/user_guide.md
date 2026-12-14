@@ -255,17 +255,29 @@ GravityBot can open a secondary LAN listener alongside Antigravity's local loopb
 
 ---
 
-## 12. Headless Server Mode (No Desktop App / VM)
+## 12. Headless Server Mode (Docker, Podman & Standalone)
 
-Want to run GravityBot continuously on a Linux VM or without opening the Antigravity Desktop App?
+Want to run GravityBot continuously on a server or without opening the Antigravity Desktop App? Run the all-in-one container with Docker or Podman (bundling Node.js, `agy`, headless Chromium CDP, and `bwrap`):
+
+```bash
+$ docker run -d --name gravitybot --shm-size=1g \
+    --cap-drop=ALL --security-opt=no-new-privileges:true \
+    -p 127.0.0.1:3456:3456 \
+    -v gravitybot-data:/data \
+    -v gravitybot-gemini:/home/gravitybot/.gemini \
+    ghcr.io/sadlil/gravitybot:latest
+$ docker exec -it gravitybot agy login
+```
+
+Or run directly on a host with Node.js + `agy` installed:
 
 ```bash
 $ node bin/gravitybot.mjs serve --install --port=3456
 ```
 
 - When the **Antigravity Desktop App** is open, GravityBot uses **App Mode (`sidecar`)** automatically.
-- When running standalone without the Desktop App, **Server Mode (`cli`)** executes Bots directly through the Antigravity CLI (`agy`) while serving the exact same Studio UI, REST/SSE API, Routine Scheduler, Webhooks, Auto-Review approvals, OS sandboxes, and Chrome CDP browser.
-- See the **[Server Mode Guide](server_mode.md)** for remote binding (`--host 0.0.0.0 --token ...`), HTTPS (`--tls-cert`/`--tls-key`), and `systemd` service setup.
+- When running in Docker/Podman or standalone without the Desktop App, **Server Mode (`cli`)** executes Bots directly through the Antigravity CLI (`agy`) while serving the exact same Studio UI, REST/SSE API, Routine Scheduler, Webhooks, Auto-Review approvals, OS sandboxes, and Chrome CDP browser.
+- See the **[Server Mode Guide](server_mode.md)** for Compose setup, `gravitybot healthcheck`, remote binding (`--host 0.0.0.0 --token ...`), and HTTPS/reverse-proxy configuration.
 
 ---
 

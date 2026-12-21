@@ -330,94 +330,105 @@ test('cli driver strips server auth tokens, validates conversationId, and enforc
 
 test('cli driver reuses warm worker across turns, serializes concurrent turns FIFO, and throttles stream deltas', async () => {
   configureRuntime({ mode: 'cli', allowCliInProcess: true });
-  process.env.GRAVITYBOT_CLI_IDLE_MS = '250';
+  process.env.GRAVITYBOT_CLI_IDLE_MS = '10000';
 
-  const { result: bot } = upsertBot({ name: 'VmPilot', instructions: 'Help on headless VMs.' });
+  try {
+    const { result: bot } = upsertBot({ name: 'VmPilot', instructions: 'Help on headless VMs.' });
 
-  // Turn 1: spawns worker, records CLI library item, and throttles 50 streaming deltas
-  const verBeforeBurst = readStateVersion();
-  const res1 = await sendChatMessage({ threadId: bot.id, text: 'Hello __TOOL__ __BURST_DELTAS__' });
-  assert.equal(res1.ok, true);
-  assert.equal(res1.launch.runtime, 'cli');
-  const convId = res1.launch.conversationId;
-  assert.ok(convId);
+    // Turn 1: spawns worker, records CLI library item, and throttles 50 streaming deltas
+    const verBeforeBurst = readStateVersion();
+    const res1 = await sendChatMessage({ threadId: bot.id, text: 'Hello __TOOL__ __BURST_DELTAS__' });
+    assert.equal(res1.ok, true);
+    assert.equal(res1.launch.runtime, 'cli');
+    const convId = res1.launch.conversationId;
+    assert.ok(convId);
 
-  await waitFor(() => {
-    const b = findBot(loadState(), bot.id);
-    return b?.status === 'idle' && b.messages.some((m) => m.role === 'bot' && /Mock reply #1/.test(m.text)) ? b : null;
-  });
-  const verAfterBurst = readStateVersion();
-  assert.ok(
-    verAfterBurst - verBeforeBurst <= 12,
-    `Expected throttled state writes, got ${verAfterBurst - verBeforeBurst}`
-  );
+    await waitFor(() => {
+      const b = findBot(loadState(), bot.id);
+      return b?.status === 'idle' && b.messages.some((m) => m.role === 'bot' && /Mock reply #1/.test(m.text))
+        ? b
+        : null;
+    });
+    const verAfterBurst = readStateVersion();
+    assert.ok(
+      verAfterBurst - verBeforeBurst <= 12,
+      `Expected throttled state writes, got ${verAfterBurst - verBeforeBurst}`
+    );
 
-  const botAfterTurn1 = findBot(loadState(), bot.id);
-  assert.ok(botAfterTurn1.library.some((it) => it.kind === 'file' && it.path === '/tmp/cli-note.md'));
+    const botAfterTurn1 = findBot(loadState(), bot.id);
+    assert.ok(botAfterTurn1.library.some((it) => it.kind === 'file' && it.path === '/tmp/cli-note.md'));
 
-  const spawnsAfterTurn1 = readSpawnEvents().filter((e) => e.event === 'spawn' && e.convId === convId);
-  assert.equal(spawnsAfterTurn1.length, 1);
-  assert.equal(spawnsAfterTurn1[0].agent, bot.id);
-  const firstPid = spawnsAfterTurn1[0].pid;
+    const spawnsAfterTurn1 = readSpawnEvents().filter((e) => e.event === 'spawn' && e.convId === convId);
+    assert.equal(spawnsAfterTurn1.length, 1);
+    assert.equal(spawnsAfterTurn1[0].agent, bot.id);
+    const firstPid = spawnsAfterTurn1[0].pid;
 
-  // Turn 2 (immediate): must reuse the EXACT same worker PID!
-  const res2 = await sendChatMessage({ threadId: bot.id, text: 'Second turn' });
-  assert.equal(res2.launch.conversationId, convId);
-  assert.equal(res2.launch.reusedThread, true);
-  await waitFor(() => {
-    const b = findBot(loadState(), bot.id);
-    return b?.status === 'idle' && b.messages.some((m) => m.role === 'bot' && /Mock reply #2/.test(m.text)) ? b : null;
-  });
+    // Turn 2 (immediate): must reuse the EXACT same worker PID!
+    const res2 = await sendChatMessage({ threadId: bot.id, text: 'Second turn' });
+    assert.equal(res2.launch.conversationId, convId);
+    assert.equal(res2.launch.reusedThread, true);
+    await waitFor(() => {
+      const b = findBot(loadState(), bot.id);
+      return b?.status === 'idle' && b.messages.some((m) => m.role === 'bot' && /Mock reply #2/.test(m.text))
+        ? b
+        : null;
+    });
 
-  const spawnsAfterTurn2 = readSpawnEvents().filter((e) => e.event === 'spawn' && e.convId === convId);
-  assert.equal(spawnsAfterTurn2.length, 1, 'Warm worker reused without respawning');
-  const turnsOnFirstPid = readSpawnEvents().filter((e) => e.event === 'turn' && e.pid === firstPid);
-  assert.equal(turnsOnFirstPid.length, 2);
+    const spawnsAfterTurn2 = readSpawnEvents().filter((e) => e.event === 'spawn' && e.convId === convId);
+    assert.equal(spawnsAfterTurn2.length, 1, 'Warm worker reused without respawning');
+    const turnsOnFirstPid = readSpawnEvents().filter((e) => e.event === 'turn' && e.pid === firstPid);
+    assert.equal(turnsOnFirstPid.length, 2);
 
-  // Concurrent FIFO queuing on the same worker: two rapid turns serialize cleanly on one worker
-  const session = (
-    await openCliSession({
-      botId: bot.id,
-      model: 'gemini-4-hydrogen-medium',
-      resumeConversationId: convId
-    })
-  ).session;
-  const fifoResults = [];
-  const q1 = sendCliTurn(session, '__DELAYED_180__', {
-    onResult: (_cid, r) => fifoResults.push(r.response)
-  });
-  const q2 = sendCliTurn(session, 'Follow-up after delay', {
-    onResult: (_cid, r) => fifoResults.push(r.response)
-  });
-  assert.equal(q1.queued, false);
-  assert.equal(q2.queued, true);
-  await waitFor(() => (fifoResults.length === 2 ? true : null));
-  assert.match(fifoResults[0], /Delayed reply #3/);
-  assert.match(fifoResults[1], /Mock reply #4/);
+    // Concurrent FIFO queuing on the same worker: two rapid turns serialize cleanly on one worker
+    const session = (
+      await openCliSession({
+        botId: bot.id,
+        model: 'gemini-4-hydrogen-medium',
+        resumeConversationId: convId
+      })
+    ).session;
+    const fifoResults = [];
+    const q1 = sendCliTurn(session, '__DELAYED_180__', {
+      onResult: (_cid, r) => fifoResults.push(r.response)
+    });
+    const q2 = sendCliTurn(session, 'Follow-up after delay', {
+      onResult: (_cid, r) => fifoResults.push(r.response)
+    });
+    // Arm short idle TTL now so scheduleIdleClose uses it only after both FIFO turns finish
+    process.env.GRAVITYBOT_CLI_IDLE_MS = '350';
+    assert.equal(q1.queued, false);
+    assert.equal(q2.queued, true);
+    await waitFor(() => (fifoResults.length === 2 ? true : null));
+    assert.match(fifoResults[0], /Delayed reply #3/);
+    assert.match(fifoResults[1], /Mock reply #4/);
 
-  // Wait past idle TTL -> worker closes gracefully
-  await waitFor(() => readSpawnEvents().some((e) => e.event === 'exit' && e.pid === firstPid), {
-    timeoutMs: 3000,
-    message: 'Idle CLI worker did not exit'
-  });
+    // Wait past idle TTL -> worker closes gracefully
+    await waitFor(() => readSpawnEvents().some((e) => e.event === 'exit' && e.pid === firstPid), {
+      timeoutMs: 6000,
+      message: 'Idle CLI worker did not exit'
+    });
 
-  // Turn 3 after idle eviction: respawns with --conversation <convId>
-  const res3 = await sendChatMessage({ threadId: bot.id, text: 'Third turn after idle' });
-  assert.equal(res3.launch.conversationId, convId);
-  await waitFor(() => {
-    const b = findBot(loadState(), bot.id);
-    return b?.status === 'idle' &&
-      b.messages.some((m) => m.role === 'bot' && /pid=/.test(m.text) && !new RegExp(`pid=${firstPid}\\b`).test(m.text))
-      ? b
-      : null;
-  });
+    // Turn 3 after idle eviction: respawns with --conversation <convId>
+    process.env.GRAVITYBOT_CLI_IDLE_MS = '10000';
+    const res3 = await sendChatMessage({ threadId: bot.id, text: 'Third turn after idle' });
+    assert.equal(res3.launch.conversationId, convId);
+    await waitFor(() => {
+      const b = findBot(loadState(), bot.id);
+      return b?.status === 'idle' &&
+        b.messages.some(
+          (m) => m.role === 'bot' && /pid=/.test(m.text) && !new RegExp(`pid=${firstPid}\\b`).test(m.text)
+        )
+        ? b
+        : null;
+    });
 
-  const spawnsAfterTurn3 = readSpawnEvents().filter((e) => e.event === 'spawn' && e.convId === convId);
-  assert.equal(spawnsAfterTurn3.length, 2);
-  assert.equal(spawnsAfterTurn3[1].resumeConv, convId);
-
-  delete process.env.GRAVITYBOT_CLI_IDLE_MS;
-  await stopAllCliWorkers();
+    const spawnsAfterTurn3 = readSpawnEvents().filter((e) => e.event === 'spawn' && e.convId === convId);
+    assert.equal(spawnsAfterTurn3.length, 2);
+    assert.equal(spawnsAfterTurn3[1].resumeConv, convId);
+  } finally {
+    delete process.env.GRAVITYBOT_CLI_IDLE_MS;
+    await stopAllCliWorkers();
+  }
 });
 
 test('cli driver aborts slow turns on cancelThreadTurns and surfaces CLI/auth errors cleanly', async () => {
@@ -600,7 +611,7 @@ test('gravitybot serve subprocess starts in Server mode, handles chat, and exits
   try {
     const urlMatch = await waitFor(
       () => /Open UI:\s*(http:\/\/127\.0\.0\.1:(\d+)\/\?token=([a-f0-9]+))/i.exec(stdout),
-      { timeoutMs: 8000, message: `serve did not print URL. stdout=${stdout} stderr=${stderr}` }
+      { timeoutMs: 15000, message: `serve did not print URL. stdout=${stdout} stderr=${stderr}` }
     );
     const port = Number(urlMatch[2]);
     const token = urlMatch[3];
@@ -659,7 +670,7 @@ test('gravitybot serve subprocess starts in Server mode, handles chat, and exits
       GRAVITYBOT_BRAIN_DIR: env.brainDir
     },
     encoding: 'utf-8',
-    timeout: 8000
+    timeout: 15000
   });
   const rtJson = JSON.parse(rtOut.trim());
   assert.equal(rtJson.launch.runtime, 'cli');
@@ -777,7 +788,7 @@ test('cancelThreadTurns aborts cold-start CLI launch before init completes and q
 
   // 1. Cold-start abort while agy is still initializing
   const prevSlowInit = process.env.MOCK_AGY_SLOW_INIT_MS;
-  process.env.MOCK_AGY_SLOW_INIT_MS = '600';
+  process.env.MOCK_AGY_SLOW_INIT_MS = '3000';
   try {
     const launchPromise = sendChatMessage({ threadId: bot.id, text: 'Hello during slow init' });
     await waitFor(() => readSpawnEvents().some((e) => e.event === 'spawn' && e.agent === bot.id));

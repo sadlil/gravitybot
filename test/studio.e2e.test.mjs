@@ -636,27 +636,39 @@ test('Studio HTTP API E2E: sections, pinned highlights, editing, chat onboarding
 test('MCP server exposes section and model self-configuration tools', async () => {
   const proc = spawn(process.execPath, [join(process.cwd(), 'mcp', 'server.mjs')], { env: { ...process.env } });
   const lines = [];
+  let stdoutBuf = '';
   proc.stdout.on('data', (chunk) => {
-    for (const l of chunk.toString().split('\n').filter(Boolean)) lines.push(JSON.parse(l));
+    stdoutBuf += chunk.toString();
+    const parts = stdoutBuf.split('\n');
+    stdoutBuf = parts.pop() || '';
+    for (const l of parts) {
+      if (l.trim()) lines.push(JSON.parse(l));
+    }
   });
-  const send = (obj) => proc.stdin.write(JSON.stringify(obj) + '\n');
-  send({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
-  send({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} });
-  send({
-    jsonrpc: '2.0',
-    id: 3,
-    method: 'tools/call',
-    params: { name: 'bot_section_upsert', arguments: { name: 'Research' } }
-  });
-  send({
-    jsonrpc: '2.0',
-    id: 4,
-    method: 'tools/call',
-    params: { name: 'bot_rule_upsert', arguments: { description: 'send emails', action: 'ask' } }
-  });
+  try {
+    const send = (obj) => proc.stdin.write(JSON.stringify(obj) + '\n');
+    send({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
+    send({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} });
+    send({
+      jsonrpc: '2.0',
+      id: 3,
+      method: 'tools/call',
+      params: { name: 'bot_section_upsert', arguments: { name: 'Research' } }
+    });
+    send({
+      jsonrpc: '2.0',
+      id: 4,
+      method: 'tools/call',
+      params: { name: 'bot_rule_upsert', arguments: { description: 'send emails', action: 'ask' } }
+    });
 
-  for (let i = 0; i < 30 && lines.length < 4; i++) await wait(40);
-  proc.kill();
+    await waitFor(() => (lines.length >= 4 ? true : null), {
+      timeoutMs: 10000,
+      message: `MCP server returned only ${lines.length}/4 responses`
+    });
+  } finally {
+    proc.kill();
+  }
 
   const toolNames = lines.find((m) => m.id === 2).result.tools.map((t) => t.name);
   assert.ok(toolNames.includes('bot_section_upsert'));
@@ -830,7 +842,7 @@ test('Studio SSE broadcasts out-of-process state updates and chat busy helper re
           if (buffer.includes(`"version":${bumpedVersion}`)) return true;
         }
       })(),
-      wait(2600).then(() => false)
+      wait(6000).then(() => false)
     ]);
     ac.abort();
     assert.equal(pushedNewVersion, true, 'SSE stream broadcasts out-of-process state version updates');

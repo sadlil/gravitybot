@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="gbf-bg" x1="120" y1="36" x2="392" y2="476" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#111827"/>
+      <stop offset="100%" stop-color="#070A12"/>
+    </linearGradient>
+    <radialGradient id="gbf-glow" cx="256" cy="244" r="196" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3B82F6" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#070A12" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="gbf-rim" x1="84" y1="40" x2="428" y2="472" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#93C5FD" stop-opacity="0.44"/>
+      <stop offset="50%" stop-color="#3B82F6" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#1D4ED8" stop-opacity="0.24"/>
+    </linearGradient>
+    <clipPath id="gbf-sq-clip">
+      <path d="M 127.48 18 L 384.52 18 C 471.39 18 494 40.61 494 127.48 L 494 384.52 C 494 471.39 471.39 494 384.52 494 L 127.48 494 C 40.61 494 18 471.39 18 384.52 L 18 127.48 C 18 40.61 40.61 18 127.48 18 Z"/>
+    </clipPath>
+    <linearGradient id="gbf-star" x1="128" y1="108" x2="384" y2="404" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7DD3FC"/>
+      <stop offset="48%" stop-color="#3B82F6"/>
+      <stop offset="100%" stop-color="#2563EB"/>
+    </linearGradient>
+    <linearGradient id="gbf-star-rim" x1="140" y1="90" x2="372" y2="420" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E0F2FE" stop-opacity="0.72"/>
+      <stop offset="55%" stop-color="#93C5FD" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#1D4ED8" stop-opacity="0.35"/>
+    </linearGradient>
+    <clipPath id="gbf-star-clip">
+      <path d="M 245.41 56.76 A 10.81 10.81 0 0 1 266.59 56.76 C 287.32 158.62 353.38 224.68 455.24 245.41 A 10.81 10.81 0 0 1 455.24 266.59 C 353.38 287.32 287.32 353.38 266.59 455.24 A 10.81 10.81 0 0 1 245.41 455.24 C 224.68 353.38 158.62 287.32 56.76 266.59 A 10.81 10.81 0 0 1 56.76 245.41 C 158.62 224.68 224.68 158.62 245.41 56.76 Z"/>
+    </clipPath>
+    <linearGradient id="gbf-visor" x1="178.91" y1="212.79" x2="333.09" y2="299.21" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#060912"/>
+    </linearGradient>
+    
+  </defs>
+  <path d="M 127.48 18 L 384.52 18 C 471.39 18 494 40.61 494 127.48 L 494 384.52 C 494 471.39 471.39 494 384.52 494 L 127.48 494 C 40.61 494 18 471.39 18 384.52 L 18 127.48 C 18 40.61 40.61 18 127.48 18 Z" fill="url(#gbf-bg)"/>
+  <path d="M 127.48 18 L 384.52 18 C 471.39 18 494 40.61 494 127.48 L 494 384.52 C 494 471.39 471.39 494 384.52 494 L 127.48 494 C 40.61 494 18 471.39 18 384.52 L 18 127.48 C 18 40.61 40.61 18 127.48 18 Z" fill="url(#gbf-glow)"/>
+  <path d="M 127.48 18 L 384.52 18 C 471.39 18 494 40.61 494 127.48 L 494 384.52 C 494 471.39 471.39 494 384.52 494 L 127.48 494 C 40.61 494 18 471.39 18 384.52 L 18 127.48 C 18 40.61 40.61 18 127.48 18 Z" clip-path="url(#gbf-sq-clip)" stroke="url(#gbf-rim)" stroke-width="4"/>
+  <g>
+    <path d="M 245.41 56.76 A 10.81 10.81 0 0 1 266.59 56.76 C 287.32 158.62 353.38 224.68 455.24 245.41 A 10.81 10.81 0 0 1 455.24 266.59 C 353.38 287.32 287.32 353.38 266.59 455.24 A 10.81 10.81 0 0 1 245.41 455.24 C 224.68 353.38 158.62 287.32 56.76 266.59 A 10.81 10.81 0 0 1 56.76 245.41 C 158.62 224.68 224.68 158.62 245.41 56.76 Z" fill="url(#gbf-star)"/>
+    
+    <rect x="178.91" y="212.79" width="154.17" height="86.43" rx="43.21" fill="url(#gbf-visor)" stroke="#BAE6FD" stroke-opacity="0.42" stroke-width="2.34"/>
+    <rect x="213.95" y="234.98" width="23.36" height="42.05" rx="11.68" fill="#FFFFFF"/>
+    <rect x="274.69" y="234.98" width="23.36" height="42.05" rx="11.68" fill="#FFFFFF"/>
+  </g>
+</svg>

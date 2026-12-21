@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    try {
+      var savedScheme = localStorage.getItem('color-scheme');
+      if (savedScheme === 'light' || savedScheme === 'dark') {
+        document.querySelector('meta[name="color-scheme"]').content = savedScheme;
+      }
+    } catch (_) {}
+  </script>
+  <title>GravityBot — Your own team of local AI bots for Google Antigravity</title>
+  <meta name="description" content="The open-source workspace for Google Antigravity: your own team of local AI bots, each with a sandboxed computer.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://sadlil.github.io/gravitybot/">
+  <meta property="og:title" content="GravityBot — Local AI Bots for Google Antigravity">
+  <meta property="og:description" content="The open-source workspace for Google Antigravity: your own team of local AI bots, each with a sandboxed computer.">
+  <meta property="og:image" content="https://sadlil.github.io/gravitybot/social-preview.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="GravityBot — Local AI Bots for Google Antigravity">
+  <meta name="twitter:description" content="The open-source workspace for Google Antigravity: your own team of local AI bots, each with a sandboxed computer.">
+  <meta name="twitter:image" content="https://sadlil.github.io/gravitybot/social-preview.png">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="stylesheet" href="site.css">
+</head>
+<body>
+  <a href="#main" class="skip-link">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="#" class="brand-link" aria-label="GravityBot home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 512 512" fill="none" aria-hidden="true">
+            <defs>
+              <linearGradient id="nav-star" x1="128" y1="108" x2="384" y2="404" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#7DD3FC"/>
+                <stop offset="50%" stop-color="#3B82F6"/>
+                <stop offset="100%" stop-color="#2563EB"/>
+              </linearGradient>
+            </defs>
+            <path d="M 247.36 53.02 A 8.82 8.82 0 0 1 264.64 53.02 C 287.05 163.14 348.86 224.95 458.98 247.36 A 8.82 8.82 0 0 1 458.98 264.64 C 348.86 287.05 287.05 348.86 264.64 458.98 A 8.82 8.82 0 0 1 247.36 458.98 C 224.95 348.86 163.14 287.05 53.02 264.64 A 8.82 8.82 0 0 1 53.02 247.36 C 163.14 224.95 224.95 163.14 247.36 53.02 Z" fill="url(#nav-star)"/>
+            <rect x="185.2" y="217.06" width="141.6" height="77.88" rx="38.94" fill="#060912"/>
+            <rect x="218.54" y="237.71" width="19.47" height="36.58" rx="9.73" fill="#FFFFFF"/>
+            <rect x="274" y="237.71" width="19.47" height="36.58" rx="9.73" fill="#FFFFFF"/>
+          </svg>
+        </span>
+        <span>Gravity<span class="brand-accent">Bot</span></span>
+      </a>
+
+      <nav class="primary-nav" aria-label="Primary">
+        <ul>
+          <li><a href="#why">Why GravityBot</a></li>
+          <li><a href="#install">Quick Start</a></li>
+          <li><a href="#features">Features</a></li>
+          <li><a href="#docs">Docs</a></li>
+          <li><a href="#faq">FAQ</a></li>
+        </ul>
+      </nav>
+
+      <div class="header-actions">
+        <button type="button" id="theme-toggle" class="theme-toggle">
+          <span class="icon-sun">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4"/>
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+            </svg>
+            <span class="visually-hidden">Switch to light theme</span>
+          </span>
+          <span class="icon-moon">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
+            </svg>
+            <span class="visually-hidden">Switch to dark theme</span>
+          </span>
+        </button>
+        <a class="btn btn-primary" href="https://github.com/sadlil/gravitybot">GitHub</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero">
+      <div class="container">
+        <div class="hero-content">
+          <div class="eyebrow">
+            <span class="eyebrow-dot" aria-hidden="true"></span>
+            Open-Source Workspace for Google Antigravity
+          </div>
+          <h1>Your own team of local AI bots, each with a sandboxed computer.</h1>
+          <p class="hero-lead">
+            Every Bot in your sidebar is a persistent teammate with its own role, 3-tier memory,
+            zero-secret Antigravity Connectors, and OS-sandboxed Shell &amp; Chrome CDP browser.
+            Talk to them like contacts. Watch them work. Approve what matters.
+          </p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="#install">Quick Start</a>
+            <a class="btn btn-secondary" href="https://github.com/sadlil/gravitybot/blob/main/docs/user_guide.md">Read the Docs</a>
+            <a class="btn btn-secondary" href="https://github.com/sadlil/gravitybot/blob/main/docs/playbooks/README.md">Starter Playbooks</a>
+          </div>
+          <ul class="trust-row">
+            <li>MIT Licensed</li>
+            <li>Node.js &ge; 22.4</li>
+            <li>0 External Runtime Deps</li>
+            <li>Antigravity 2.0 Plugin + Docker Server Mode</li>
+          </ul>
+        </div>
+
+        <figure class="hero-media">
+          <div class="media-frame">
+            <img
+              src="screenshots/walkthrough.gif"
+              alt="GravityBot Studio walkthrough showing persistent AI teammates, Auto-Review approvals, Model picker, Group Rooms, OS-sandboxed Bot Computers, and Schedules Hub"
+              width="960"
+              height="605"
+              fetchpriority="high"
+            >
+          </div>
+          <figcaption>
+            Live walkthrough of GravityBot Studio: 1:1 &amp; Group Rooms, Auto-Review cards, responsive HTML previews, OS-sandboxed Shell &amp; Chrome CDP browser, and Schedules Hub.
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section id="why" class="section section-alt">
+      <div class="container">
+        <div class="section-head">
+          <h2>Why GravityBot instead of regular Antigravity chats?</h2>
+          <p>
+            One-off chats are great for quick questions. GravityBot turns Antigravity into a calm, local-first multi-agent workspace with real isolation and memory.
+          </p>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <caption>Regular Antigravity chats compared with GravityBot Studio</caption>
+            <thead>
+              <tr>
+                <th scope="col">Capability</th>
+                <th scope="col">Regular Antigravity Chats</th>
+                <th scope="col" class="highlight-col">GravityBot Studio</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Continuity</th>
+                <td>Disposable threads where you re-explain conventions</td>
+                <td class="highlight-col">Persistent named teammates (<code>Atlas</code>, <code>Vera</code>, <code>Sentinel</code>) organized like contacts in collapsible sections</td>
+              </tr>
+              <tr>
+                <th scope="row">Memory &amp; Skills</th>
+                <td>Ad-hoc prompt context per chat</td>
+                <td class="highlight-col"><strong>3-tier memory</strong> (Private, Section, Workspace) with BM25 search, Dream consolidation, reusable <code>/skills</code>, and portable <code>.md</code> Playbooks</td>
+              </tr>
+              <tr>
+                <th scope="row">Multi-Bot Rooms</th>
+                <td>Single assistant per thread</td>
+                <td class="highlight-col"><strong>2–6 Bot Group Rooms</strong> (Everyone, Best match, Lead only, @Mentions) with directional handoff pills</td>
+              </tr>
+              <tr>
+                <th scope="row">Isolation &amp; Guardrails</th>
+                <td>Shared host workspace access</td>
+                <td class="highlight-col">Per-Bot <strong>OS-sandboxed Computers</strong> (macOS Seatbelt / Linux <code>bwrap</code>), blocked host secrets, <code>"Never do"</code> blocks, and inline <strong>Auto-Review</strong> approval cards</td>
+              </tr>
+              <tr>
+                <th scope="row">Browser &amp; Routines</th>
+                <td>Manual prompting</td>
+                <td class="highlight-col"><strong>Schedules Hub</strong>, quiet read-only monitors, Bearer webhooks, and dedicated <strong>Chrome CDP</strong> with <strong>Sign-in / Payment Takeover</strong></td>
+              </tr>
+              <tr>
+                <th scope="row">Credentials</th>
+                <td>Manual setup per external tool</td>
+                <td class="highlight-col"><strong>Zero-secret Antigravity OAuth Connectors</strong> (Gmail, Calendar, Docs, GitHub, Figma) &amp; automatic secret scrubbing</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="install" class="section">
+      <div class="container">
+        <div class="section-head">
+          <h2>Quick Start</h2>
+          <p>
+            Install in seconds inside the <strong>Antigravity 2.0 Desktop App</strong>, or run standalone anywhere with <strong>Docker / Podman</strong>.
+          </p>
+        </div>
+
+        <div class="install-card">
+          <div class="tab-list" role="tablist" aria-label="Install methods">
+            <button type="button" class="tab-btn" role="tab" id="tab-agy" aria-controls="panel-agy" aria-selected="true" tabindex="0">Antigravity CLI (Recommended)</button>
+            <button type="button" class="tab-btn" role="tab" id="tab-docker" aria-controls="panel-docker" aria-selected="false" tabindex="-1">Docker / Podman (Standalone)</button>
+            <button type="button" class="tab-btn" role="tab" id="tab-clone" aria-controls="panel-clone" aria-selected="false" tabindex="-1">No CLI / Local Clone</button>
+          </div>
+
+          <div id="panel-agy" role="tabpanel" aria-labelledby="tab-agy">
+            <div class="code-block">
+              <pre role="region" aria-label="Antigravity CLI install command" tabindex="0"><code id="cmd-agy">agy plugin install https://github.com/sadlil/gravitybot</code></pre>
+              <button type="button" class="copy-btn" data-copy-target="cmd-agy">Copy</button>
+            </div>
+            <p class="install-note">
+              Open <strong>Left Sidebar &rarr; Plugins &rarr; GravityBot</strong> in Antigravity 2.0. No restart required, zero external npm dependencies.
+            </p>
+          </div>
+
+          <div id="panel-docker" role="tabpanel" aria-labelledby="tab-docker" hidden>
+            <div class="code-block">
+              <pre role="region" aria-label="Docker standalone install command" tabindex="0"><code id="cmd-docker">docker run -d --name gravitybot --shm-size=1g \
+  --cap-drop=ALL --security-opt=no-new-privileges:true \
+  -p 127.0.0.1:3456:3456 \
+  -v gravitybot-data:/data \
+  -v gravitybot-gemini:/home/gravitybot/.gemini \
+  ghcr.io/sadlil/gravitybot:latest
+
+docker exec -it gravitybot agy login
+docker exec gravitybot gravitybot-entrypoint.sh show-token</code></pre>
+              <button type="button" class="copy-btn" data-copy-target="cmd-docker">Copy</button>
+            </div>
+            <p class="install-note">
+              Runs full Studio UI, <code>bwrap</code> sandboxes, and headless Chromium CDP at <code>http://127.0.0.1:3456</code> without needing the Desktop App. See the <a href="https://github.com/sadlil/gravitybot/blob/main/docs/server_mode.md">Server Mode Guide</a>.
+            </p>
+          </div>
+
+          <div id="panel-clone" role="tabpanel" aria-labelledby="tab-clone" hidden>
+            <div class="code-block">
+              <pre role="region" aria-label="Git clone install command" tabindex="0"><code id="cmd-clone">git clone https://github.com/sadlil/gravitybot.git ~/.gemini/config/plugins/gravitybot</code></pre>
+              <button type="button" class="copy-btn" data-copy-target="cmd-clone">Copy</button>
+            </div>
+            <p class="install-note">
+              Antigravity 2.0 auto-discovers plugins placed in <code>~/.gemini/config/plugins/gravitybot</code>. For contributor mode or headless Node Server Mode, run <code>node bin/gravitybot.mjs install</code> or <code>node bin/gravitybot.mjs serve --install --open</code>.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="features" class="section section-alt">
+      <div class="container">
+        <div class="section-head">
+          <h2>Built for real daily workflows</h2>
+          <p>Click any screenshot to inspect full-size. Everything runs locally on your machine with zero npm runtime dependencies.</p>
+        </div>
+
+        <div class="feature-grid">
+          <article class="feature-card">
+            <button type="button" class="feature-shot-btn" data-caption="GravityBot Studio workspace with pinned teammates, handoff pills, and inline Auto-Review">
+              <img src="screenshots/hero.png" alt="GravityBot Studio workspace with pinned teammates, handoff pills, and inline Auto-Review card" width="2640" height="1680" loading="lazy">
+            </button>
+            <div class="feature-body">
+              <h3>Persistent Teammates &amp; Sections</h3>
+              <p>Organize specialists like contacts, pin favorites, train Bots in plain chat with 1-click Undo Config Receipts, and switch models per Bot.</p>
+            </div>
+          </article>
+
+          <article class="feature-card">
+            <button type="button" class="feature-shot-btn" data-caption="Multi-Bot Group Room with 4 reply modes and directional @Bot handoffs">
+              <img src="screenshots/group-chat.png" alt="Multi-Bot Group Room with Launch Crew in Everyone mode and Group Details drawer" width="2640" height="1680" loading="lazy">
+            </button>
+            <div class="feature-body">
+              <h3>2–6 Bot Group Rooms</h3>
+              <p>Bring specialized Bots into one room (Everyone, Best match, Lead only, or @Mentions) with directional handoffs, pause controls, and side Topics.</p>
+            </div>
+          </article>
+
+          <article class="feature-card">
+            <button type="button" class="feature-shot-btn" data-caption="Dedicated Chrome CDP browser with interactive Sign-in and Payment Takeover">
+              <img src="screenshots/computer-browser.png" alt="Expanded Bot Computer window showing live headless Chrome CDP Browser viewport" width="2640" height="1680" loading="lazy">
+            </button>
+            <div class="feature-body">
+              <h3>Chrome CDP &amp; Sign-in Takeover</h3>
+              <p>Inspect a Bot's isolated browser live. When a site requires login or checkout, Studio pauses so you take over and click Done — Continue.</p>
+            </div>
+          </article>
+
+          <article class="feature-card">
+            <button type="button" class="feature-shot-btn" data-caption="OS-sandboxed Shell terminal via macOS Seatbelt or Linux bubblewrap">
+              <img src="screenshots/computer-shell.png" alt="Expanded Bot Computer window showing live OS-sandboxed Shell terminal output" width="2640" height="1680" loading="lazy">
+            </button>
+            <div class="feature-body">
+              <h3>OS-Sandboxed Bot Computers</h3>
+              <p>Every shell call runs inside macOS Seatbelt or Linux <code>bwrap</code>, confined to Private/Shared Drives and approved folders—never touching <code>~/.ssh</code> or <code>~/.aws</code>.</p>
+            </div>
+          </article>
+
+          <article class="feature-card">
+            <button type="button" class="feature-shot-btn" data-caption="Inline Question Card and Auto-Review approval card">
+              <img src="screenshots/approval-and-question.png" alt="Inline Question Card and Auto-Review Approval Card in chat" width="2640" height="1680" loading="lazy">
+            </button>
+            <div class="feature-body">
+              <h3>Auto-Review &amp; Question Cards</h3>
+              <p>Risky commands (pushes, merges, deploys, external sends) pause for your OK with Allow once / Always allow / Don't allow cards and hard <code>"Never do"</code> blocks.</p>
+            </div>
+          </article>
+
+          <article class="feature-card">
+            <button type="button" class="feature-shot-btn" data-caption="Zero-secret Antigravity OAuth Connectors for Gmail, Calendar, Docs, GitHub, and Figma">
+              <img src="screenshots/connectors.png" alt="Antigravity Connectors popover showing connected Gmail, Google Calendar, Figma, and GitHub" width="2640" height="1680" loading="lazy">
+            </button>
+            <div class="feature-body">
+              <h3>Zero-Secret OAuth Connectors</h3>
+              <p>Share Gmail, Google Calendar, Google Docs, GitHub, and Figma sign-ins already in Antigravity—tokens stay in Antigravity, never in Bot memory.</p>
+            </div>
+          </article>
+
+          <article class="feature-card">
+            <button type="button" class="feature-shot-btn" data-caption="3-Tier Memory (Private, Section, Workspace) with BM25 search and consolidation">
+              <img src="screenshots/memory-panel.png" alt="Bot Details Memory tab showing pinned rules, remembered notes, and Organize memory" width="2640" height="1680" loading="lazy">
+            </button>
+            <div class="feature-body">
+              <h3>3-Tier Memory &amp; Reusable /skills</h3>
+              <p>Keep Private, Section, and Workspace knowledge searchable with BM25 recall, automatic secret scrubbing, Dream consolidation, and reusable <code>SKILL.md</code> playbooks.</p>
+            </div>
+          </article>
+
+          <article class="feature-card">
+            <button type="button" class="feature-shot-btn" data-caption="Schedules Hub with read-only quiet monitors and Bearer webhooks">
+              <img src="screenshots/schedules.png" alt="Schedules Hub listing active cron, interval, and webhook routines" width="2640" height="1680" loading="lazy">
+            </button>
+            <div class="feature-body">
+              <h3>Schedules Hub &amp; CI Webhooks</h3>
+              <p>Create routines in plain English, keep monitors Read-only and Quiet when idle, or trigger Bots from GitHub Actions via Bearer-authenticated webhooks.</p>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="docs" class="section">
+      <div class="container">
+        <div class="section-head">
+          <h2>Documentation &amp; Starter Playbooks</h2>
+          <p>Everything is documented in Markdown in the repository—jump straight to what you need.</p>
+        </div>
+
+        <div class="docs-grid">
+          <a class="doc-card" href="https://github.com/sadlil/gravitybot/blob/main/docs/user_guide.md">
+            <span class="doc-card-title">User Guide &rarr;</span>
+            <span class="doc-card-desc">Installing, Connectors, training Bots, Group Rooms, Bot Computers, /skills, safety rules, backups, and LAN access.</span>
+          </a>
+          <a class="doc-card" href="https://github.com/sadlil/gravitybot/blob/main/docs/server_mode.md">
+            <span class="doc-card-title">Server Mode (Docker &amp; Headless) &rarr;</span>
+            <span class="doc-card-desc">Run Studio in Docker/Podman or standalone via <code>gravitybot serve</code> with TLS and reverse proxies.</span>
+          </a>
+          <a class="doc-card" href="https://github.com/sadlil/gravitybot/blob/main/docs/playbooks/README.md">
+            <span class="doc-card-title">Starter Team Playbooks &rarr;</span>
+            <span class="doc-card-desc">Import ready-made .md squads: PR &amp; Security Review, Daily Chief of Staff, and Indie SaaS Launch Crew.</span>
+          </a>
+          <a class="doc-card" href="https://github.com/sadlil/gravitybot/blob/main/docs/architecture.md">
+            <span class="doc-card-title">Architecture &rarr;</span>
+            <span class="doc-card-desc">Storage, prompt compilation, zero-secret connectors, OS sandboxes, Auto-Review hooks, and the Studio sidecar.</span>
+          </a>
+          <a class="doc-card" href="https://github.com/sadlil/gravitybot/blob/main/docs/api_and_webhooks.md">
+            <span class="doc-card-title">MCP, HTTP API &amp; Webhooks &rarr;</span>
+            <span class="doc-card-desc">All 32 MCP tools, Studio HTTP/SSE endpoints, webhook payloads, CLI flags, and environment variables.</span>
+          </a>
+          <a class="doc-card" href="https://github.com/sadlil/gravitybot/blob/main/docs/comparison.md">
+            <span class="doc-card-title">How GravityBot Compares &rarr;</span>
+            <span class="doc-card-desc">Honest side-by-side breakdown against OpenMausBot, OpenClaw, cloud agent platforms, and standard chat.</span>
+          </a>
+          <a class="doc-card" href="https://github.com/sadlil/gravitybot/blob/main/SECURITY.md">
+            <span class="doc-card-title">Security Policy &rarr;</span>
+            <span class="doc-card-desc">Threat model, Seatbelt/bwrap sandbox boundaries, SSRF blocking, secret scrubbing, and reporting.</span>
+          </a>
+          <a class="doc-card" href="https://github.com/sadlil/gravitybot/blob/main/CONTRIBUTING.md">
+            <span class="doc-card-title">Contributing &amp; Discussions &rarr;</span>
+            <span class="doc-card-desc">Local <code>--link</code> contributor workflow, zero-dependency test suite, and sharing Playbooks.</span>
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <section id="faq" class="section section-alt">
+      <div class="container">
+        <div class="section-head">
+          <h2>Frequently Asked Questions</h2>
+        </div>
+
+        <div class="faq-list">
+          <details>
+            <summary>How is GravityBot different from OpenMausBot or OpenClaw?</summary>
+            <div class="faq-body">
+              <p>GravityBot is built natively for Google Antigravity 2.0 (plus standalone Docker/CLI Server Mode) with safe-by-default OS sandboxing (<code>sandbox-exec</code> on macOS, <code>bwrap</code> on Linux), Auto-Review approval gates, zero-secret Antigravity OAuth connectors, interactive Chrome CDP Sign-in/Payment Takeover, 2–6 Bot Group Rooms, and zero external runtime dependencies. See the <a href="https://github.com/sadlil/gravitybot/blob/main/docs/comparison.md">full comparison</a>.</p>
+            </div>
+          </details>
+
+          <details>
+            <summary>Do I need the Antigravity 2.0 Desktop App to try GravityBot?</summary>
+            <div class="faq-body">
+              <p>No. You can install GravityBot natively inside the Antigravity 2.0 Desktop App, or run it standalone in <a href="https://github.com/sadlil/gravitybot/blob/main/docs/server_mode.md">Server Mode</a> via Docker/Podman or <code>gravitybot serve</code> with the <code>agy</code> CLI. (It is not compatible with Antigravity IDE.)</p>
+            </div>
+          </details>
+
+          <details>
+            <summary>Does GravityBot store my API keys, Gmail tokens, or secrets?</summary>
+            <div class="faq-body">
+              <p>No. OAuth tokens and API keys stay inside Antigravity. GravityBot only reads public plugin metadata and non-secret account labels, and automatically scrubs secrets before saving memories or logs under <code>PLUGIN_DATA</code>.</p>
+            </div>
+          </details>
+
+          <details>
+            <summary>How safe is the Bot Computer shell and browser sandbox?</summary>
+            <div class="faq-body">
+              <p>Shell commands run inside macOS Seatbelt (<code>sandbox-exec</code>), Linux <code>bubblewrap</code> (<code>bwrap</code>), or a restricted Windows shell confined to the Bot's Drives and approved mounted folders. Sensitive host paths (<code>~/.ssh</code>, <code>~/.aws</code>, <code>~/.gemini</code>, <code>/etc</code>, <code>/usr</code>), symlink escapes, and loopback/private Chrome CDP SSRF targets are blocked by default.</p>
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-inner">
+        <div>
+          <strong>GravityBot</strong> &middot; Created by <a href="https://github.com/sadlil">Sadlil Rhythom Kazi</a> &amp; <a href="https://github.com/raihatneloy">Raihat Zaman Neloy</a> &middot; MIT License
+        </div>
+        <ul class="footer-links">
+          <li><a href="https://github.com/sadlil/gravitybot">GitHub</a></li>
+          <li><a href="https://github.com/sadlil/gravitybot/discussions">Discussions</a></li>
+          <li><a href="https://github.com/sadlil/gravitybot/releases">Releases</a></li>
+          <li><a href="https://github.com/sadlil/gravitybot/blob/main/SECURITY.md">Security</a></li>
+        </ul>
+      </div>
+      <p class="disclaimer">
+        Personal open-source project developed on personal time using publicly available knowledge. Not affiliated with or endorsed by past, current, or future employers.
+      </p>
+    </div>
+  </footer>
+
+  <dialog id="screenshot-lightbox" class="lightbox" closedby="any" aria-labelledby="lightbox-caption">
+    <div class="lightbox-bar">
+      <span id="lightbox-caption" class="lightbox-caption"></span>
+      <button type="button" id="lightbox-close" class="btn btn-secondary">Close</button>
+    </div>
+    <img id="lightbox-img" src="" alt="">
+  </dialog>
+
+  <div id="live-status" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+
+  <script src="site.js" defer></script>
+</body>
+</html>

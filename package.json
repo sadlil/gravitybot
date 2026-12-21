@@ -1,12 +1,12 @@
 {
   "name": "gravitybot",
   "version": "0.1.2",
-  "description": "GravityBot — Persistent, conversational AI teammates for Antigravity with sections, pinned highlights, auto-review approvals, routines, and Studio UI.",
+  "description": "The open-source workspace for Google Antigravity: your own team of local AI bots, each with a sandboxed computer.",
   "license": "MIT",
   "engines": {
     "node": ">=22.4.0"
   },
-  "homepage": "https://github.com/sadlil/gravitybot#readme",
+  "homepage": "https://sadlil.github.io/gravitybot/",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/sadlil/gravitybot.git"
